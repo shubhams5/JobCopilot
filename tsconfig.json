@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "target": "ES2021",
+    "useDefineForClassFields": false,
+    "baseUrl": ".",
+    "outDir": "./dist",
+    "paths": {
+      "@jobcopilot/dtos": ["packages/dtos"],
+      "class-validator": ["node_modules/class-validator"]
+    }
+  }
+}

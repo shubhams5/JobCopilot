@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "JobCopilot Capture",
+  "version": "0.1.0",
+  "description": "Capture the current job posting into JobCopilot.",
+  "permissions": ["activeTab", "storage"],
+  "action": {
+    "default_title": "JobCopilot Capture",
+    "default_popup": "popup.html"
+  }
+}

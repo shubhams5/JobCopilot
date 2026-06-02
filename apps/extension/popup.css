@@ -1,0 +1,140 @@
+:root {
+  color-scheme: light;
+  --bg: #f6efe6;
+  --panel: rgba(255, 252, 247, 0.92);
+  --text: #1c1711;
+  --muted: #6c6257;
+  --border: rgba(72, 55, 36, 0.14);
+  --accent: #b24c2e;
+  --accent-strong: #8f391f;
+  --success: #1f7a53;
+  --error: #9f2f2f;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 360px;
+  font-family: Georgia, "Times New Roman", serif;
+  background: radial-gradient(circle at top right, rgba(178, 76, 46, 0.12), transparent 34%), linear-gradient(180deg, #fbf6ef 0%, var(--bg) 100%);
+  color: var(--text);
+}
+
+.shell {
+  padding: 16px;
+}
+
+.hero {
+  margin-bottom: 16px;
+}
+
+.eyebrow {
+  margin: 0 0 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.hero h1 {
+  margin: 0;
+  font-size: 24px;
+}
+
+.subcopy {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.form {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--panel);
+  backdrop-filter: blur(8px);
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+}
+
+.field span {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+input,
+select,
+textarea,
+button {
+  font: inherit;
+}
+
+input,
+select,
+textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.88);
+  color: var(--text);
+}
+
+textarea {
+  resize: vertical;
+}
+
+input[readonly] {
+  color: var(--muted);
+  background: rgba(244, 239, 231, 0.9);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-start;
+}
+
+button {
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff8f1;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+button:hover {
+  background: var(--accent-strong);
+}
+
+button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.status {
+  min-height: 20px;
+  margin: 12px 2px 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.status.success {
+  color: var(--success);
+}
+
+.status.error {
+  color: var(--error);
+}
