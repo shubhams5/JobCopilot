@@ -1,0 +1,23 @@
+import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { FollowupsController } from './followups.controller';
+import { FollowupsService } from './followups.service';
+import { FollowupsAutomationService } from './followups-automation.service';
+import { FollowupEntity } from './followup.entity';
+import { ApplicationEntity } from '../applications/application.entity';
+import { EmailTemplateEntity } from '../email-templates/email-template.entity';
+import { EmailDeliveryModule } from '../email/email-delivery.module';
+
+@Module({
+  imports: [
+    EmailDeliveryModule,
+    TypeOrmModule.forFeature([
+      FollowupEntity,
+      ApplicationEntity,
+      EmailTemplateEntity,
+    ]),
+  ],
+  controllers: [FollowupsController],
+  providers: [FollowupsService, FollowupsAutomationService],
+})
+export class FollowupsModule {}
