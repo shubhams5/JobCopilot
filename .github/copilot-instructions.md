@@ -2,18 +2,18 @@
 
 - [x] Clarify Project Requirements
 - [x] Scaffold the Project
-<!-- Monorepo structure created: apps (api, web, extension), packages (types, dtos, utils). Applications, recruiter, email templates modules, and follow-up worker scaffolded in NestJS backend. -->
+<!-- Current checked-in structure: apps/api, apps/web, apps/extension, packages/dtos, packages/types scaffold, and packages/utils scaffold. -->
 - [x] Customize the Project
-<!-- Customization in progress: preparing production-ready logic, database integration, DTO validation, and modular architecture. -->
+<!-- Current customization includes NestJS API modules, TypeORM database integration, BullMQ follow-up automation, Next.js dashboard, DTO validation contracts, and a minimal browser capture extension. -->
 - [ ] Install Required Extensions
 - [x] Compile the Project
-<!-- Verified with pnpm --filter api build and pnpm --filter web build. -->
+<!-- Primary build targets: pnpm --filter api build, pnpm --filter web build, and pnpm --filter @jobcopilot/dtos build. -->
 - [x] Create and Run Task
-<!-- Added and started VS Code task: Run JobCopilot Dev. -->
+<!-- Existing VS Code task runs pnpm dev from the workspace root. -->
 - [x] Launch the Project
-<!-- Development task launches both web and api via pnpm dev. -->
+<!-- Development task launches API and web; apps/extension can also be loaded as an unpacked Chromium extension. -->
 - [x] Ensure Documentation is Complete
-<!-- Root, web, and api README files updated to match the current implementation and runtime setup. -->
+<!-- Root, API, web, and extension README files should stay aligned with the current implementation and runtime setup. -->
 
 <!--
 ## Execution Guidelines

@@ -41,6 +41,9 @@ export type CreateApplicationInput = {
   company: string;
   role: string;
   status: ApplicationStatus;
+  jobLink?: string;
+  salaryMin?: number;
+  salaryMax?: number;
   recruiterId?: string;
   notes?: string;
 };
@@ -152,6 +155,88 @@ export type CreateFollowupInput = {
   notes?: string;
 };
 
+export const JOB_LEAD_SOURCES = ["linkedin", "indeed", "naukri", "manual"] as const;
+export const JOB_LEAD_STATUSES = ["Discovered", "Qualified", "Rejected", "Applied", "Ignored"] as const;
+
+export type JobLeadSource = (typeof JOB_LEAD_SOURCES)[number];
+export type JobLeadStatus = (typeof JOB_LEAD_STATUSES)[number];
+export type FitScoreRecommendation = "Strong fit" | "Potential fit" | "Weak fit" | "Not recommended";
+
+export type FitScoreBreakdownItem = {
+  category: string;
+  score: number;
+  maxScore: number;
+  matched: string[];
+  missing: string[];
+  note: string;
+};
+
+export type FitScore = {
+  id: string;
+  score: number;
+  recommendation: FitScoreRecommendation;
+  breakdown: FitScoreBreakdownItem[];
+  criteria: {
+    targetRoles: string[];
+    requiredSkills: string[];
+    preferredSkills: string[];
+    excludedKeywords: string[];
+    locations: string[];
+    minimumSalary?: number;
+  };
+  createdAt: string;
+};
+
+export type JobLead = {
+  id: string;
+  source: JobLeadSource;
+  externalId?: string;
+  title: string;
+  company: string;
+  location?: string;
+  description?: string;
+  url: string;
+  remote?: boolean;
+  salaryMin?: number;
+  salaryMax?: number;
+  status: JobLeadStatus;
+  metadata?: Record<string, string | number | boolean | null> | null;
+  application?: Application | null;
+  fitScores?: FitScore[];
+  latestFitScore?: FitScore;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CreateJobLeadInput = {
+  source: JobLeadSource;
+  externalId?: string;
+  title: string;
+  company: string;
+  location?: string;
+  description?: string;
+  url: string;
+  remote?: boolean;
+  salaryMin?: number;
+  salaryMax?: number;
+};
+
+export type JobLeadFilters = {
+  source?: JobLeadSource;
+  status?: JobLeadStatus;
+  query?: string;
+  limit?: number;
+};
+
+export type FitScoreCriteriaInput = {
+  targetRoles?: string[];
+  requiredSkills?: string[];
+  preferredSkills?: string[];
+  excludedKeywords?: string[];
+  locations?: string[];
+  minimumSalary?: number;
+};
+
 export function getErrorMessage(error: unknown, fallback: string) {
   if (error instanceof Error && error.message.trim().length > 0) {
     return error.message;
@@ -209,6 +294,79 @@ export function useApplications(status?: ApplicationStatus) {
 
       const suffix = searchParams.size > 0 ? `?${searchParams.toString()}` : "";
       return request<Application[]>(`/applications${suffix}`);
+    },
+  });
+}
+
+export function useJobLeads(filters: JobLeadFilters = {}) {
+  return useQuery({
+    queryKey: ["jobLeads", filters],
+    queryFn: async () => {
+      const searchParams = new URLSearchParams();
+
+      if (filters.source) {
+        searchParams.set("source", filters.source);
+      }
+
+      if (filters.status) {
+        searchParams.set("status", filters.status);
+      }
+
+      if (filters.query?.trim()) {
+        searchParams.set("query", filters.query.trim());
+      }
+
+      if (filters.limit) {
+        searchParams.set("limit", String(filters.limit));
+      }
+
+      const suffix = searchParams.size > 0 ? `?${searchParams.toString()}` : "";
+      return request<JobLead[]>(`/job-leads${suffix}`);
+    },
+  });
+}
+
+export function useCreateJobLead() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (payload: CreateJobLeadInput) =>
+      request<JobLead>("/job-leads", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["jobLeads"] });
+    },
+  });
+}
+
+export function useScoreJobLead() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ id, payload }: { id: string; payload: FitScoreCriteriaInput }) =>
+      request<JobLead>(`/job-leads/${id}/score`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["jobLeads"] });
+    },
+  });
+}
+
+export function useUpdateJobLeadStatus() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ id, status }: { id: string; status: JobLeadStatus }) =>
+      request<JobLead>(`/job-leads/${id}/status`, {
+        method: "PUT",
+        body: JSON.stringify({ status }),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["jobLeads"] });
     },
   });
 }

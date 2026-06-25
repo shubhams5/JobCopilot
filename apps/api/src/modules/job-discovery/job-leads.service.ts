@@ -1,0 +1,136 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { FitScoringService } from '../fit-scoring/fit-scoring.service';
+import {
+  CreateJobLeadDto,
+  FitScoreCriteriaDto,
+  JobLeadFilterDto,
+  UpdateJobLeadStatusDto,
+} from './job-lead.dto';
+import { JobLeadEntity, JobLeadStatus } from './job-lead.entity';
+
+@Injectable()
+export class JobLeadsService {
+  constructor(
+    @InjectRepository(JobLeadEntity)
+    private readonly jobLeadsRepository: Repository<JobLeadEntity>,
+    private readonly fitScoringService: FitScoringService,
+  ) {}
+
+  async create(dto: CreateJobLeadDto) {
+    const existingLead = await this.jobLeadsRepository.findOne({
+      where: {
+        source: dto.source,
+        url: dto.url,
+      },
+    });
+
+    if (existingLead) {
+      Object.assign(existingLead, {
+        externalId: dto.externalId ?? existingLead.externalId,
+        title: dto.title,
+        company: dto.company,
+        location: dto.location,
+        description: dto.description,
+        remote: dto.remote,
+        salaryMin: dto.salaryMin,
+        salaryMax: dto.salaryMax,
+        metadata: dto.metadata ?? existingLead.metadata,
+      });
+
+      await this.jobLeadsRepository.save(existingLead);
+      return this.findOne(existingLead.id);
+    }
+
+    const lead = this.jobLeadsRepository.create({
+      ...dto,
+      status: 'Discovered',
+    });
+
+    const savedLead = await this.jobLeadsRepository.save(lead);
+    return this.findOne(savedLead.id);
+  }
+
+  async findAll(filters: JobLeadFilterDto = {}) {
+    const query = this.jobLeadsRepository
+      .createQueryBuilder('jobLead')
+      .leftJoinAndSelect('jobLead.application', 'application')
+      .leftJoinAndSelect('jobLead.fitScores', 'fitScores')
+      .orderBy('jobLead.updatedAt', 'DESC')
+      .addOrderBy('fitScores.createdAt', 'DESC')
+      .take(this.getLimit(filters.limit));
+
+    if (filters.source) {
+      query.andWhere('jobLead.source = :source', { source: filters.source });
+    }
+
+    if (filters.status) {
+      query.andWhere('jobLead.status = :status', { status: filters.status });
+    }
+
+    if (filters.query?.trim()) {
+      query.andWhere(
+        '(jobLead.title ILIKE :query OR jobLead.company ILIKE :query OR jobLead.description ILIKE :query)',
+        { query: `%${filters.query.trim()}%` },
+      );
+    }
+
+    return query.getMany();
+  }
+
+  async findOne(id: string) {
+    const lead = await this.jobLeadsRepository.findOne({
+      where: { id },
+      relations: {
+        application: true,
+        fitScores: true,
+      },
+      order: {
+        fitScores: {
+          createdAt: 'DESC',
+        },
+      },
+    });
+
+    if (!lead) {
+      throw new NotFoundException(`Job lead ${id} not found`);
+    }
+
+    return lead;
+  }
+
+  async updateStatus(id: string, dto: UpdateJobLeadStatusDto) {
+    const lead = await this.findOne(id);
+    lead.status = dto.status;
+    await this.jobLeadsRepository.save(lead);
+    return this.findOne(id);
+  }
+
+  async score(id: string, dto: FitScoreCriteriaDto) {
+    const lead = await this.findOne(id);
+    const fitScore = await this.fitScoringService.scoreJobLead(lead, dto);
+
+    if (lead.status !== 'Applied' && lead.status !== 'Ignored') {
+      lead.status = this.getStatusForScore(fitScore.score);
+      await this.jobLeadsRepository.save(lead);
+    }
+
+    return {
+      ...(await this.findOne(id)),
+      latestFitScore: fitScore,
+    };
+  }
+
+  private getLimit(limit?: number) {
+    if (!limit || limit < 1) {
+      return 50;
+    }
+
+    return Math.min(limit, 100);
+  }
+
+  private getStatusForScore(score: number): JobLeadStatus {
+    return score >= 55 ? 'Qualified' : 'Rejected';
+  }
+}

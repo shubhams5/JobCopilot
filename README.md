@@ -1,12 +1,14 @@
 # JobCopilot
 
-JobCopilot is a monorepo for tracking job applications, managing recruiter relationships, generating AI-assisted content, scheduling follow-ups, and sending templated outreach emails.
+JobCopilot is a monorepo for tracking job applications, managing recruiter relationships, generating AI-assisted content, scheduling follow-ups, sending templated outreach emails, and capturing job postings from the browser.
 
 ## Current Status
 
-- `apps/web` is the active dashboard UI.
-- `apps/api` is the active backend API.
-- `apps/extension` now contains a minimal browser capture extension for saving the current job tab into the API.
+- `apps/web` contains the active Next.js dashboard UI.
+- `apps/api` contains the active NestJS backend API.
+- `apps/extension` contains a minimal browser capture extension that posts to the API.
+- `packages/dtos` contains shared validation DTOs.
+- `packages/types` and `packages/utils` are scaffolds only.
 
 ## Monorepo Structure
 
@@ -21,19 +23,19 @@ JobCopilot is a monorepo for tracking job applications, managing recruiter relat
 
 - Application CRUD with status tracking
 - Recruiter CRUD and recruiter linking on applications
-- Kanban-style application board
-- Email template CRUD
-- Manual template sending with placeholder rendering
+- Kanban-style application board and dashboard widgets
+- Email template CRUD and manual sending with placeholder rendering
 - Follow-up scheduling, cancellation, completion, and send-now actions
 - Redis-backed BullMQ follow-up automation with retries
 - AI-assisted outreach, follow-up, job summary, and resume review
 - Sent-email persistence in the backend
-- Toast and confirmation feedback flows in the web app
+- Browser popup for capturing the current tab into the API
 
 ## Stack
 
 - Frontend: Next.js 16, React 19, Tailwind, shadcn-style UI, TanStack Query
 - Backend: NestJS 11, TypeORM, PostgreSQL, BullMQ, Redis, Nodemailer, Ollama or OpenAI
+- Browser extension: Chrome Manifest V3, plain HTML/CSS/JavaScript
 - Workspace: pnpm workspaces, Turborepo, TypeScript
 
 ## Requirements
@@ -42,6 +44,7 @@ JobCopilot is a monorepo for tracking job applications, managing recruiter relat
 - pnpm 8+
 - PostgreSQL available on `127.0.0.1:5433`
 - Redis available on `127.0.0.1:6379`
+- Ollama available on `127.0.0.1:11434`, or OpenAI credentials for hosted AI
 
 ## Environment
 
@@ -72,7 +75,7 @@ Optional runtime variables:
 
 ## Local Infrastructure
 
-This repository includes Docker Compose services for PostgreSQL and Redis:
+This repository includes Docker Compose services for local backend development:
 
 ```bash
 docker compose up -d
@@ -82,6 +85,7 @@ Published ports:
 
 - PostgreSQL: `5433`
 - Redis: `6379`
+- Ollama: `11434`
 
 ## Install
 
@@ -102,7 +106,12 @@ This runs:
 - Web UI at `http://localhost:3000`
 - API at `http://localhost:3001`
 
-A VS Code task named `Run JobCopilot Dev` is also available in the workspace.
+The browser extension is loaded directly by the browser:
+
+1. Open your Chromium-based browser extensions page.
+2. Enable developer mode.
+3. Choose `Load unpacked`.
+4. Select the `apps/extension` folder.
 
 ## Build
 
@@ -112,16 +121,18 @@ Build everything:
 pnpm build
 ```
 
-Build individual apps:
+Build individual workspaces:
 
 ```bash
 pnpm --filter api build
 pnpm --filter web build
+pnpm --filter @jobcopilot/dtos build
 ```
 
 ## Useful Commands
 
 ```bash
+docker compose up -d
 pnpm --filter api dev
 pnpm --filter web dev
 pnpm --filter api test
@@ -130,10 +141,10 @@ pnpm --filter api test:e2e
 
 ## Notes
 
-- The dashboard currently talks to the API at `http://localhost:3001`.
 - The browser extension is a starter capture flow and not yet a full production browser workflow.
+- The extension posts to `/applications` on the configured API base URL.
 - Follow-up automation requires Redis to be running.
-- AI defaults to local Ollama. OpenAI is optional and only needed when `AI_PROVIDER=openai`.
+- AI defaults to local Ollama. OpenAI is optional and only needed when `AI_PROVIDER=openai` or `AI_PROVIDER=auto` falls back to OpenAI.
 
 ## License
 

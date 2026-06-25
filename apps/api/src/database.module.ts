@@ -6,6 +6,9 @@ import { RecruiterEntity } from './modules/recruiter/recruiter.entity';
 import { EmailTemplateEntity } from './modules/email-templates/email-template.entity';
 import { FollowupEntity } from './modules/followups/followup.entity';
 import { SentEmailEntity } from './modules/email/sent-email.entity';
+import { FitScoreEntity } from './modules/fit-scoring/fit-score.entity';
+import { JobLeadEntity } from './modules/job-discovery/job-lead.entity';
+import { AutomationRunEntity } from './modules/application-automation/automation-run.entity';
 
 @Module({
   imports: [
@@ -23,6 +26,9 @@ import { SentEmailEntity } from './modules/email/sent-email.entity';
         EmailTemplateEntity,
         FollowupEntity,
         SentEmailEntity,
+        JobLeadEntity,
+        FitScoreEntity,
+        AutomationRunEntity,
       ],
       synchronize: true,
     }),
@@ -32,6 +38,9 @@ import { SentEmailEntity } from './modules/email/sent-email.entity';
       EmailTemplateEntity,
       FollowupEntity,
       SentEmailEntity,
+      JobLeadEntity,
+      FitScoreEntity,
+      AutomationRunEntity,
     ]),
   ],
   exports: [TypeOrmModule],

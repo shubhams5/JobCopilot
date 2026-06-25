@@ -1,0 +1,59 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
+import {
+  CreateJobLeadDto,
+  DiscoverJobLeadsDto,
+  FitScoreCriteriaDto,
+  JobLeadFilterDto,
+  UpdateJobLeadStatusDto,
+} from './job-lead.dto';
+import { JobDiscoveryService } from './job-discovery.service';
+import { JobLeadsService } from './job-leads.service';
+
+@Controller('job-leads')
+export class JobLeadsController {
+  constructor(
+    private readonly jobLeadsService: JobLeadsService,
+    private readonly jobDiscoveryService: JobDiscoveryService,
+  ) {}
+
+  @Post()
+  async create(@Body() dto: CreateJobLeadDto) {
+    return this.jobLeadsService.create(dto);
+  }
+
+  @Post('discover')
+  async discover(@Body() dto: DiscoverJobLeadsDto) {
+    return this.jobDiscoveryService.discover(dto);
+  }
+
+  @Get()
+  async findAll(@Query() filters: JobLeadFilterDto) {
+    return this.jobLeadsService.findAll(filters);
+  }
+
+  @Get(':id')
+  async findOne(@Param('id') id: string) {
+    return this.jobLeadsService.findOne(id);
+  }
+
+  @Post(':id/score')
+  async score(@Param('id') id: string, @Body() dto: FitScoreCriteriaDto) {
+    return this.jobLeadsService.score(id, dto);
+  }
+
+  @Put(':id/status')
+  async updateStatus(
+    @Param('id') id: string,
+    @Body() dto: UpdateJobLeadStatusDto,
+  ) {
+    return this.jobLeadsService.updateStatus(id, dto);
+  }
+}

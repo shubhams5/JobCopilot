@@ -3,6 +3,9 @@
 ## Overview
 JobCopilot is a personal job application management system designed to track applications, automate follow-ups, and assist users with AI-powered communication and preparation.
 
+## Current Repository Status
+The current checked-in repository includes the core API, web dashboard, browser capture extension, shared DTO definitions, local Docker infrastructure, and placeholder `types` and `utils` packages. Application tracking, recruiter management, email templates, follow-up automation, email sending, AI drafting, job summaries, and resume review are implemented. The next major roadmap item is the agent workflow: discover jobs, score fit, assist with form filling, track recruiter responses, and suggest next actions.
+
 ---
 
 # Phase 1 – MVP (Core Features)
@@ -181,9 +184,12 @@ JobCopilot is a personal job application management system designed to track app
 - Apps:
   - Web (Next.js)
   - API (NestJS)
+  - Browser extension
 - Shared packages:
   - DTOs
-  - UI
+  - Types (scaffold)
+  - Utils (scaffold)
+  - UI (planned)
 
 ---
 
