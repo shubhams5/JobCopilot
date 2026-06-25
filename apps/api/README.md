@@ -61,3 +61,38 @@ ollama pull qwen2.5:7b-instruct
 ## Automation
 
 Follow-ups are scheduled through BullMQ and processed through Redis-backed delayed jobs with retry handling.
+
+## Job Discovery
+
+Browser-based job discovery is opt-in because LinkedIn, Indeed, and Naukri can throttle or block automated traffic.
+
+Set these variables locally before calling `POST /job-leads/discover`:
+
+- `JOB_DISCOVERY_AUTOMATION_ENABLED=true`
+- `JOB_DISCOVERY_HEADLESS=false` to watch the browser during local testing
+- `JOB_DISCOVERY_STORAGE_STATE_PATH=/path/to/storage-state.json` to reuse an authenticated browser session
+
+Optional tuning:
+
+- `JOB_DISCOVERY_NAVIGATION_TIMEOUT_MS`
+- `JOB_DISCOVERY_NETWORK_IDLE_TIMEOUT_MS`
+- `JOB_DISCOVERY_SOURCE_DELAY_MS`
+- `JOB_DISCOVERY_SLOW_MO_MS`
+
+## Application Form Automation
+
+Browser-based form filling is also opt-in and assistive only. It fills known fields, stores an automation run record, captures a screenshot, and leaves the final submit action to the user.
+
+Set these variables locally before calling `POST /application-automation/job-leads/:id/fill`:
+
+- `APPLICATION_AUTOMATION_ENABLED=true`
+- `APPLICATION_AUTOMATION_HEADLESS=false` to review the filled form before submitting manually
+- `APPLICATION_AUTOMATION_STORAGE_STATE_PATH=/path/to/storage-state.json` to reuse an authenticated browser session
+
+Optional tuning:
+
+- `APPLICATION_AUTOMATION_SCREENSHOT_DIR`
+- `APPLICATION_AUTOMATION_NAVIGATION_TIMEOUT_MS`
+- `APPLICATION_AUTOMATION_FILL_TIMEOUT_MS`
+- `APPLICATION_AUTOMATION_VISIBILITY_TIMEOUT_MS`
+- `APPLICATION_AUTOMATION_SLOW_MO_MS`

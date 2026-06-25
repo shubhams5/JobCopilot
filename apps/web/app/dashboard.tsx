@@ -15,6 +15,7 @@ import AiAssistant from "./widgets/ai-assistant";
 import RecruiterStats from "./widgets/recruiter-stats";
 import UpcomingFollowups from "./widgets/upcoming-followups";
 import EmailTemplatesOverview from "./widgets/email-templates-overview";
+import JobLeadsOverview from "./widgets/job-leads-overview";
 import { ModeToggle } from "@/components/mode-toggle";
 import { APPLICATION_STATUSES, getErrorMessage, type ApplicationStatus, useApplications, useCreateApplication, useCreateRecruiter, useDeleteApplication, useRecruiters, useUpdateApplication } from "./widgets/api";
 
@@ -392,6 +393,16 @@ export default function Dashboard() {
           </CardHeader>
           <CardContent>
             <EmailTemplatesOverview />
+          </CardContent>
+        </Card>
+      </div>
+      <div className="mb-8">
+        <Card>
+          <CardHeader>
+            <CardTitle>Job Leads & Fit Scores</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <JobLeadsOverview />
           </CardContent>
         </Card>
       </div>

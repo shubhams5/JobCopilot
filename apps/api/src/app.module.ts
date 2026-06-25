@@ -6,6 +6,8 @@ import { AiModule } from './modules/ai/ai.module';
 import { FollowupsModule } from './modules/followups/followups.module';
 import { DatabaseModule } from './database.module';
 import { SentEmailsModule } from './modules/email/sent-emails.module';
+import { JobDiscoveryModule } from './modules/job-discovery/job-discovery.module';
+import { ApplicationAutomationModule } from './modules/application-automation/application-automation.module';
 
 @Module({
   imports: [
@@ -16,6 +18,8 @@ import { SentEmailsModule } from './modules/email/sent-emails.module';
     AiModule,
     FollowupsModule,
     SentEmailsModule,
+    JobDiscoveryModule,
+    ApplicationAutomationModule,
   ],
 })
 export class AppModule {}
