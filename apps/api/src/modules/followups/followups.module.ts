@@ -19,5 +19,6 @@ import { EmailDeliveryModule } from '../email/email-delivery.module';
   ],
   controllers: [FollowupsController],
   providers: [FollowupsService, FollowupsAutomationService],
+  exports: [FollowupsService],
 })
 export class FollowupsModule {}

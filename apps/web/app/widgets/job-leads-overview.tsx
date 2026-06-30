@@ -18,6 +18,7 @@ import {
   type JobLeadStatus,
   useCreateApplication,
   useCreateJobLead,
+  useEmailTemplates,
   useJobLeads,
   useScoreJobLead,
   useUpdateJobLeadStatus,
@@ -25,6 +26,7 @@ import {
 
 const ALL_SOURCES = "__all_sources__";
 const ALL_STATUSES = "__all_statuses__";
+const NO_TEMPLATE = "__no_template__";
 
 type LeadFormState = {
   source: JobLeadSource;
@@ -45,6 +47,14 @@ type CriteriaFormState = {
   excludedKeywords: string;
   locations: string;
   minimumSalary: string;
+};
+
+type AutoFollowupFormState = {
+  enabled: boolean;
+  templateId: string;
+  recipientEmail: string;
+  delayDays: string;
+  notes: string;
 };
 
 const emptyLeadForm: LeadFormState = {
@@ -68,6 +78,14 @@ const defaultCriteriaForm: CriteriaFormState = {
   minimumSalary: "",
 };
 
+const defaultAutoFollowupForm: AutoFollowupFormState = {
+  enabled: false,
+  templateId: NO_TEMPLATE,
+  recipientEmail: "",
+  delayDays: "7",
+  notes: "Automated follow-up scheduled from job lead.",
+};
+
 export default function JobLeadsOverview() {
   const { toast } = useFeedback();
   const [filters, setFilters] = useState<{
@@ -81,6 +99,7 @@ export default function JobLeadsOverview() {
   });
   const [leadForm, setLeadForm] = useState<LeadFormState>(emptyLeadForm);
   const [criteriaForm, setCriteriaForm] = useState<CriteriaFormState>(defaultCriteriaForm);
+  const [autoFollowupForm, setAutoFollowupForm] = useState<AutoFollowupFormState>(defaultAutoFollowupForm);
 
   const jobLeadsQuery = useJobLeads({
     source: filters.source !== ALL_SOURCES ? filters.source : undefined,
@@ -92,8 +111,10 @@ export default function JobLeadsOverview() {
   const scoreJobLead = useScoreJobLead();
   const updateJobLeadStatus = useUpdateJobLeadStatus();
   const createApplication = useCreateApplication();
+  const emailTemplatesQuery = useEmailTemplates();
 
   const jobLeads = jobLeadsQuery.data ?? [];
+  const emailTemplates = emailTemplatesQuery.data ?? [];
   const totals = useMemo(() => {
     return JOB_LEAD_STATUSES.reduce<Record<JobLeadStatus, number>>(
       (counts, status) => {
@@ -163,6 +184,24 @@ export default function JobLeadsOverview() {
   }
 
   async function handleCreateApplication(lead: JobLead) {
+    if (autoFollowupForm.enabled && autoFollowupForm.templateId === NO_TEMPLATE) {
+      toast({
+        title: "Select a follow-up template",
+        description: "Automatic follow-up scheduling requires an email template.",
+        variant: "error",
+      });
+      return;
+    }
+
+    if (autoFollowupForm.enabled && !autoFollowupForm.recipientEmail.trim()) {
+      toast({
+        title: "Enter a follow-up recipient",
+        description: "Lead-created applications need a recipient email for automatic follow-ups.",
+        variant: "error",
+      });
+      return;
+    }
+
     try {
       await createApplication.mutateAsync({
         company: lead.company,
@@ -172,6 +211,14 @@ export default function JobLeadsOverview() {
         salaryMin: lead.salaryMin,
         salaryMax: lead.salaryMax,
         notes: lead.description ? `Created from job lead.\n\n${lead.description}` : "Created from job lead.",
+        autoFollowup: autoFollowupForm.enabled
+          ? {
+              templateId: autoFollowupForm.templateId,
+              delayDays: toOptionalNumber(autoFollowupForm.delayDays) ?? 7,
+              recipientEmail: autoFollowupForm.recipientEmail || undefined,
+              notes: autoFollowupForm.notes || undefined,
+            }
+          : undefined,
       });
 
       await updateJobLeadStatus.mutateAsync({
@@ -181,7 +228,7 @@ export default function JobLeadsOverview() {
 
       toast({
         title: "Application created",
-        description: `${lead.company} was added to your application pipeline.`,
+        description: autoFollowupForm.enabled ? `${lead.company} was added and a follow-up was scheduled.` : `${lead.company} was added to your application pipeline.`,
         variant: "success",
       });
     } catch (error) {
@@ -284,6 +331,50 @@ export default function JobLeadsOverview() {
           {createJobLead.isPending ? "Saving..." : "Save Job Lead"}
         </Button>
       </form>
+
+      <div className="grid gap-3 rounded-xl border border-border bg-background/50 p-4">
+        <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+          <div>
+            <div className="font-medium">Auto Follow-up On Application Create</div>
+            <div className="text-sm text-muted-foreground">When enabled, creating an application from a lead also schedules a follow-up through the existing follow-up queue.</div>
+          </div>
+          <label className="flex items-center gap-2 text-sm text-muted-foreground">
+            <input type="checkbox" checked={autoFollowupForm.enabled} onChange={(event) => setAutoFollowupForm((current) => ({ ...current, enabled: event.target.checked }))} />
+            Enable
+          </label>
+        </div>
+        <div className="grid gap-3 md:grid-cols-4">
+          <div className="grid gap-2 md:col-span-2">
+            <Label htmlFor="auto-followup-template">Template</Label>
+            <Select value={autoFollowupForm.templateId} onValueChange={(value) => setAutoFollowupForm((current) => ({ ...current, templateId: value }))} disabled={!autoFollowupForm.enabled || emailTemplates.length === 0}>
+              <SelectTrigger id="auto-followup-template">
+                <SelectValue placeholder="Select template" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NO_TEMPLATE}>No template selected</SelectItem>
+                {emailTemplates.map((template) => (
+                  <SelectItem key={template.id} value={template.id}>
+                    {template.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="auto-followup-delay">Delay Days</Label>
+            <Input id="auto-followup-delay" value={autoFollowupForm.delayDays} onChange={(event) => setAutoFollowupForm((current) => ({ ...current, delayDays: event.target.value }))} inputMode="numeric" disabled={!autoFollowupForm.enabled} />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="auto-followup-recipient">Recipient Email</Label>
+            <Input id="auto-followup-recipient" value={autoFollowupForm.recipientEmail} onChange={(event) => setAutoFollowupForm((current) => ({ ...current, recipientEmail: event.target.value }))} placeholder="recruiter@example.com" type="email" disabled={!autoFollowupForm.enabled} />
+          </div>
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor="auto-followup-notes">Follow-up Notes</Label>
+          <Input id="auto-followup-notes" value={autoFollowupForm.notes} onChange={(event) => setAutoFollowupForm((current) => ({ ...current, notes: event.target.value }))} disabled={!autoFollowupForm.enabled} />
+        </div>
+        {autoFollowupForm.enabled && emailTemplates.length === 0 ? <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-100">Create an email template before enabling automatic follow-ups.</div> : null}
+      </div>
 
       <div className="grid gap-3 rounded-xl border border-border bg-background/50 p-4">
         <div>

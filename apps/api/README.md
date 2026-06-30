@@ -62,6 +62,24 @@ ollama pull qwen2.5:7b-instruct
 
 Follow-ups are scheduled through BullMQ and processed through Redis-backed delayed jobs with retry handling.
 
+`POST /applications` supports optional automatic follow-up creation:
+
+```json
+{
+  "company": "Acme",
+  "role": "Backend Engineer",
+  "status": "Applied",
+  "autoFollowup": {
+    "templateId": "email-template-uuid",
+    "delayDays": 7,
+    "recipientEmail": "recruiter@example.com",
+    "notes": "Follow up after application."
+  }
+}
+```
+
+Automatic follow-up scheduling requires an email template and either `autoFollowup.recipientEmail` or a linked recruiter with an email address. If `scheduledAt` is omitted, `delayDays` defaults to 7.
+
 ## Job Discovery
 
 Browser-based job discovery is opt-in because LinkedIn, Indeed, and Naukri can throttle or block automated traffic.

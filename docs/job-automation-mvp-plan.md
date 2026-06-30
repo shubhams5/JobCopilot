@@ -21,7 +21,7 @@ Extend the restored JobCopilot API and web dashboard into an automation workflow
 - [x] Add web dashboard UI for manual job leads and fit score review.
 - [x] Add opt-in job discovery adapters for LinkedIn, Indeed, and Naukri.
 - [x] Add Playwright form filling with per-site adapters and confirmation before submit.
-- [ ] Add automatic follow-up creation after successful application submission.
+- [x] Add automatic follow-up creation after successful application submission.
 - [ ] Add recruiter response tracking.
 - [ ] Add deterministic next-action suggestions.
 
@@ -121,12 +121,15 @@ Added Playwright-backed form filling:
 
 ### 5. Follow-Up Automation Extension
 
-Status: Pending.
+Status: Done.
 
 Reuse existing follow-up module:
 
 - Keep manual follow-up creation/cancel/complete/send-now behavior.
-- Add automatic follow-up creation after successful application submission when enough contact data exists.
+- Add optional `autoFollowup` support to `POST /applications`.
+- Validate that automatic scheduling has an email template and recipient source before creating the application.
+- Create the follow-up through the existing follow-up service after the application is saved.
+- Add job lead dashboard controls for scheduling a follow-up while creating an application from a lead.
 - Keep BullMQ retry-safe job IDs and persisted follow-up records.
 
 ### 6. Recruiter Responses

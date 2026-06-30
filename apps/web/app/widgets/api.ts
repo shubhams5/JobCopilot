@@ -46,6 +46,13 @@ export type CreateApplicationInput = {
   salaryMax?: number;
   recruiterId?: string;
   notes?: string;
+  autoFollowup?: {
+    templateId?: string;
+    scheduledAt?: string;
+    delayDays?: number;
+    recipientEmail?: string;
+    notes?: string;
+  };
 };
 
 export type UpdateApplicationInput = Partial<CreateApplicationInput>;
