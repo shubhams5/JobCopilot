@@ -40,6 +40,8 @@ The API expects:
 - `modules/recruiter`: recruiter CRUD
 - `modules/email-templates`: template CRUD and manual sending
 - `modules/followups`: follow-up scheduling and status management
+- `modules/recruiter-responses`: manual recruiter response capture and review
+- `modules/next-actions`: deterministic next-action suggestions from pipeline signals
 - `modules/email`: shared delivery and sent-email persistence
 - `modules/ai`: provider-based generation endpoints with Ollama-first local inference
 
@@ -61,6 +63,51 @@ ollama pull qwen2.5:7b-instruct
 ## Automation
 
 Follow-ups are scheduled through BullMQ and processed through Redis-backed delayed jobs with retry handling.
+
+`POST /applications` supports optional automatic follow-up creation:
+
+```json
+{
+  "company": "Acme",
+  "role": "Backend Engineer",
+  "status": "Applied",
+  "autoFollowup": {
+    "templateId": "email-template-uuid",
+    "delayDays": 7,
+    "recipientEmail": "recruiter@example.com",
+    "notes": "Follow up after application."
+  }
+}
+```
+
+Automatic follow-up scheduling requires an email template and either `autoFollowup.recipientEmail` or a linked recruiter with an email address. If `scheduledAt` is omitted, `delayDays` defaults to 7.
+
+## Recruiter Responses
+
+Manual recruiter response capture is available through `POST /recruiter-responses`:
+
+```json
+{
+  "applicationId": "application-uuid",
+  "recruiterId": "recruiter-uuid",
+  "sentEmailId": "sent-email-uuid",
+  "responseType": "Email",
+  "receivedAt": "2026-06-30T10:30:00.000Z",
+  "outcome": "Interview scheduled",
+  "notes": "Recruiter asked to schedule a technical interview next week."
+}
+```
+
+`recruiterId` and `sentEmailId` are optional. If `recruiterId` is omitted, the linked application recruiter is used when available.
+
+## Next Actions
+
+Deterministic next-action suggestions are available through:
+
+- `GET /next-actions`
+- `GET /next-actions/applications/:applicationId`
+
+Suggestions are derived from application status, scheduled or sent follow-ups, and logged recruiter responses. Each result includes the recommended action, explanation, priority, and source signals.
 
 ## Job Discovery
 

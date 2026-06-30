@@ -14,6 +14,8 @@ import ApplicationTrends from "./widgets/application-trends";
 import AiAssistant from "./widgets/ai-assistant";
 import RecruiterStats from "./widgets/recruiter-stats";
 import UpcomingFollowups from "./widgets/upcoming-followups";
+import RecruiterResponsesOverview from "./widgets/recruiter-responses-overview";
+import NextActionsOverview from "./widgets/next-actions-overview";
 import EmailTemplatesOverview from "./widgets/email-templates-overview";
 import JobLeadsOverview from "./widgets/job-leads-overview";
 import { ModeToggle } from "@/components/mode-toggle";
@@ -378,6 +380,16 @@ export default function Dashboard() {
           </CardContent>
         </Card>
       </div>
+      <div className="mb-8">
+        <Card>
+          <CardHeader>
+            <CardTitle>Next Actions</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <NextActionsOverview />
+          </CardContent>
+        </Card>
+      </div>
       <div className="mb-8 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-2 gap-6">
         <Card>
           <CardHeader>
@@ -387,6 +399,16 @@ export default function Dashboard() {
             <UpcomingFollowups />
           </CardContent>
         </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Recruiter Responses</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <RecruiterResponsesOverview />
+          </CardContent>
+        </Card>
+      </div>
+      <div className="mb-8 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-2 gap-6">
         <Card>
           <CardHeader>
             <CardTitle>Email Templates Overview</CardTitle>

@@ -46,6 +46,13 @@ export type CreateApplicationInput = {
   salaryMax?: number;
   recruiterId?: string;
   notes?: string;
+  autoFollowup?: {
+    templateId?: string;
+    scheduledAt?: string;
+    delayDays?: number;
+    recipientEmail?: string;
+    notes?: string;
+  };
 };
 
 export type UpdateApplicationInput = Partial<CreateApplicationInput>;
@@ -153,6 +160,71 @@ export type CreateFollowupInput = {
   scheduledAt: string;
   recipientEmail?: string;
   notes?: string;
+};
+
+export const RECRUITER_RESPONSE_TYPES = ["Email", "Phone", "LinkedIn", "In person", "Other"] as const;
+export const RECRUITER_RESPONSE_OUTCOMES = ["Positive", "Interview scheduled", "Rejection", "Offer", "Negotiation", "Request for info", "Other"] as const;
+
+export type RecruiterResponseType = (typeof RECRUITER_RESPONSE_TYPES)[number];
+export type RecruiterResponseOutcome = (typeof RECRUITER_RESPONSE_OUTCOMES)[number];
+
+export type RecruiterResponse = {
+  id: string;
+  applicationId: string;
+  company: string;
+  role: string;
+  recruiterId?: string | null;
+  recruiterName?: string | null;
+  sentEmailId?: string | null;
+  sentEmailSubject?: string | null;
+  responseType: RecruiterResponseType;
+  receivedAt: string;
+  notes?: string | null;
+  outcome: RecruiterResponseOutcome;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CreateRecruiterResponseInput = {
+  applicationId: string;
+  recruiterId?: string;
+  sentEmailId?: string;
+  responseType: RecruiterResponseType;
+  receivedAt: string;
+  notes?: string;
+  outcome: RecruiterResponseOutcome;
+};
+
+export type RecruiterResponseFilters = {
+  applicationId?: string;
+  outcome?: RecruiterResponseOutcome;
+  limit?: number;
+};
+
+export const NEXT_ACTION_TYPES = [
+  "Follow up",
+  "Wait",
+  "Prepare for interview",
+  "Send thank-you email",
+  "Archive rejection",
+  "Negotiate offer",
+] as const;
+
+export type NextActionType = (typeof NEXT_ACTION_TYPES)[number];
+
+export type NextActionSignal = {
+  source: string;
+  detail: string;
+};
+
+export type NextActionSuggestion = {
+  applicationId: string;
+  company: string;
+  role: string;
+  action: NextActionType;
+  explanation: string;
+  priority: number;
+  signals: NextActionSignal[];
 };
 
 export const JOB_LEAD_SOURCES = ["linkedin", "indeed", "naukri", "manual"] as const;
@@ -439,6 +511,49 @@ export function useSendFollowupNow() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["followups"] });
     },
+  });
+}
+
+export function useRecruiterResponses(filters: RecruiterResponseFilters = {}) {
+  const params = new URLSearchParams();
+  if (filters.applicationId) {
+    params.set("applicationId", filters.applicationId);
+  }
+  if (filters.outcome) {
+    params.set("outcome", filters.outcome);
+  }
+  if (filters.limit) {
+    params.set("limit", String(filters.limit));
+  }
+
+  const query = params.toString();
+
+  return useQuery({
+    queryKey: ["recruiterResponses", filters],
+    queryFn: async () => request<RecruiterResponse[]>(`/recruiter-responses${query ? `?${query}` : ""}`),
+  });
+}
+
+export function useCreateRecruiterResponse() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (payload: CreateRecruiterResponseInput) =>
+      request<RecruiterResponse>("/recruiter-responses", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["recruiterResponses"] });
+      void queryClient.invalidateQueries({ queryKey: ["nextActions"] });
+    },
+  });
+}
+
+export function useNextActions() {
+  return useQuery({
+    queryKey: ["nextActions"],
+    queryFn: async () => request<NextActionSuggestion[]>("/next-actions"),
   });
 }
 

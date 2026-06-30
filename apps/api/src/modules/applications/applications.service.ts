@@ -1,10 +1,13 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ApplicationEntity } from './application.entity';
 import { RecruiterEntity } from '../recruiter/recruiter.entity';
+import { EmailTemplateEntity } from '../email-templates/email-template.entity';
+import { FollowupsService } from '../followups/followups.service';
 import {
   ApplicationFilterDto,
+  CreateApplicationFollowupDto,
   CreateApplicationDto,
   UpdateApplicationDto,
 } from './application.dto';
@@ -16,12 +19,16 @@ export class ApplicationsService {
     private readonly applicationsRepository: Repository<ApplicationEntity>,
     @InjectRepository(RecruiterEntity)
     private readonly recruitersRepository: Repository<RecruiterEntity>,
+    @InjectRepository(EmailTemplateEntity)
+    private readonly emailTemplatesRepository: Repository<EmailTemplateEntity>,
+    private readonly followupsService: FollowupsService,
   ) {}
 
   async create(dto: CreateApplicationDto) {
     const recruiter = dto.recruiterId
       ? await this.findRecruiter(dto.recruiterId)
       : null;
+    await this.validateAutoFollowup(dto.autoFollowup, recruiter);
 
     const application = this.applicationsRepository.create({
       company: dto.company,
@@ -36,6 +43,7 @@ export class ApplicationsService {
 
     const savedApplication =
       await this.applicationsRepository.save(application);
+    await this.createAutoFollowup(savedApplication.id, dto.autoFollowup);
     return this.findOne(savedApplication.id);
   }
 
@@ -99,5 +107,64 @@ export class ApplicationsService {
     }
 
     return recruiter;
+  }
+
+  private async validateAutoFollowup(
+    autoFollowup: CreateApplicationFollowupDto | undefined,
+    recruiter: RecruiterEntity | null,
+  ) {
+    if (!autoFollowup) {
+      return;
+    }
+
+    if (!autoFollowup.templateId) {
+      throw new BadRequestException(
+        'autoFollowup.templateId is required for automatic follow-up scheduling',
+      );
+    }
+
+    const template = await this.emailTemplatesRepository.findOne({
+      where: { id: autoFollowup.templateId },
+    });
+
+    if (!template) {
+      throw new NotFoundException(
+        `Email template ${autoFollowup.templateId} not found`,
+      );
+    }
+
+    if (!autoFollowup.recipientEmail && !recruiter?.email) {
+      throw new BadRequestException(
+        'autoFollowup.recipientEmail or a linked recruiter email is required',
+      );
+    }
+  }
+
+  private async createAutoFollowup(
+    applicationId: string,
+    autoFollowup: CreateApplicationFollowupDto | undefined,
+  ) {
+    if (!autoFollowup) {
+      return;
+    }
+
+    await this.followupsService.create({
+      applicationId,
+      templateId: autoFollowup.templateId,
+      scheduledAt: this.resolveFollowupDate(autoFollowup).toISOString(),
+      recipientEmail: autoFollowup.recipientEmail,
+      notes: autoFollowup.notes,
+    });
+  }
+
+  private resolveFollowupDate(autoFollowup: CreateApplicationFollowupDto) {
+    if (autoFollowup.scheduledAt) {
+      return new Date(autoFollowup.scheduledAt);
+    }
+
+    const delayDays = autoFollowup.delayDays ?? 7;
+    const scheduledAt = new Date();
+    scheduledAt.setDate(scheduledAt.getDate() + delayDays);
+    return scheduledAt;
   }
 }

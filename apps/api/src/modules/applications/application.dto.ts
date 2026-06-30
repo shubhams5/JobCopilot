@@ -1,13 +1,41 @@
 import { ApplicationStatus } from '@jobcopilot/dtos';
 import { Type } from 'class-transformer';
 import {
+  IsDateString,
+  IsEmail,
   IsEnum,
   IsOptional,
   IsString,
   IsUUID,
   IsUrl,
   IsNumber,
+  Min,
+  ValidateNested,
 } from 'class-validator';
+
+export class CreateApplicationFollowupDto {
+  @IsOptional()
+  @IsUUID()
+  templateId?: string;
+
+  @IsOptional()
+  @IsDateString()
+  scheduledAt?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(1)
+  delayDays?: number;
+
+  @IsOptional()
+  @IsEmail()
+  recipientEmail?: string;
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
+}
 
 export class CreateApplicationDto {
   @IsString()
@@ -40,6 +68,11 @@ export class CreateApplicationDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CreateApplicationFollowupDto)
+  autoFollowup?: CreateApplicationFollowupDto;
 }
 
 export class UpdateApplicationDto {
