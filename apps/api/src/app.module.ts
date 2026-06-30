@@ -8,6 +8,8 @@ import { DatabaseModule } from './database.module';
 import { SentEmailsModule } from './modules/email/sent-emails.module';
 import { JobDiscoveryModule } from './modules/job-discovery/job-discovery.module';
 import { ApplicationAutomationModule } from './modules/application-automation/application-automation.module';
+import { RecruiterResponsesModule } from './modules/recruiter-responses/recruiter-responses.module';
+import { NextActionsModule } from './modules/next-actions/next-actions.module';
 
 @Module({
   imports: [
@@ -20,6 +22,8 @@ import { ApplicationAutomationModule } from './modules/application-automation/ap
     SentEmailsModule,
     JobDiscoveryModule,
     ApplicationAutomationModule,
+    RecruiterResponsesModule,
+    NextActionsModule,
   ],
 })
 export class AppModule {}

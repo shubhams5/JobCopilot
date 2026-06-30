@@ -22,8 +22,8 @@ Extend the restored JobCopilot API and web dashboard into an automation workflow
 - [x] Add opt-in job discovery adapters for LinkedIn, Indeed, and Naukri.
 - [x] Add Playwright form filling with per-site adapters and confirmation before submit.
 - [x] Add automatic follow-up creation after successful application submission.
-- [ ] Add recruiter response tracking.
-- [ ] Add deterministic next-action suggestions.
+- [x] Add recruiter response tracking.
+- [x] Add deterministic next-action suggestions.
 
 ## Architecture Flow
 
@@ -134,17 +134,19 @@ Reuse existing follow-up module:
 
 ### 6. Recruiter Responses
 
-Status: Pending.
+Status: Done.
 
 Add recruiter response tracking:
 
-- MVP endpoint for manual response capture.
+- MVP endpoint for manual response capture through `POST /recruiter-responses`.
 - Link responses to `ApplicationEntity`, `RecruiterEntity`, and optionally `SentEmailEntity`.
 - Store response type, received date, raw notes, and normalized outcome.
+- Expose list/detail endpoints through `GET /recruiter-responses`.
+- Add dashboard controls for logging and reviewing recruiter responses.
 
 ### 7. Next Actions
 
-Status: Pending.
+Status: Done.
 
 Add deterministic suggestions:
 
@@ -155,7 +157,13 @@ Add deterministic suggestions:
 - Archive rejection.
 - Negotiate offer.
 
-Each suggestion should include a short explanation and source signals.
+Each suggestion includes a short explanation and source signals derived from application status, follow-up queue state, and logged recruiter responses.
+
+Capabilities:
+
+- Expose `GET /next-actions` for all application suggestions.
+- Expose `GET /next-actions/applications/:applicationId` for a single application.
+- Add dashboard widget for reviewing prioritized next actions.
 
 ## Risks
 

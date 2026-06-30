@@ -9,6 +9,7 @@ import { SentEmailEntity } from './modules/email/sent-email.entity';
 import { FitScoreEntity } from './modules/fit-scoring/fit-score.entity';
 import { JobLeadEntity } from './modules/job-discovery/job-lead.entity';
 import { AutomationRunEntity } from './modules/application-automation/automation-run.entity';
+import { RecruiterResponseEntity } from './modules/recruiter-responses/recruiter-response.entity';
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { AutomationRunEntity } from './modules/application-automation/automation
         JobLeadEntity,
         FitScoreEntity,
         AutomationRunEntity,
+        RecruiterResponseEntity,
       ],
       synchronize: true,
     }),
@@ -41,6 +43,7 @@ import { AutomationRunEntity } from './modules/application-automation/automation
       JobLeadEntity,
       FitScoreEntity,
       AutomationRunEntity,
+      RecruiterResponseEntity,
     ]),
   ],
   exports: [TypeOrmModule],
