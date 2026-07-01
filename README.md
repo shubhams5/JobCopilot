@@ -1,23 +1,187 @@
 # JobCopilot
 
-JobCopilot is a monorepo for tracking job applications, managing recruiter relationships, generating AI-assisted content, scheduling follow-ups, sending templated outreach emails, and capturing job postings from the browser.
+JobCopilot is a monorepo for tracking job applications, managing recruiter relationships, generating AI-assisted content, scheduling follow-ups, sending templated outreach emails, capturing job postings from the browser, and running a local job-automation workflow.
 
-## Current Status
+## Fresh Machine Setup
 
-- `apps/web` contains the active Next.js dashboard UI.
-- `apps/api` contains the active NestJS backend API.
-- `apps/extension` contains a minimal browser capture extension that posts to the API.
-- `packages/dtos` contains shared validation DTOs.
-- `packages/types` and `packages/utils` are scaffolds only.
+Use this section if you cloned the repo onto a new laptop with only Node.js installed.
 
-## Monorepo Structure
+### 1. Install system prerequisites
 
-- `apps/web`: Next.js dashboard
-- `apps/api`: NestJS API with TypeORM, BullMQ, email delivery, and AI endpoints
-- `apps/extension`: minimal browser extension for capturing job postings into JobCopilot
-- `packages/dtos`: shared DTO package
-- `packages/types`: shared type package scaffold
-- `packages/utils`: shared utility package scaffold
+| Tool | Required for | Install |
+| --- | --- | --- |
+| **Node.js 20+** | All apps and packages | [nodejs.org](https://nodejs.org/) |
+| **pnpm 8+** | Workspace install and scripts | `corepack enable` then `corepack prepare pnpm@8.15.5 --activate` |
+| **Git** | Clone and version control | [git-scm.com](https://git-scm.com/) |
+| **Docker Desktop** | PostgreSQL, Redis, and Ollama locally | [docker.com/products/docker-desktop](https://www.docker.com/products/docker-desktop/) |
+| **Chromium browser** | Dashboard testing and browser extension | Chrome, Edge, Brave, or another Chromium-based browser |
+
+Optional, depending on which features you use:
+
+| Tool | Required for | Install |
+| --- | --- | --- |
+| **Playwright browsers** | Job discovery and form automation APIs | Installed in step 6 below |
+| **Gmail app password** | Sending follow-up and template emails | Google Account security settings |
+| **OpenAI API key** | Hosted AI instead of local Ollama | Only if `AI_PROVIDER=openai` |
+
+You do **not** need to install PostgreSQL, Redis, or Ollama directly on the host if you use the included Docker Compose stack.
+
+### 2. Clone and install workspace packages
+
+```bash
+git clone <your-repo-url> JobCopilot
+cd JobCopilot
+
+corepack enable
+corepack prepare pnpm@8.15.5 --activate
+corepack pnpm install
+```
+
+This installs the monorepo workspaces:
+
+| Path | Package | Purpose |
+| --- | --- | --- |
+| `apps/api` | `api` | NestJS backend API |
+| `apps/web` | `web` | Next.js dashboard |
+| `apps/extension` | extension files | Browser capture extension |
+| `packages/dtos` | `@jobcopilot/dtos` | Shared validation DTOs |
+| `packages/types` | scaffold | Shared types placeholder |
+| `packages/utils` | scaffold | Shared utilities placeholder |
+
+Root tooling also installs **Turborepo** for `pnpm dev` and `pnpm build`.
+
+### 3. Start local infrastructure
+
+From the repo root:
+
+```bash
+docker compose up -d
+```
+
+This starts:
+
+| Service | Host port | Container |
+| --- | --- | --- |
+| PostgreSQL 15 | `5433` | `jobcopilot_postgres` |
+| Redis 7 | `6379` | `jobcopilot_redis` |
+| Ollama | `11434` | `jobcopilot_ollama` |
+
+Default database credentials come from `docker-compose.yml`:
+
+- user: `jobcopilot`
+- password: `jobcopilotpw`
+- database: `jobcopilotdb`
+
+Pull the recommended local AI model once Ollama is running:
+
+```bash
+docker exec -it jobcopilot_ollama ollama pull qwen2.5:7b-instruct
+```
+
+### 4. Create API environment file
+
+Create `apps/api/.env`:
+
+```env
+DB_HOST=127.0.0.1
+DB_PORT=5433
+DB_USERNAME=jobcopilot
+DB_PASSWORD=jobcopilotpw
+DB_DATABASE=jobcopilotdb
+
+REDIS_HOST=127.0.0.1
+REDIS_PORT=6379
+
+GMAIL_USER=your.email@gmail.com
+GMAIL_APP_PASSWORD=your-gmail-app-password
+
+AI_PROVIDER=ollama
+OLLAMA_BASE_URL=http://127.0.0.1:11434
+OLLAMA_MODEL=qwen2.5:7b-instruct
+
+FOLLOWUPS_AUTOMATION_ENABLED=true
+```
+
+Notes:
+
+- `GMAIL_USER` and `GMAIL_APP_PASSWORD` are required only if you want real email sending.
+- For OpenAI instead of Ollama, set `AI_PROVIDER=openai` and add `OPENAI_API_KEY`.
+- For Ollama-first with OpenAI fallback, use `AI_PROVIDER=auto`.
+
+### 5. Run the apps
+
+From the repo root:
+
+```bash
+corepack pnpm dev
+```
+
+This starts:
+
+- Web dashboard: `http://localhost:3000`
+- API: `http://localhost:3001`
+
+Run individually if needed:
+
+```bash
+corepack pnpm --filter api dev
+corepack pnpm --filter web dev
+```
+
+### 6. Optional feature setup
+
+#### Browser extension
+
+1. Open your Chromium browser extensions page.
+2. Enable developer mode.
+3. Choose `Load unpacked`.
+4. Select the `apps/extension` folder.
+
+The extension expects the API at `http://localhost:3001` by default.
+
+#### Playwright automation
+
+Required only for job discovery (`POST /job-leads/discover`) and application form automation (`POST /application-automation/job-leads/:id/fill`):
+
+```bash
+corepack pnpm --filter api exec playwright install chromium
+```
+
+Then enable the feature flags in `apps/api/.env` when needed:
+
+```env
+JOB_DISCOVERY_AUTOMATION_ENABLED=true
+APPLICATION_AUTOMATION_ENABLED=true
+```
+
+See `apps/api/README.md` for the full automation environment variables.
+
+### 7. Verify the setup
+
+```bash
+corepack pnpm --filter @jobcopilot/dtos build
+corepack pnpm --filter api test -- --runInBand
+corepack pnpm --filter api build
+corepack pnpm --filter web build
+```
+
+If Docker is running and `apps/api/.env` is configured, open `http://localhost:3000` and confirm the dashboard loads application data from the API.
+
+## What Runs Where
+
+```text
+Browser / Extension
+        |
+        v
+apps/web (Next.js, :3000)
+        |
+        v
+apps/api (NestJS, :3001)
+   |         |         |
+   v         v         v
+PostgreSQL  Redis    Ollama/OpenAI
+(:5433)    (:6379)   (:11434)
+```
 
 ## Implemented Features
 
@@ -30,27 +194,35 @@ JobCopilot is a monorepo for tracking job applications, managing recruiter relat
 - AI-assisted outreach, follow-up, job summary, and resume review
 - Sent-email persistence in the backend
 - Browser popup for capturing the current tab into the API
+- Job leads, fit scoring, and dashboard review UI
+- Opt-in Playwright job discovery for LinkedIn, Indeed, and Naukri
+- Opt-in Playwright application form filling with automation run history
+- Automatic follow-up scheduling on application create
+- Manual recruiter response tracking
+- Deterministic next-action suggestions
 
 ## Stack
 
 - Frontend: Next.js 16, React 19, Tailwind, shadcn-style UI, TanStack Query
-- Backend: NestJS 11, TypeORM, PostgreSQL, BullMQ, Redis, Nodemailer, Ollama or OpenAI
+- Backend: NestJS 11, TypeORM, PostgreSQL, BullMQ, Redis, Nodemailer, Ollama or OpenAI, Playwright
 - Browser extension: Chrome Manifest V3, plain HTML/CSS/JavaScript
 - Workspace: pnpm workspaces, Turborepo, TypeScript
 
-## Requirements
+## Monorepo Structure
 
-- Node.js 20+
-- pnpm 8+
-- PostgreSQL available on `127.0.0.1:5433`
-- Redis available on `127.0.0.1:6379`
-- Ollama available on `127.0.0.1:11434`, or OpenAI credentials for hosted AI
+- `apps/web`: Next.js dashboard
+- `apps/api`: NestJS API with TypeORM, BullMQ, email delivery, AI, and automation endpoints
+- `apps/extension`: minimal browser extension for capturing job postings into JobCopilot
+- `packages/dtos`: shared DTO package
+- `packages/types`: shared type package scaffold
+- `packages/utils`: shared utility package scaffold
+- `docs/`: project plans and documentation
 
-## Environment
+## Environment Reference
 
 The API reads configuration from `apps/api/.env`.
 
-Required runtime variables:
+Required for a normal local run:
 
 - `DB_HOST`
 - `DB_PORT`
@@ -63,7 +235,7 @@ Required runtime variables:
 - `GMAIL_APP_PASSWORD`
 - `AI_PROVIDER`
 
-Optional runtime variables:
+Common optional variables:
 
 - `OLLAMA_BASE_URL`
 - `OLLAMA_MODEL`
@@ -72,72 +244,52 @@ Optional runtime variables:
 - `FOLLOWUPS_AUTOMATION_ENABLED`
 - `FOLLOWUP_QUEUE_ATTEMPTS`
 - `FOLLOWUP_QUEUE_BACKOFF_MS`
+- `JOB_DISCOVERY_AUTOMATION_ENABLED`
+- `APPLICATION_AUTOMATION_ENABLED`
 
-## Local Infrastructure
-
-This repository includes Docker Compose services for local backend development:
-
-```bash
-docker compose up -d
-```
-
-Published ports:
-
-- PostgreSQL: `5433`
-- Redis: `6379`
-- Ollama: `11434`
-
-## Install
-
-```bash
-pnpm install
-```
-
-## Run In Development
-
-Start both apps from the workspace root:
-
-```bash
-pnpm dev
-```
-
-This runs:
-
-- Web UI at `http://localhost:3000`
-- API at `http://localhost:3001`
-
-The browser extension is loaded directly by the browser:
-
-1. Open your Chromium-based browser extensions page.
-2. Enable developer mode.
-3. Choose `Load unpacked`.
-4. Select the `apps/extension` folder.
+Feature-specific automation variables are documented in `apps/api/README.md`.
 
 ## Build
 
 Build everything:
 
 ```bash
-pnpm build
+corepack pnpm build
 ```
 
 Build individual workspaces:
 
 ```bash
-pnpm --filter api build
-pnpm --filter web build
-pnpm --filter @jobcopilot/dtos build
+corepack pnpm --filter api build
+corepack pnpm --filter web build
+corepack pnpm --filter @jobcopilot/dtos build
 ```
 
 ## Useful Commands
 
 ```bash
 docker compose up -d
-pnpm --filter api dev
-pnpm --filter web dev
-pnpm --filter api test
-pnpm --filter api test:e2e
+docker compose ps
+docker compose logs -f postgres
+
+corepack pnpm dev
+corepack pnpm --filter api dev
+corepack pnpm --filter web dev
+corepack pnpm --filter api test
+corepack pnpm --filter api test:e2e
+corepack pnpm --filter api exec playwright install chromium
 ```
+
+## Minimal vs Full Local Setup
+
+| Goal | Minimum required |
+| --- | --- |
+| Run dashboard and API locally | Node.js, pnpm, Docker, `apps/api/.env`, `corepack pnpm install`, `docker compose up -d`, `corepack pnpm dev` |
+| Schedule automated follow-ups | Redis running through Docker |
+| Send real emails | Valid `GMAIL_USER` and `GMAIL_APP_PASSWORD` |
+| Use AI features locally | Ollama container running and model pulled |
+| Use browser job discovery / form fill | Playwright Chromium install plus automation env flags |
+| Capture jobs from browser tabs | Load `apps/extension` in a Chromium browser |
 
 ## Notes
 
@@ -145,6 +297,8 @@ pnpm --filter api test:e2e
 - The extension posts to `/applications` on the configured API base URL.
 - Follow-up automation requires Redis to be running.
 - AI defaults to local Ollama. OpenAI is optional and only needed when `AI_PROVIDER=openai` or `AI_PROVIDER=auto` falls back to OpenAI.
+- The API currently uses TypeORM `synchronize: true`, which is convenient for local development but should be replaced with migrations before production use.
+- More implementation detail lives in `docs/job-automation-mvp-plan.md` and `apps/api/README.md`.
 
 ## License
 
