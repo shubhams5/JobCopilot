@@ -19,7 +19,35 @@ export class CandidateProfileService {
 
   async upsert(dto: UpsertCandidateProfileDto) {
     const existing = await this.findExisting();
-    const profile = existing ?? this.profilesRepository.create({ answerBank: {} });
+    const profile =
+      existing ??
+      this.profilesRepository.create({
+        answerBank: {},
+        skills: [],
+        preferredSkills: [],
+        defaultQueries: [],
+      });
+
+    const defaultQueries = normalizeStringList(
+      dto.defaultQueries ??
+        (dto.defaultQuery ? [dto.defaultQuery] : undefined) ??
+        profile.defaultQueries,
+    );
+    const skills = normalizeStringList(dto.skills ?? profile.skills);
+    const preferredSkills = normalizeStringList(
+      dto.preferredSkills ?? profile.preferredSkills,
+    );
+
+    const defaultFitCriteria = dto.defaultFitCriteria ??
+      profile.defaultFitCriteria ?? {
+        requiredSkills: skills,
+        preferredSkills,
+      };
+
+    if (!dto.defaultFitCriteria) {
+      defaultFitCriteria.requiredSkills = skills;
+      defaultFitCriteria.preferredSkills = preferredSkills;
+    }
 
     Object.assign(profile, {
       fullName: dto.fullName ?? profile.fullName,
@@ -32,16 +60,18 @@ export class CandidateProfileService {
       resumePath: dto.resumePath ?? profile.resumePath,
       coverLetter: dto.coverLetter ?? profile.coverLetter,
       answerBank: dto.answerBank ?? profile.answerBank ?? {},
+      skills,
+      preferredSkills,
       defaultSource: dto.defaultSource ?? profile.defaultSource,
       defaultLocation: dto.defaultLocation ?? profile.defaultLocation,
-      defaultQuery: dto.defaultQuery ?? profile.defaultQuery,
+      defaultQuery: defaultQueries[0] ?? dto.defaultQuery ?? profile.defaultQuery,
+      defaultQueries,
       defaultRelevanceMode:
         dto.defaultRelevanceMode ?? profile.defaultRelevanceMode,
       defaultMinFitScore: dto.defaultMinFitScore ?? profile.defaultMinFitScore,
       defaultNaukriMode: dto.defaultNaukriMode ?? profile.defaultNaukriMode,
       defaultLimit: dto.defaultLimit ?? profile.defaultLimit,
-      defaultFitCriteria:
-        dto.defaultFitCriteria ?? profile.defaultFitCriteria ?? null,
+      defaultFitCriteria,
     });
 
     const saved = await this.profilesRepository.save(profile);
@@ -51,10 +81,21 @@ export class CandidateProfileService {
   async getProfileForMerge(): Promise<{
     profile: Partial<CandidateProfileDto>;
     answerBank: Record<string, string>;
+    skills: string[];
+    preferredSkills: string[];
+    defaultQueries: string[];
+    defaultFitCriteria: CandidateProfileEntity['defaultFitCriteria'];
   }> {
     const existing = await this.findExisting();
     if (!existing) {
-      return { profile: {}, answerBank: {} };
+      return {
+        profile: {},
+        answerBank: {},
+        skills: [],
+        preferredSkills: [],
+        defaultQueries: [],
+        defaultFitCriteria: null,
+      };
     }
 
     return {
@@ -70,14 +111,26 @@ export class CandidateProfileService {
         coverLetter: existing.coverLetter,
       },
       answerBank: existing.answerBank ?? {},
+      skills: existing.skills ?? [],
+      preferredSkills: existing.preferredSkills ?? [],
+      defaultQueries: normalizeStringList(
+        existing.defaultQueries?.length
+          ? existing.defaultQueries
+          : existing.defaultQuery
+            ? [existing.defaultQuery]
+            : [],
+      ),
+      defaultFitCriteria: existing.defaultFitCriteria ?? null,
     };
   }
 
   private async findExisting() {
-    return this.profilesRepository.find({
-      order: { createdAt: 'ASC' },
-      take: 1,
-    }).then((rows) => rows[0] ?? null);
+    return this.profilesRepository
+      .find({
+        order: { createdAt: 'ASC' },
+        take: 1,
+      })
+      .then((rows) => rows[0] ?? null);
   }
 
   private toResponse(profile: CandidateProfileEntity | null) {
@@ -94,9 +147,12 @@ export class CandidateProfileService {
         resumePath: null,
         coverLetter: null,
         answerBank: {},
+        skills: [],
+        preferredSkills: [],
         defaultSource: null,
         defaultLocation: null,
         defaultQuery: null,
+        defaultQueries: [],
         defaultRelevanceMode: null,
         defaultMinFitScore: null,
         defaultNaukriMode: null,
@@ -106,6 +162,14 @@ export class CandidateProfileService {
         updatedAt: null,
       };
     }
+
+    const defaultQueries = normalizeStringList(
+      profile.defaultQueries?.length
+        ? profile.defaultQueries
+        : profile.defaultQuery
+          ? [profile.defaultQuery]
+          : [],
+    );
 
     return {
       id: profile.id,
@@ -119,9 +183,12 @@ export class CandidateProfileService {
       resumePath: profile.resumePath ?? null,
       coverLetter: profile.coverLetter ?? null,
       answerBank: profile.answerBank ?? {},
+      skills: profile.skills ?? [],
+      preferredSkills: profile.preferredSkills ?? [],
       defaultSource: profile.defaultSource ?? null,
       defaultLocation: profile.defaultLocation ?? null,
-      defaultQuery: profile.defaultQuery ?? null,
+      defaultQuery: defaultQueries[0] ?? profile.defaultQuery ?? null,
+      defaultQueries,
       defaultRelevanceMode: profile.defaultRelevanceMode ?? null,
       defaultMinFitScore: profile.defaultMinFitScore ?? null,
       defaultNaukriMode: profile.defaultNaukriMode ?? null,
@@ -131,4 +198,20 @@ export class CandidateProfileService {
       updatedAt: profile.updatedAt.toISOString(),
     };
   }
+}
+
+function normalizeStringList(values?: string[] | string | null) {
+  if (!values) {
+    return [] as string[];
+  }
+
+  const list = Array.isArray(values) ? values : [values];
+  return [
+    ...new Set(
+      list
+        .flatMap((value) => value.split(/[\n,]+/))
+        .map((value) => value.trim())
+        .filter(Boolean),
+    ),
+  ];
 }

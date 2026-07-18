@@ -268,9 +268,23 @@ APPLY_SESSIONS_HEADLESS=false
 APPLY_SESSIONS_STORAGE_STATE_PATH=C:\path\to\storage-state.json
 ```
 
-Start a session from the **Apply Sessions** dashboard card or `POST /apply-sessions`.
+**Logged-in session is required.** Without `APPLY_SESSIONS_STORAGE_STATE_PATH`, Naukri/LinkedIn open as a guest, find no jobs, and the session is marked **Failed** (not Completed). Create storage-state once:
 
-Use **Save Profile** on that same card to store your name, email, resume path, answer bank, and default search settings so you do not re-enter them every run.
+```bash
+corepack pnpm --filter api exec playwright codegen https://www.naukri.com --save-storage=./storage-state.naukri.json
+```
+
+Log in in the opened browser, then close it so the file is saved. Point the env var at that file and restart the API.
+
+Start a session from the **Apply** dashboard tab or `POST /apply-sessions`.
+
+- **Multiple search queries:** send `queries: ["Backend Engineer", "NestJS"]` (or one query per line in the dashboard). Results are de-duplicated by URL.
+- **Skills:** save `skills` / `preferredSkills` on the profile (`PUT /candidate-profile`). Used for fit scoring when `relevanceMode` is `fit_score`.
+- **Remove history:** use **Remove** on a session card, or `DELETE /apply-sessions/:id`.
+
+Full details: `apps/api/README.md` (Apply Sessions + Candidate Profile sections).
+
+Use **Save Profile** on that same card to store your name, email, skills, default queries, resume path, and answer bank so you do not re-enter them every run.
 
 ## Build
 

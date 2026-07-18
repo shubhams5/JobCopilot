@@ -19,9 +19,25 @@ import {
   useCancelApplySession,
   useCandidateProfile,
   useCreateApplySession,
+  useDeleteApplySession,
   useResumeApplySession,
   useUpsertCandidateProfile,
 } from "./api";
+
+function parseList(value: string): string[] {
+  return [
+    ...new Set(
+      value
+        .split(/[\n,]+/)
+        .map((item) => item.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
+
+function formatList(values?: string[] | null) {
+  return (values ?? []).join("\n");
+}
 
 function parseAnswerBank(raw: string): Record<string, string> {
   const trimmed = raw.trim();
@@ -58,7 +74,7 @@ function formatAnswerBank(answerBank: Record<string, string>) {
 
 const defaultForm = {
   source: "linkedin" as ApplySessionSource,
-  query: "Backend Engineer",
+  queries: "Backend Engineer",
   location: "Bengaluru",
   limit: "5",
   relevanceMode: "search_only" as ApplyRelevanceMode,
@@ -72,7 +88,8 @@ const defaultForm = {
   coverLetter: "",
   answerBank: "notice period=30 days\nexpected ctc=25 LPA",
   targetRoles: "Backend Engineer",
-  requiredSkills: "TypeScript, NestJS",
+  skills: "TypeScript, NestJS",
+  preferredSkills: "PostgreSQL, Redis",
 };
 
 export default function ApplySessionsOverview() {
@@ -82,6 +99,7 @@ export default function ApplySessionsOverview() {
   const createSession = useCreateApplySession();
   const resumeSession = useResumeApplySession();
   const cancelSession = useCancelApplySession();
+  const deleteSession = useDeleteApplySession();
   const upsertProfile = useUpsertCandidateProfile();
 
   const [form, setForm] = useState(defaultForm);
@@ -96,7 +114,13 @@ export default function ApplySessionsOverview() {
     setForm((current) => ({
       ...current,
       source: profile.defaultSource ?? current.source,
-      query: profile.defaultQuery ?? current.query,
+      queries: formatList(
+        profile.defaultQueries?.length
+          ? profile.defaultQueries
+          : profile.defaultQuery
+            ? [profile.defaultQuery]
+            : undefined,
+      ) || current.queries,
       location: profile.defaultLocation ?? profile.location ?? current.location,
       limit: profile.defaultLimit != null ? String(profile.defaultLimit) : current.limit,
       relevanceMode: profile.defaultRelevanceMode ?? current.relevanceMode,
@@ -113,7 +137,15 @@ export default function ApplySessionsOverview() {
           ? formatAnswerBank(profile.answerBank)
           : current.answerBank,
       targetRoles: profile.defaultFitCriteria?.targetRoles?.join(", ") ?? current.targetRoles,
-      requiredSkills: profile.defaultFitCriteria?.requiredSkills?.join(", ") ?? current.requiredSkills,
+      skills:
+        formatList(profile.skills?.length ? profile.skills : profile.defaultFitCriteria?.requiredSkills) ||
+        current.skills,
+      preferredSkills:
+        formatList(
+          profile.preferredSkills?.length
+            ? profile.preferredSkills
+            : profile.defaultFitCriteria?.preferredSkills,
+        ) || current.preferredSkills,
     }));
     setProfileLoaded(true);
   }, [profileQuery.data, profileLoaded]);
@@ -125,25 +157,28 @@ export default function ApplySessionsOverview() {
   );
 
   function buildFitCriteria() {
-    if (form.relevanceMode !== "fit_score") {
+    const skills = parseList(form.skills);
+    const preferredSkills = parseList(form.preferredSkills);
+    const targetRoles = parseList(form.targetRoles);
+
+    if (form.relevanceMode !== "fit_score" && !skills.length && !preferredSkills.length) {
       return undefined;
     }
 
     return {
-      targetRoles: form.targetRoles
-        .split(",")
-        .map((value) => value.trim())
-        .filter(Boolean),
-      requiredSkills: form.requiredSkills
-        .split(",")
-        .map((value) => value.trim())
-        .filter(Boolean),
+      targetRoles: targetRoles.length ? targetRoles : parseList(form.queries),
+      requiredSkills: skills,
+      preferredSkills,
       locations: form.location ? [form.location] : [],
     };
   }
 
   async function handleSaveProfile() {
     try {
+      const queries = parseList(form.queries);
+      const skills = parseList(form.skills);
+      const preferredSkills = parseList(form.preferredSkills);
+
       await upsertProfile.mutateAsync({
         fullName: form.fullName || undefined,
         email: form.email || undefined,
@@ -153,8 +188,11 @@ export default function ApplySessionsOverview() {
         resumePath: form.resumePath || undefined,
         coverLetter: form.coverLetter || undefined,
         answerBank: parseAnswerBank(form.answerBank),
+        skills,
+        preferredSkills,
         defaultSource: form.source,
-        defaultQuery: form.query || undefined,
+        defaultQuery: queries[0],
+        defaultQueries: queries,
         defaultLocation: form.location || undefined,
         defaultLimit: Number(form.limit) || undefined,
         defaultRelevanceMode: form.relevanceMode,
@@ -165,7 +203,7 @@ export default function ApplySessionsOverview() {
 
       toast({
         title: "Profile saved",
-        description: "Your details and answer bank will be reused for future apply sessions.",
+        description: "Your details, skills, queries, and answer bank will be reused for future apply sessions.",
         variant: "success",
       });
     } catch (error) {
@@ -182,9 +220,11 @@ export default function ApplySessionsOverview() {
 
     try {
       const answerBank = parseAnswerBank(form.answerBank);
+      const queries = parseList(form.queries);
       await createSession.mutateAsync({
         source: form.source,
-        query: form.query || undefined,
+        query: queries[0],
+        queries,
         location: form.location || undefined,
         limit: Number(form.limit) || 5,
         relevanceMode: form.relevanceMode,
@@ -254,6 +294,23 @@ export default function ApplySessionsOverview() {
     }
   }
 
+  async function handleDelete(id: string) {
+    try {
+      await deleteSession.mutateAsync(id);
+      toast({
+        title: "Apply session removed",
+        description: "The session entry was deleted from your history.",
+        variant: "success",
+      });
+    } catch (error) {
+      toast({
+        title: "Could not remove session",
+        description: getErrorMessage(error, "Try again in a moment."),
+        variant: "error",
+      });
+    }
+  }
+
   return (
     <div className="space-y-4">
       <form className="grid gap-3 rounded-xl border border-border bg-background/50 p-4" onSubmit={handleSubmit}>
@@ -306,33 +363,64 @@ export default function ApplySessionsOverview() {
         </div>
 
         <div className="grid gap-3 md:grid-cols-3">
-          <div className="grid gap-2">
-            <Label htmlFor="apply-query">Search Query</Label>
-            <Input id="apply-query" value={form.query} onChange={(event) => setForm((current) => ({ ...current, query: event.target.value }))} placeholder="Backend Engineer" disabled={form.source === "naukri" && form.naukriMode === "recommended"} />
+          <div className="grid gap-2 md:col-span-2">
+            <Label htmlFor="apply-queries">Search Queries</Label>
+            <Textarea
+              id="apply-queries"
+              className="min-h-20"
+              value={form.queries}
+              onChange={(event) => setForm((current) => ({ ...current, queries: event.target.value }))}
+              placeholder={"Backend Engineer\nNode.js Developer"}
+              disabled={form.source === "naukri" && form.naukriMode === "recommended"}
+            />
+            <div className="text-xs text-muted-foreground">One query per line, or comma-separated. Each query is searched and results are de-duplicated.</div>
           </div>
           <div className="grid gap-2">
             <Label htmlFor="apply-location">Location</Label>
             <Input id="apply-location" value={form.location} onChange={(event) => setForm((current) => ({ ...current, location: event.target.value }))} placeholder="Bengaluru" />
+            {form.source === "naukri" ? (
+              <div className="mt-2 grid gap-2">
+                <Label htmlFor="apply-naukri-mode">Naukri Mode</Label>
+                <Select value={form.naukriMode} onValueChange={(value) => setForm((current) => ({ ...current, naukriMode: value as NaukriApplyMode }))}>
+                  <SelectTrigger id="apply-naukri-mode">
+                    <SelectValue placeholder="Naukri mode" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {NAUKRI_APPLY_MODES.map((mode) => (
+                      <SelectItem key={mode} value={mode}>
+                        {mode}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
           </div>
-          {form.source === "naukri" ? (
-            <div className="grid gap-2">
-              <Label htmlFor="apply-naukri-mode">Naukri Mode</Label>
-              <Select value={form.naukriMode} onValueChange={(value) => setForm((current) => ({ ...current, naukriMode: value as NaukriApplyMode }))}>
-                <SelectTrigger id="apply-naukri-mode">
-                  <SelectValue placeholder="Naukri mode" />
-                </SelectTrigger>
-                <SelectContent>
-                  {NAUKRI_APPLY_MODES.map((mode) => (
-                    <SelectItem key={mode} value={mode}>
-                      {mode}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          ) : (
-            <div />
-          )}
+        </div>
+
+        <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid gap-2">
+            <Label htmlFor="apply-skills">Skills</Label>
+            <Textarea
+              id="apply-skills"
+              className="min-h-20"
+              value={form.skills}
+              onChange={(event) => setForm((current) => ({ ...current, skills: event.target.value }))}
+              placeholder={"TypeScript\nNestJS\nPostgreSQL"}
+            />
+            <div className="text-xs text-muted-foreground">Required skills for your profile and fit scoring. One per line or comma-separated.</div>
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="apply-preferred-skills">Preferred Skills</Label>
+            <Textarea
+              id="apply-preferred-skills"
+              className="min-h-20"
+              value={form.preferredSkills}
+              onChange={(event) => setForm((current) => ({ ...current, preferredSkills: event.target.value }))}
+              placeholder={"Redis\nGraphQL"}
+            />
+            <div className="text-xs text-muted-foreground">Nice-to-have skills used when relevance mode is fit score.</div>
+          </div>
         </div>
 
         <div className="grid gap-3 md:grid-cols-3">
@@ -362,15 +450,9 @@ export default function ApplySessionsOverview() {
         </div>
 
         {form.relevanceMode === "fit_score" ? (
-          <div className="grid gap-3 md:grid-cols-2">
-            <div className="grid gap-2">
-              <Label htmlFor="apply-roles">Target Roles</Label>
-              <Input id="apply-roles" value={form.targetRoles} onChange={(event) => setForm((current) => ({ ...current, targetRoles: event.target.value }))} />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="apply-skills">Required Skills</Label>
-              <Input id="apply-skills" value={form.requiredSkills} onChange={(event) => setForm((current) => ({ ...current, requiredSkills: event.target.value }))} />
-            </div>
+          <div className="grid gap-2">
+            <Label htmlFor="apply-roles">Target Roles</Label>
+            <Input id="apply-roles" value={form.targetRoles} onChange={(event) => setForm((current) => ({ ...current, targetRoles: event.target.value }))} />
           </div>
         ) : null}
 
@@ -421,7 +503,11 @@ export default function ApplySessionsOverview() {
                   </div>
                   <div className="mt-1 text-xs text-muted-foreground">
                     {session.criteria.relevanceMode}
-                    {session.criteria.query ? ` · ${session.criteria.query}` : ""}
+                    {session.criteria.queries?.length
+                      ? ` · ${session.criteria.queries.join(" | ")}`
+                      : session.criteria.query
+                        ? ` · ${session.criteria.query}`
+                        : ""}
                     {session.criteria.naukriMode ? ` · naukri:${session.criteria.naukriMode}` : ""}
                   </div>
                 </div>
@@ -439,6 +525,11 @@ export default function ApplySessionsOverview() {
                   {session.status === "Running" || session.status === "Paused" || session.status === "Pending" ? (
                     <Button type="button" size="sm" variant="destructive" onClick={() => void handleCancel(session.id)} disabled={cancelSession.isPending}>
                       Cancel
+                    </Button>
+                  ) : null}
+                  {session.status !== "Running" && session.status !== "Pending" ? (
+                    <Button type="button" size="sm" variant="outline" onClick={() => void handleDelete(session.id)} disabled={deleteSession.isPending}>
+                      Remove
                     </Button>
                   ) : null}
                 </div>

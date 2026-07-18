@@ -269,6 +269,7 @@ export type ApplySession = {
   status: ApplySessionStatus;
   criteria: {
     query?: string;
+    queries?: string[];
     location?: string;
     limit: number;
     relevanceMode: ApplyRelevanceMode;
@@ -315,6 +316,7 @@ export type ApplySession = {
 export type CreateApplySessionInput = {
   source: ApplySessionSource;
   query?: string;
+  queries?: string[];
   location?: string;
   limit?: number;
   relevanceMode: ApplyRelevanceMode;
@@ -358,9 +360,12 @@ export type CandidateProfile = {
   resumePath?: string | null;
   coverLetter?: string | null;
   answerBank: Record<string, string>;
+  skills: string[];
+  preferredSkills: string[];
   defaultSource?: ApplySessionSource | null;
   defaultLocation?: string | null;
   defaultQuery?: string | null;
+  defaultQueries: string[];
   defaultRelevanceMode?: ApplyRelevanceMode | null;
   defaultMinFitScore?: number | null;
   defaultNaukriMode?: NaukriApplyMode | null;
@@ -381,9 +386,12 @@ export type UpsertCandidateProfileInput = {
   resumePath?: string;
   coverLetter?: string;
   answerBank?: Record<string, string>;
+  skills?: string[];
+  preferredSkills?: string[];
   defaultSource?: ApplySessionSource;
   defaultLocation?: string;
   defaultQuery?: string;
+  defaultQueries?: string[];
   defaultRelevanceMode?: ApplyRelevanceMode;
   defaultMinFitScore?: number;
   defaultNaukriMode?: NaukriApplyMode;
@@ -776,6 +784,20 @@ export function useCancelApplySession() {
     mutationFn: async (id: string) =>
       request<ApplySession>(`/apply-sessions/${id}/cancel`, {
         method: "POST",
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["applySessions"] });
+    },
+  });
+}
+
+export function useDeleteApplySession() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (id: string) =>
+      request<{ deleted: boolean; id: string }>(`/apply-sessions/${id}`, {
+        method: "DELETE",
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["applySessions"] });

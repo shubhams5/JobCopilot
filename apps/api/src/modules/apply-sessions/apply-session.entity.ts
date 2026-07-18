@@ -26,6 +26,7 @@ export type NaukriApplyMode = 'search' | 'recommended';
 
 export type ApplySessionCriteria = {
   query?: string;
+  queries?: string[];
   location?: string;
   limit: number;
   relevanceMode: ApplyRelevanceMode;

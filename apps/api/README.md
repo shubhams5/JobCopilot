@@ -150,10 +150,12 @@ Optional tuning:
 
 App-triggered apply sessions open LinkedIn or Naukri from the API, apply to relevant jobs, pause only when screening questions are unanswered, and save applications into JobCopilot.
 
+### Enable and authenticate
+
 Set these variables before calling `POST /apply-sessions` or using the dashboard Apply Sessions widget:
 
 - `APPLY_SESSIONS_ENABLED=true`
-- `APPLY_SESSIONS_HEADLESS=false` so paused question flows are visible
+- `APPLY_SESSIONS_HEADLESS=false` so you can see login/search failures
 - `APPLY_SESSIONS_STORAGE_STATE_PATH=/path/to/storage-state.json` (falls back to `APPLICATION_AUTOMATION_STORAGE_STATE_PATH`)
 
 Optional tuning:
@@ -164,8 +166,136 @@ Optional tuning:
 - `APPLY_SESSIONS_FILL_TIMEOUT_MS`
 - `APPLY_SESSIONS_JOB_DELAY_MS`
 - `APPLY_SESSIONS_SLOW_MO_MS`
+- `APPLY_SESSIONS_KEEP_OPEN_MS` (default `8000`) — keeps the browser open briefly after Failed/Paused when headless is false, so you can see login walls
 
-Example start payload:
+#### Create a logged-in storage-state (required for Naukri/LinkedIn)
+
+Without a valid storage-state, Naukri/LinkedIn open as a guest, find zero jobs (or a login form), and the session is marked **Failed** (not Completed).
+
+```bash
+# From repo root — use the api workspace Playwright binary
+corepack pnpm --filter api exec playwright codegen https://www.naukri.com --save-storage=./storage-state.naukri.json
+```
+
+1. In the opened browser, log in to Naukri (or LinkedIn) manually.
+2. Confirm you can see recommended jobs / search results while still logged in.
+3. Close the codegen window so the storage file is written.
+4. Point `APPLY_SESSIONS_STORAGE_STATE_PATH` at that JSON file and restart the API.
+
+Repeat with a LinkedIn URL if you use LinkedIn Easy Apply.
+
+### Multiple search queries
+
+Pass either:
+
+- `query` — single string (still supported), or
+- `queries` — string array
+
+You can also put multiple values in one string separated by commas or newlines; the API normalizes them.
+
+Priority:
+
+1. Request `queries` / `query` (if any)
+2. Else saved profile `defaultQueries` / `defaultQuery`
+
+Each query is searched separately. Listings are de-duplicated by URL, then capped by `limit`.
+
+Example:
+
+```json
+{
+  "source": "naukri",
+  "naukriMode": "search",
+  "queries": [
+    "Backend Engineer",
+    "Node.js Developer",
+    "NestJS"
+  ],
+  "location": "Bengaluru",
+  "limit": 10,
+  "relevanceMode": "search_only",
+  "profile": {
+    "fullName": "Your Name",
+    "email": "you@example.com"
+  }
+}
+```
+
+Dashboard: use the **Search Queries** textarea — one query per line (or comma-separated).
+
+### Skills and fit scoring
+
+Skills live on the candidate profile and feed fit scoring:
+
+- `skills` — required skills
+- `preferredSkills` — nice-to-have skills
+
+On `PUT /candidate-profile`, pass arrays (or comma/newline strings; the service normalizes lists).
+
+When starting an apply session with `relevanceMode: "fit_score"`:
+
+1. Explicit `fitCriteria` on the request wins
+2. Else saved `defaultFitCriteria`
+3. Else profile `skills` / `preferredSkills` are used as fit criteria (`targetRoles` fall back to the search queries)
+
+Example profile payload:
+
+```json
+{
+  "fullName": "Your Name",
+  "email": "you@example.com",
+  "skills": ["TypeScript", "NestJS", "PostgreSQL"],
+  "preferredSkills": ["Redis", "GraphQL"],
+  "defaultQueries": ["Backend Engineer", "Node.js Developer"],
+  "defaultSource": "naukri",
+  "defaultRelevanceMode": "fit_score",
+  "defaultMinFitScore": 70,
+  "defaultLimit": 5
+}
+```
+
+Example session with fit gate:
+
+```json
+{
+  "source": "linkedin",
+  "queries": ["Backend Engineer", "Platform Engineer"],
+  "location": "Bengaluru",
+  "limit": 5,
+  "relevanceMode": "fit_score",
+  "minFitScore": 70,
+  "fitCriteria": {
+    "targetRoles": ["Backend Engineer"],
+    "requiredSkills": ["TypeScript", "NestJS"],
+    "preferredSkills": ["PostgreSQL", "Redis"]
+  }
+}
+```
+
+### Status semantics (login / empty results)
+
+| Outcome | Status | Notes |
+| --- | --- | --- |
+| Login wall / guest session | `Failed` | `errorMessage` explains storage-state requirement |
+| Zero listings discovered | `Failed` | Not marked Completed |
+| Jobs processed (applied/skipped) | `Completed` | Normal finish |
+| Screening questions unanswered | `Paused` | Resume from dashboard |
+| User cancelled | `Cancelled` | — |
+
+### Delete sessions
+
+- `DELETE /apply-sessions/:id` removes the session and its items from history
+- Dashboard **Remove** button on finished/paused/failed/cancelled sessions
+
+Other endpoints:
+
+- `POST /apply-sessions`
+- `GET /apply-sessions`
+- `GET /apply-sessions/:id`
+- `POST /apply-sessions/:id/resume`
+- `POST /apply-sessions/:id/cancel`
+
+Example start payload (single query still works):
 
 ```json
 {
@@ -186,7 +316,7 @@ Example start payload:
 }
 ```
 
-For Naukri recommended bulk, use `"source": "naukri"` and `"naukriMode": "recommended"`.
+For Naukri recommended bulk, use `"source": "naukri"` and `"naukriMode": "recommended"` (queries optional).
 Use `"relevanceMode": "fit_score"` with `fitCriteria` and `minFitScore` to gate applies by fit score.
 
 ## Candidate Profile
@@ -196,7 +326,9 @@ Save reusable apply details once through:
 - `GET /candidate-profile`
 - `PUT /candidate-profile`
 
-The Apply Sessions dashboard can save profile fields, answer bank, and default search settings. When starting an apply session, omitted profile fields are filled from the saved profile. `fullName` and `email` are still required after that merge.
+Supported fields include contact info, `answerBank`, **`skills`**, **`preferredSkills`**, **`defaultQueries`** (array), and the previous single `defaultQuery` for compatibility.
+
+The Apply Sessions dashboard can save profile fields, skills, multiple default queries, answer bank, and search defaults. When starting an apply session, omitted profile fields are filled from the saved profile. `fullName` and `email` are still required after that merge.
 
 Example:
 
@@ -206,11 +338,14 @@ Example:
   "email": "you@example.com",
   "phone": "+919999999999",
   "resumePath": "C:\\\\path\\\\to\\\\resume.pdf",
+  "skills": ["TypeScript", "NestJS"],
+  "preferredSkills": ["Redis"],
   "answerBank": {
     "notice period": "30 days",
     "expected ctc": "25 LPA"
   },
   "defaultSource": "linkedin",
+  "defaultQueries": ["Backend Engineer", "Node.js Developer"],
   "defaultQuery": "Backend Engineer",
   "defaultLocation": "Bengaluru",
   "defaultRelevanceMode": "search_only",

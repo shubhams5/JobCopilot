@@ -47,6 +47,12 @@ export class CandidateProfileEntity {
   @Column({ type: 'jsonb', default: {} })
   answerBank: Record<string, string>;
 
+  @Column({ type: 'jsonb', default: [] })
+  skills: string[];
+
+  @Column({ type: 'jsonb', default: [] })
+  preferredSkills: string[];
+
   @Column({ nullable: true })
   defaultSource?: ApplySessionSource;
 
@@ -55,6 +61,9 @@ export class CandidateProfileEntity {
 
   @Column({ nullable: true })
   defaultQuery?: string;
+
+  @Column({ type: 'jsonb', default: [] })
+  defaultQueries: string[];
 
   @Column({ nullable: true })
   defaultRelevanceMode?: ApplyRelevanceMode;

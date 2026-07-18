@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  IsArray,
   IsEmail,
   IsIn,
   IsInt,
@@ -55,6 +56,16 @@ export class UpsertCandidateProfileDto {
   answerBank?: Record<string, string>;
 
   @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  skills?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  preferredSkills?: string[];
+
+  @IsOptional()
   @IsIn(['linkedin', 'naukri'])
   defaultSource?: 'linkedin' | 'naukri';
 
@@ -65,6 +76,11 @@ export class UpsertCandidateProfileDto {
   @IsOptional()
   @IsString()
   defaultQuery?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  defaultQueries?: string[];
 
   @IsOptional()
   @IsIn(['fit_score', 'search_only'])

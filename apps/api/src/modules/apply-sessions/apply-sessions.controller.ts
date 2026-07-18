@@ -1,4 +1,11 @@
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Post,
+} from '@nestjs/common';
 import {
   CreateApplySessionDto,
   ResumeApplySessionDto,
@@ -35,5 +42,10 @@ export class ApplySessionsController {
   @Post(':id/cancel')
   async cancel(@Param('id') id: string) {
     return this.applySessionsService.cancel(id);
+  }
+
+  @Delete(':id')
+  async remove(@Param('id') id: string) {
+    return this.applySessionsService.remove(id);
   }
 }

@@ -73,6 +73,10 @@ describe('ApplySessionsService profile merge', () => {
           phone: '+919999999999',
         },
         answerBank: { 'notice period': '30 days' },
+        skills: [],
+        preferredSkills: [],
+        defaultQueries: [],
+        defaultFitCriteria: null,
       })),
     };
 
@@ -128,6 +132,10 @@ describe('ApplySessionsService profile merge', () => {
         getProfileForMerge: jest.fn(async () => ({
           profile: { fullName: 'Alex Developer' },
           answerBank: {},
+          skills: [],
+          preferredSkills: [],
+          defaultQueries: [],
+          defaultFitCriteria: null,
         })),
       } as unknown as CandidateProfileService,
     );

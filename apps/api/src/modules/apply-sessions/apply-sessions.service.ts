@@ -47,27 +47,53 @@ export class ApplySessionsService {
 
   async create(dto: CreateApplySessionDto) {
     this.assertEnabled();
-    this.validateCreateDto(dto);
 
-    const { profile, answerBank } = await this.resolveProfileAndAnswers(dto);
+    const savedProfile = await this.candidateProfileService.getProfileForMerge();
+    const queries = normalizeQueries(
+      dto.queries,
+      dto.query,
+      savedProfile.defaultQueries,
+    );
+    const fitCriteria =
+      dto.fitCriteria ??
+      savedProfile.defaultFitCriteria ??
+      (savedProfile.skills.length || savedProfile.preferredSkills.length
+        ? {
+            requiredSkills: savedProfile.skills,
+            preferredSkills: savedProfile.preferredSkills,
+            targetRoles: queries,
+          }
+        : undefined);
+    this.validateCreateDto(dto, queries, Boolean(fitCriteria));
+
+    const { profile, answerBank } = await this.resolveProfileAndAnswers(
+      dto,
+      savedProfile,
+    );
 
     const session = this.sessionsRepository.create({
       source: dto.source,
       status: 'Pending',
       criteria: {
-        query: dto.query,
-        location: dto.location,
+        query: queries[0],
+        queries,
+        location: dto.location ?? savedProfile.profile.location,
         limit: dto.limit ?? 10,
         relevanceMode: dto.relevanceMode,
         minFitScore: dto.minFitScore ?? 70,
         naukriMode: dto.naukriMode ?? 'search',
-        fitCriteria: dto.fitCriteria,
+        fitCriteria,
       },
       profile,
       answerBank,
       autoFollowup: dto.autoFollowup ?? null,
       stats: emptyStats(),
-      logs: [createApplyLog('info', 'Apply session created')],
+      logs: [
+        createApplyLog(
+          'info',
+          `Apply session created with queries: ${queries.join(' | ') || '(none)'}`,
+        ),
+      ],
     });
 
     const saved = await this.sessionsRepository.save(session);
@@ -105,6 +131,13 @@ export class ApplySessionsService {
     ];
     await this.sessionsRepository.save(session);
     return this.findOne(id);
+  }
+
+  async remove(id: string) {
+    const session = await this.requireSession(id);
+    await this.itemsRepository.delete({ session: { id } });
+    await this.sessionsRepository.remove(session);
+    return { deleted: true, id };
   }
 
   async resume(id: string, dto: ResumeApplySessionDto = {}) {
@@ -196,20 +229,76 @@ export class ApplySessionsService {
       let listings: ApplyListingCandidate[] = [];
 
       if (!options.resume) {
-        const collected = await adapter.collectListings({
-          page,
-          query: session.criteria.query,
-          location: session.criteria.location,
-          limit: session.criteria.limit,
-          naukriMode: session.criteria.naukriMode,
-        });
-        listings = collected.listings;
-        session.logs = [...session.logs, ...collected.logs];
+        const queries =
+          session.criteria.queries?.length
+            ? session.criteria.queries
+            : session.criteria.query
+              ? [session.criteria.query]
+              : [];
+
+        const collectedListings: ApplyListingCandidate[] = [];
+        const seenUrls = new Set<string>();
+        const collectionLogs: ApplySessionEntity['logs'] = [];
+
+        if (session.criteria.naukriMode === 'recommended' && !queries.length) {
+          const collected = await adapter.collectListings({
+            page,
+            location: session.criteria.location,
+            limit: session.criteria.limit,
+            naukriMode: session.criteria.naukriMode,
+          });
+          collectionLogs.push(...collected.logs);
+          for (const listing of collected.listings) {
+            if (seenUrls.has(listing.url)) {
+              continue;
+            }
+            seenUrls.add(listing.url);
+            collectedListings.push(listing);
+          }
+        } else {
+          for (const query of queries) {
+            const collected = await adapter.collectListings({
+              page,
+              query,
+              location: session.criteria.location,
+              limit: session.criteria.limit,
+              naukriMode: session.criteria.naukriMode,
+            });
+            collectionLogs.push(
+              createApplyLog('info', `Search query: ${query}`),
+              ...collected.logs,
+            );
+            for (const listing of collected.listings) {
+              if (seenUrls.has(listing.url)) {
+                continue;
+              }
+              seenUrls.add(listing.url);
+              collectedListings.push(listing);
+            }
+          }
+        }
+
+        listings = collectedListings.slice(0, session.criteria.limit);
+        session.logs = [...session.logs, ...collectionLogs];
         session.stats = {
           ...session.stats,
           discovered: listings.length,
         };
         await this.sessionsRepository.save(session);
+
+        const loginIssue = await detectLoginWall(page, session.source);
+        if (loginIssue) {
+          await this.failSession(sessionId, loginIssue);
+          return;
+        }
+
+        if (listings.length === 0) {
+          await this.failSession(
+            sessionId,
+            'No job listings were found. Confirm you are logged in (storage-state), your search queries, and that APPLY_SESSIONS_HEADLESS=false while debugging.',
+          );
+          return;
+        }
 
         for (const listing of listings) {
           const current = await this.requireSession(sessionId);
@@ -357,13 +446,14 @@ export class ApplySessionsService {
         const session = await this.sessionsRepository.findOne({
           where: { id: sessionId },
         });
-        if (session?.status !== 'Paused') {
-          await browser.close().catch(() => undefined);
-        } else {
-          // Keep browser open briefly for user review; still close to avoid leaks in API process.
-          // Headless=false sessions should be resumed quickly.
-          await browser.close().catch(() => undefined);
+        if (
+          session &&
+          (session.status === 'Failed' || session.status === 'Paused') &&
+          !this.isHeadless()
+        ) {
+          await this.delayKeepOpen();
         }
+        await browser.close().catch(() => undefined);
       }
     }
   }
@@ -464,7 +554,19 @@ export class ApplySessionsService {
 
   private async completeIfDone(sessionId: string) {
     const session = await this.requireSession(sessionId);
-    if (session.status === 'Cancelled' || session.status === 'Paused') {
+    if (
+      session.status === 'Cancelled' ||
+      session.status === 'Paused' ||
+      session.status === 'Failed'
+    ) {
+      return;
+    }
+
+    if (session.stats.discovered === 0) {
+      await this.failSession(
+        sessionId,
+        'Apply session finished with zero discovered jobs.',
+      );
       return;
     }
 
@@ -582,40 +684,56 @@ export class ApplySessionsService {
     };
   }
 
-  private validateCreateDto(dto: CreateApplySessionDto) {
-    if (dto.source === 'linkedin' && !dto.query?.trim()) {
-      throw new BadRequestException('query is required for LinkedIn sessions');
+  private validateCreateDto(
+    dto: CreateApplySessionDto,
+    queries: string[],
+    hasFitCriteria: boolean,
+  ) {
+    if (dto.source === 'linkedin' && queries.length === 0) {
+      throw new BadRequestException(
+        'query or queries is required for LinkedIn sessions',
+      );
     }
 
     if (
       dto.source === 'naukri' &&
       dto.naukriMode !== 'recommended' &&
-      !dto.query?.trim()
+      queries.length === 0
     ) {
       throw new BadRequestException(
-        'query is required for Naukri search sessions',
+        'query or queries is required for Naukri search sessions',
       );
     }
 
-    if (dto.relevanceMode === 'fit_score' && !dto.fitCriteria && !dto.query) {
+    if (dto.relevanceMode === 'fit_score' && !hasFitCriteria && queries.length === 0) {
       throw new BadRequestException(
-        'fitCriteria or query is required when relevanceMode is fit_score',
+        'fitCriteria, skills on your saved profile, or at least one search query is required when relevanceMode is fit_score',
       );
     }
   }
 
-  private async resolveProfileAndAnswers(dto: CreateApplySessionDto) {
-    const saved = await this.candidateProfileService.getProfileForMerge();
+  private async resolveProfileAndAnswers(
+    dto: CreateApplySessionDto,
+    saved?: Awaited<
+      ReturnType<CandidateProfileService['getProfileForMerge']>
+    >,
+  ) {
+    const savedProfile =
+      saved ?? (await this.candidateProfileService.getProfileForMerge());
     const mergedProfile: CandidateProfileDto = {
-      fullName: dto.profile?.fullName?.trim() || saved.profile.fullName || '',
-      email: dto.profile?.email?.trim() || saved.profile.email || '',
-      phone: dto.profile?.phone ?? saved.profile.phone,
-      location: dto.profile?.location ?? saved.profile.location,
-      linkedInUrl: dto.profile?.linkedInUrl ?? saved.profile.linkedInUrl,
-      githubUrl: dto.profile?.githubUrl ?? saved.profile.githubUrl,
-      portfolioUrl: dto.profile?.portfolioUrl ?? saved.profile.portfolioUrl,
-      resumePath: dto.profile?.resumePath ?? saved.profile.resumePath,
-      coverLetter: dto.profile?.coverLetter ?? saved.profile.coverLetter,
+      fullName:
+        dto.profile?.fullName?.trim() || savedProfile.profile.fullName || '',
+      email: dto.profile?.email?.trim() || savedProfile.profile.email || '',
+      phone: dto.profile?.phone ?? savedProfile.profile.phone,
+      location: dto.profile?.location ?? savedProfile.profile.location,
+      linkedInUrl:
+        dto.profile?.linkedInUrl ?? savedProfile.profile.linkedInUrl,
+      githubUrl: dto.profile?.githubUrl ?? savedProfile.profile.githubUrl,
+      portfolioUrl:
+        dto.profile?.portfolioUrl ?? savedProfile.profile.portfolioUrl,
+      resumePath: dto.profile?.resumePath ?? savedProfile.profile.resumePath,
+      coverLetter:
+        dto.profile?.coverLetter ?? savedProfile.profile.coverLetter,
     };
 
     if (!mergedProfile.fullName || !mergedProfile.email) {
@@ -627,7 +745,7 @@ export class ApplySessionsService {
     return {
       profile: mergedProfile,
       answerBank: {
-        ...saved.answerBank,
+        ...savedProfile.answerBank,
         ...(dto.answerBank ?? {}),
       },
     };
@@ -680,6 +798,13 @@ export class ApplySessionsService {
       await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
   }
+
+  private async delayKeepOpen() {
+    const delayMs = Number(process.env.APPLY_SESSIONS_KEEP_OPEN_MS ?? 8000);
+    if (delayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
 }
 
 function emptyStats(): ApplySessionStats {
@@ -694,4 +819,65 @@ function emptyStats(): ApplySessionStats {
 
 function readErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : 'Unknown apply session error';
+}
+
+function normalizeQueries(
+  queries?: string[],
+  query?: string,
+  defaults: string[] = [],
+) {
+  const fromRequest = [...(queries ?? []), ...(query ? [query] : [])];
+  const values = fromRequest.length > 0 ? fromRequest : defaults;
+
+  return [
+    ...new Set(
+      values
+        .flatMap((value) => value.split(/[\n,]+/))
+        .map((value) => value.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
+
+async function detectLoginWall(
+  page: Page,
+  source: ApplySessionEntity['source'],
+): Promise<string | null> {
+  const url = page.url().toLowerCase();
+  const passwordCount = await page
+    .locator('input[type="password"]')
+    .count()
+    .catch(() => 0);
+  const listingCount = await page
+    .locator(
+      source === 'naukri'
+        ? '.srp-jobtuple-wrapper, .jobTuple, article.jobTuple, .cust-job-tuple'
+        : '.jobs-search-results__list-item, .job-card-container, li.jobs-search-results__list-item',
+    )
+    .count()
+    .catch(() => 0);
+
+  if (source === 'naukri') {
+    const onLoginPage =
+      url.includes('/nlogin') ||
+      url.includes('/login') ||
+      url.includes('mnjuser/login') ||
+      url.includes('register');
+    if (onLoginPage || (passwordCount > 0 && listingCount === 0)) {
+      return 'Naukri appears to require login. Create a Playwright storage-state while logged in and set APPLY_SESSIONS_STORAGE_STATE_PATH (see docs). Session marked Failed — not Completed.';
+    }
+  }
+
+  if (source === 'linkedin') {
+    const onLoginPage =
+      url.includes('/login') ||
+      url.includes('/uas/login') ||
+      url.includes('authwall') ||
+      url.includes('/checkpoint');
+    if (onLoginPage || (passwordCount > 0 && listingCount === 0)) {
+      return 'LinkedIn appears to require login. Create a Playwright storage-state while logged in and set APPLY_SESSIONS_STORAGE_STATE_PATH (see docs). Session marked Failed — not Completed.';
+    }
+  }
+
+  return null;
 }

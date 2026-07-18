@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  IsArray,
   IsEmail,
   IsIn,
   IsInt,
@@ -66,8 +67,14 @@ export class CreateApplySessionDto {
     (dto: CreateApplySessionDto) =>
       dto.source === 'linkedin' || dto.naukriMode !== 'recommended',
   )
+  @IsOptional()
   @IsString()
   query?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  queries?: string[];
 
   @IsOptional()
   @IsString()
