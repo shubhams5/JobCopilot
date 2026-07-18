@@ -10,5 +10,6 @@ import { JobLeadsService } from './job-leads.service';
   imports: [TypeOrmModule.forFeature([JobLeadEntity]), FitScoringModule],
   controllers: [JobLeadsController],
   providers: [JobLeadsService, JobDiscoveryService],
+  exports: [JobLeadsService],
 })
 export class JobDiscoveryModule {}

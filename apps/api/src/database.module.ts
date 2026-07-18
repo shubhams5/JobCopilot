@@ -10,6 +10,8 @@ import { FitScoreEntity } from './modules/fit-scoring/fit-score.entity';
 import { JobLeadEntity } from './modules/job-discovery/job-lead.entity';
 import { AutomationRunEntity } from './modules/application-automation/automation-run.entity';
 import { RecruiterResponseEntity } from './modules/recruiter-responses/recruiter-response.entity';
+import { ApplySessionEntity } from './modules/apply-sessions/apply-session.entity';
+import { ApplySessionItemEntity } from './modules/apply-sessions/apply-session-item.entity';
 
 @Module({
   imports: [
@@ -31,6 +33,8 @@ import { RecruiterResponseEntity } from './modules/recruiter-responses/recruiter
         FitScoreEntity,
         AutomationRunEntity,
         RecruiterResponseEntity,
+        ApplySessionEntity,
+        ApplySessionItemEntity,
       ],
       synchronize: true,
     }),
@@ -44,6 +48,8 @@ import { RecruiterResponseEntity } from './modules/recruiter-responses/recruiter
       FitScoreEntity,
       AutomationRunEntity,
       RecruiterResponseEntity,
+      ApplySessionEntity,
+      ApplySessionItemEntity,
     ]),
   ],
   exports: [TypeOrmModule],

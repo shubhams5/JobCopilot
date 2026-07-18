@@ -16,6 +16,7 @@ import RecruiterStats from "./widgets/recruiter-stats";
 import UpcomingFollowups from "./widgets/upcoming-followups";
 import RecruiterResponsesOverview from "./widgets/recruiter-responses-overview";
 import NextActionsOverview from "./widgets/next-actions-overview";
+import ApplySessionsOverview from "./widgets/apply-sessions-overview";
 import EmailTemplatesOverview from "./widgets/email-templates-overview";
 import JobLeadsOverview from "./widgets/job-leads-overview";
 import { ModeToggle } from "@/components/mode-toggle";
@@ -387,6 +388,16 @@ export default function Dashboard() {
           </CardHeader>
           <CardContent>
             <NextActionsOverview />
+          </CardContent>
+        </Card>
+      </div>
+      <div className="mb-8">
+        <Card>
+          <CardHeader>
+            <CardTitle>Apply Sessions</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ApplySessionsOverview />
           </CardContent>
         </Card>
       </div>

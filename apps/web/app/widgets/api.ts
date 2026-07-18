@@ -227,6 +227,125 @@ export type NextActionSuggestion = {
   signals: NextActionSignal[];
 };
 
+export const APPLY_SESSION_SOURCES = ["linkedin", "naukri"] as const;
+export const APPLY_RELEVANCE_MODES = ["fit_score", "search_only"] as const;
+export const NAUKRI_APPLY_MODES = ["search", "recommended"] as const;
+
+export type ApplySessionSource = (typeof APPLY_SESSION_SOURCES)[number];
+export type ApplyRelevanceMode = (typeof APPLY_RELEVANCE_MODES)[number];
+export type NaukriApplyMode = (typeof NAUKRI_APPLY_MODES)[number];
+export type ApplySessionStatus = "Pending" | "Running" | "Paused" | "Completed" | "Failed" | "Cancelled";
+export type ApplySessionItemStatus = "Queued" | "Skipped" | "Filling" | "Submitted" | "PausedForQuestions" | "Failed";
+
+export type ApplySessionItem = {
+  id: string;
+  title: string;
+  company: string;
+  externalUrl: string;
+  status: ApplySessionItemStatus;
+  fitScore?: number | null;
+  fields: Array<{
+    field: string;
+    selector: string;
+    status: "filled" | "skipped" | "missing";
+    reason?: string;
+  }>;
+  questions: Array<{
+    prompt: string;
+    answer?: string;
+    status: "answered" | "unanswered";
+  }>;
+  screenshotPath?: string | null;
+  notes?: string | null;
+  jobLeadId?: string | null;
+  applicationId?: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ApplySession = {
+  id: string;
+  source: ApplySessionSource;
+  status: ApplySessionStatus;
+  criteria: {
+    query?: string;
+    location?: string;
+    limit: number;
+    relevanceMode: ApplyRelevanceMode;
+    minFitScore: number;
+    naukriMode?: NaukriApplyMode;
+    fitCriteria?: FitScoreCriteriaInput;
+  };
+  profile: {
+    fullName: string;
+    email: string;
+    phone?: string;
+    location?: string;
+    linkedInUrl?: string;
+    githubUrl?: string;
+    portfolioUrl?: string;
+    resumePath?: string;
+    coverLetter?: string;
+  };
+  answerBank: Record<string, string>;
+  autoFollowup?: {
+    templateId?: string;
+    delayDays?: number;
+    recipientEmail?: string;
+    notes?: string;
+  } | null;
+  stats: {
+    discovered: number;
+    skipped: number;
+    applied: number;
+    paused: number;
+    failed: number;
+  };
+  logs: Array<{
+    level: "info" | "warning" | "error";
+    message: string;
+    timestamp: string;
+  }>;
+  errorMessage?: string | null;
+  items: ApplySessionItem[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CreateApplySessionInput = {
+  source: ApplySessionSource;
+  query?: string;
+  location?: string;
+  limit?: number;
+  relevanceMode: ApplyRelevanceMode;
+  minFitScore?: number;
+  naukriMode?: NaukriApplyMode;
+  fitCriteria?: FitScoreCriteriaInput;
+  profile: {
+    fullName: string;
+    email: string;
+    phone?: string;
+    location?: string;
+    linkedInUrl?: string;
+    githubUrl?: string;
+    portfolioUrl?: string;
+    resumePath?: string;
+    coverLetter?: string;
+  };
+  answerBank?: Record<string, string>;
+  autoFollowup?: {
+    templateId?: string;
+    delayDays?: number;
+    recipientEmail?: string;
+    notes?: string;
+  };
+};
+
+export type ResumeApplySessionInput = {
+  pausedItemResolution?: "submitted" | "skip";
+  answerBank?: Record<string, string>;
+};
+
 export const JOB_LEAD_SOURCES = ["linkedin", "indeed", "naukri", "manual"] as const;
 export const JOB_LEAD_STATUSES = ["Discovered", "Qualified", "Rejected", "Applied", "Ignored"] as const;
 
@@ -554,6 +673,68 @@ export function useNextActions() {
   return useQuery({
     queryKey: ["nextActions"],
     queryFn: async () => request<NextActionSuggestion[]>("/next-actions"),
+  });
+}
+
+export function useApplySessions() {
+  return useQuery({
+    queryKey: ["applySessions"],
+    queryFn: async () => request<ApplySession[]>("/apply-sessions"),
+    refetchInterval: (query) => {
+      const sessions = query.state.data ?? [];
+      return sessions.some((session) => session.status === "Pending" || session.status === "Running" || session.status === "Paused")
+        ? 3000
+        : false;
+    },
+  });
+}
+
+export function useCreateApplySession() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (payload: CreateApplySessionInput) =>
+      request<ApplySession>("/apply-sessions", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["applySessions"] });
+      void queryClient.invalidateQueries({ queryKey: ["jobLeads"] });
+      void queryClient.invalidateQueries({ queryKey: ["applications"] });
+      void queryClient.invalidateQueries({ queryKey: ["nextActions"] });
+    },
+  });
+}
+
+export function useResumeApplySession() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ id, payload }: { id: string; payload?: ResumeApplySessionInput }) =>
+      request<ApplySession>(`/apply-sessions/${id}/resume`, {
+        method: "POST",
+        body: JSON.stringify(payload ?? {}),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["applySessions"] });
+      void queryClient.invalidateQueries({ queryKey: ["applications"] });
+      void queryClient.invalidateQueries({ queryKey: ["jobLeads"] });
+    },
+  });
+}
+
+export function useCancelApplySession() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (id: string) =>
+      request<ApplySession>(`/apply-sessions/${id}/cancel`, {
+        method: "POST",
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["applySessions"] });
+    },
   });
 }
 

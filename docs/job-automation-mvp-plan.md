@@ -24,6 +24,7 @@ Extend the restored JobCopilot API and web dashboard into an automation workflow
 - [x] Add automatic follow-up creation after successful application submission.
 - [x] Add recruiter response tracking.
 - [x] Add deterministic next-action suggestions.
+- [x] Add app-triggered apply sessions for LinkedIn and Naukri.
 
 ## Architecture Flow
 
@@ -165,12 +166,34 @@ Capabilities:
 - Expose `GET /next-actions/applications/:applicationId` for a single application.
 - Add dashboard widget for reviewing prioritized next actions.
 
+### 8. App-Triggered Apply Sessions
+
+Status: Done.
+
+Add dashboard-triggered apply sessions:
+
+- Start from the web app with LinkedIn or Naukri as the source.
+- Open the site search or Naukri recommended jobs page with Playwright.
+- Filter with `relevanceMode=fit_score` or `search_only`.
+- Auto-submit Easy Apply / Naukri bulk when there are no unanswered screening questions.
+- Pause when screening questions need answers; resume or skip from the dashboard.
+- Save submitted applications into JobCopilot and mark matching job leads as Applied.
+
+Endpoints:
+
+- `POST /apply-sessions`
+- `GET /apply-sessions`
+- `GET /apply-sessions/:id`
+- `POST /apply-sessions/:id/resume`
+- `POST /apply-sessions/:id/cancel`
+
 ## Risks
 
 - LinkedIn, Indeed, and Naukri may restrict scraping or automated form submission. Keep automation local, conservative, and user-confirmed.
 - External job site DOMs change frequently. Site selectors must stay isolated in adapter modules.
 - Recruiter response tracking requires a reliable email integration later. MVP should start with manual response capture.
 - The API currently uses TypeORM `synchronize: true`, which is convenient for local development but should be replaced with migrations before production use.
+- Apply sessions can still fail when sites change selectors, require CAPTCHA, or block automation. Keep `APPLY_SESSIONS_ENABLED` opt-in and use a logged-in storage state.
 
 ## Verification Commands
 

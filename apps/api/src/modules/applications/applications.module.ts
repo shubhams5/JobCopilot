@@ -18,5 +18,6 @@ import { EmailTemplateEntity } from '../email-templates/email-template.entity';
   ],
   controllers: [ApplicationsController],
   providers: [ApplicationsService],
+  exports: [ApplicationsService],
 })
 export class ApplicationsModule {}

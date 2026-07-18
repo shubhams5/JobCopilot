@@ -42,6 +42,7 @@ The API expects:
 - `modules/followups`: follow-up scheduling and status management
 - `modules/recruiter-responses`: manual recruiter response capture and review
 - `modules/next-actions`: deterministic next-action suggestions from pipeline signals
+- `modules/apply-sessions`: app-triggered LinkedIn/Naukri apply sessions
 - `modules/email`: shared delivery and sent-email persistence
 - `modules/ai`: provider-based generation endpoints with Ollama-first local inference
 
@@ -143,3 +144,46 @@ Optional tuning:
 - `APPLICATION_AUTOMATION_FILL_TIMEOUT_MS`
 - `APPLICATION_AUTOMATION_VISIBILITY_TIMEOUT_MS`
 - `APPLICATION_AUTOMATION_SLOW_MO_MS`
+
+## Apply Sessions
+
+App-triggered apply sessions open LinkedIn or Naukri from the API, apply to relevant jobs, pause only when screening questions are unanswered, and save applications into JobCopilot.
+
+Set these variables before calling `POST /apply-sessions` or using the dashboard Apply Sessions widget:
+
+- `APPLY_SESSIONS_ENABLED=true`
+- `APPLY_SESSIONS_HEADLESS=false` so paused question flows are visible
+- `APPLY_SESSIONS_STORAGE_STATE_PATH=/path/to/storage-state.json` (falls back to `APPLICATION_AUTOMATION_STORAGE_STATE_PATH`)
+
+Optional tuning:
+
+- `APPLY_SESSIONS_SCREENSHOT_DIR`
+- `APPLY_SESSIONS_NAVIGATION_TIMEOUT_MS`
+- `APPLY_SESSIONS_NETWORK_IDLE_TIMEOUT_MS`
+- `APPLY_SESSIONS_FILL_TIMEOUT_MS`
+- `APPLY_SESSIONS_JOB_DELAY_MS`
+- `APPLY_SESSIONS_SLOW_MO_MS`
+
+Example start payload:
+
+```json
+{
+  "source": "linkedin",
+  "query": "Backend Engineer",
+  "location": "Bengaluru",
+  "limit": 5,
+  "relevanceMode": "search_only",
+  "profile": {
+    "fullName": "Your Name",
+    "email": "you@example.com",
+    "phone": "+919999999999"
+  },
+  "answerBank": {
+    "notice period": "30 days",
+    "expected ctc": "25 LPA"
+  }
+}
+```
+
+For Naukri recommended bulk, use `"source": "naukri"` and `"naukriMode": "recommended"`.
+Use `"relevanceMode": "fit_score"` with `fitCriteria` and `minFitScore` to gate applies by fit score.

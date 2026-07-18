@@ -200,6 +200,7 @@ PostgreSQL  Redis    Ollama/OpenAI
 - Automatic follow-up scheduling on application create
 - Manual recruiter response tracking
 - Deterministic next-action suggestions
+- App-triggered LinkedIn/Naukri apply sessions with screening pause and application save
 
 ## Stack
 
@@ -246,8 +247,27 @@ Common optional variables:
 - `FOLLOWUP_QUEUE_BACKOFF_MS`
 - `JOB_DISCOVERY_AUTOMATION_ENABLED`
 - `APPLICATION_AUTOMATION_ENABLED`
+- `APPLY_SESSIONS_ENABLED`
 
 Feature-specific automation variables are documented in `apps/api/README.md`.
+
+#### Playwright apply sessions
+
+Required for dashboard-triggered LinkedIn/Naukri apply sessions:
+
+```bash
+corepack pnpm --filter api exec playwright install chromium
+```
+
+Then set in `apps/api/.env`:
+
+```env
+APPLY_SESSIONS_ENABLED=true
+APPLY_SESSIONS_HEADLESS=false
+APPLY_SESSIONS_STORAGE_STATE_PATH=C:\path\to\storage-state.json
+```
+
+Start a session from the **Apply Sessions** dashboard card or `POST /apply-sessions`.
 
 ## Build
 
@@ -288,7 +308,7 @@ corepack pnpm --filter api exec playwright install chromium
 | Schedule automated follow-ups | Redis running through Docker |
 | Send real emails | Valid `GMAIL_USER` and `GMAIL_APP_PASSWORD` |
 | Use AI features locally | Ollama container running and model pulled |
-| Use browser job discovery / form fill | Playwright Chromium install plus automation env flags |
+| Use browser job discovery / form fill / apply sessions | Playwright Chromium install plus automation env flags |
 | Capture jobs from browser tabs | Load `apps/extension` in a Chromium browser |
 
 ## Notes
