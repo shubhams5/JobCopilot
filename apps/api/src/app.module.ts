@@ -11,6 +11,7 @@ import { ApplicationAutomationModule } from './modules/application-automation/ap
 import { RecruiterResponsesModule } from './modules/recruiter-responses/recruiter-responses.module';
 import { NextActionsModule } from './modules/next-actions/next-actions.module';
 import { ApplySessionsModule } from './modules/apply-sessions/apply-sessions.module';
+import { CandidateProfileModule } from './modules/candidate-profile/candidate-profile.module';
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { ApplySessionsModule } from './modules/apply-sessions/apply-sessions.mod
     RecruiterResponsesModule,
     NextActionsModule,
     ApplySessionsModule,
+    CandidateProfileModule,
   ],
 })
 export class AppModule {}

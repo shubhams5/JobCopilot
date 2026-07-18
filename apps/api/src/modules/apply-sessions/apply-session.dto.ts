@@ -1,15 +1,17 @@
 import { Type } from 'class-transformer';
 import {
+  IsEmail,
   IsIn,
   IsInt,
   IsObject,
   IsOptional,
+  IsPhoneNumber,
   IsString,
+  IsUrl,
   Min,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
-import { CandidateProfileDto } from '../application-automation/application-automation.dto';
 import { CreateApplicationFollowupDto } from '../applications/application.dto';
 import { FitScoreCriteriaDto } from '../job-discovery/job-lead.dto';
 import {
@@ -17,6 +19,44 @@ import {
   ApplySessionSource,
   NaukriApplyMode,
 } from './apply-session.entity';
+
+export class PartialCandidateProfileDto {
+  @IsOptional()
+  @IsString()
+  fullName?: string;
+
+  @IsOptional()
+  @IsEmail()
+  email?: string;
+
+  @IsOptional()
+  @IsPhoneNumber()
+  phone?: string;
+
+  @IsOptional()
+  @IsUrl()
+  portfolioUrl?: string;
+
+  @IsOptional()
+  @IsUrl()
+  linkedInUrl?: string;
+
+  @IsOptional()
+  @IsUrl()
+  githubUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  location?: string;
+
+  @IsOptional()
+  @IsString()
+  resumePath?: string;
+
+  @IsOptional()
+  @IsString()
+  coverLetter?: string;
+}
 
 export class CreateApplySessionDto {
   @IsIn(['linkedin', 'naukri'])
@@ -57,9 +97,10 @@ export class CreateApplySessionDto {
   @Type(() => FitScoreCriteriaDto)
   fitCriteria?: FitScoreCriteriaDto;
 
+  @IsOptional()
   @ValidateNested()
-  @Type(() => CandidateProfileDto)
-  profile: CandidateProfileDto;
+  @Type(() => PartialCandidateProfileDto)
+  profile?: PartialCandidateProfileDto;
 
   @IsOptional()
   @IsObject()

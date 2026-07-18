@@ -43,6 +43,7 @@ The API expects:
 - `modules/recruiter-responses`: manual recruiter response capture and review
 - `modules/next-actions`: deterministic next-action suggestions from pipeline signals
 - `modules/apply-sessions`: app-triggered LinkedIn/Naukri apply sessions
+- `modules/candidate-profile`: saved candidate profile, answer bank, and apply defaults
 - `modules/email`: shared delivery and sent-email persistence
 - `modules/ai`: provider-based generation endpoints with Ollama-first local inference
 
@@ -187,3 +188,32 @@ Example start payload:
 
 For Naukri recommended bulk, use `"source": "naukri"` and `"naukriMode": "recommended"`.
 Use `"relevanceMode": "fit_score"` with `fitCriteria` and `minFitScore` to gate applies by fit score.
+
+## Candidate Profile
+
+Save reusable apply details once through:
+
+- `GET /candidate-profile`
+- `PUT /candidate-profile`
+
+The Apply Sessions dashboard can save profile fields, answer bank, and default search settings. When starting an apply session, omitted profile fields are filled from the saved profile. `fullName` and `email` are still required after that merge.
+
+Example:
+
+```json
+{
+  "fullName": "Your Name",
+  "email": "you@example.com",
+  "phone": "+919999999999",
+  "resumePath": "C:\\\\path\\\\to\\\\resume.pdf",
+  "answerBank": {
+    "notice period": "30 days",
+    "expected ctc": "25 LPA"
+  },
+  "defaultSource": "linkedin",
+  "defaultQuery": "Backend Engineer",
+  "defaultLocation": "Bengaluru",
+  "defaultRelevanceMode": "search_only",
+  "defaultLimit": 5
+}
+```

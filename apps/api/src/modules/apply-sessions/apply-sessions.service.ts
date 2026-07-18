@@ -10,6 +10,8 @@ import { mkdirSync } from 'fs';
 import { join } from 'path';
 import { Repository } from 'typeorm';
 import { ApplicationsService } from '../applications/applications.service';
+import { CandidateProfileDto } from '../application-automation/application-automation.dto';
+import { CandidateProfileService } from '../candidate-profile/candidate-profile.service';
 import { FitScoringService } from '../fit-scoring/fit-scoring.service';
 import { JobLeadsService } from '../job-discovery/job-leads.service';
 import { JobLeadEntity } from '../job-discovery/job-lead.entity';
@@ -40,11 +42,14 @@ export class ApplySessionsService {
     private readonly jobLeadsService: JobLeadsService,
     private readonly fitScoringService: FitScoringService,
     private readonly applicationsService: ApplicationsService,
+    private readonly candidateProfileService: CandidateProfileService,
   ) {}
 
   async create(dto: CreateApplySessionDto) {
     this.assertEnabled();
     this.validateCreateDto(dto);
+
+    const { profile, answerBank } = await this.resolveProfileAndAnswers(dto);
 
     const session = this.sessionsRepository.create({
       source: dto.source,
@@ -58,8 +63,8 @@ export class ApplySessionsService {
         naukriMode: dto.naukriMode ?? 'search',
         fitCriteria: dto.fitCriteria,
       },
-      profile: dto.profile,
-      answerBank: dto.answerBank ?? {},
+      profile,
+      answerBank,
       autoFollowup: dto.autoFollowup ?? null,
       stats: emptyStats(),
       logs: [createApplyLog('info', 'Apply session created')],
@@ -597,6 +602,35 @@ export class ApplySessionsService {
         'fitCriteria or query is required when relevanceMode is fit_score',
       );
     }
+  }
+
+  private async resolveProfileAndAnswers(dto: CreateApplySessionDto) {
+    const saved = await this.candidateProfileService.getProfileForMerge();
+    const mergedProfile: CandidateProfileDto = {
+      fullName: dto.profile?.fullName?.trim() || saved.profile.fullName || '',
+      email: dto.profile?.email?.trim() || saved.profile.email || '',
+      phone: dto.profile?.phone ?? saved.profile.phone,
+      location: dto.profile?.location ?? saved.profile.location,
+      linkedInUrl: dto.profile?.linkedInUrl ?? saved.profile.linkedInUrl,
+      githubUrl: dto.profile?.githubUrl ?? saved.profile.githubUrl,
+      portfolioUrl: dto.profile?.portfolioUrl ?? saved.profile.portfolioUrl,
+      resumePath: dto.profile?.resumePath ?? saved.profile.resumePath,
+      coverLetter: dto.profile?.coverLetter ?? saved.profile.coverLetter,
+    };
+
+    if (!mergedProfile.fullName || !mergedProfile.email) {
+      throw new BadRequestException(
+        'fullName and email are required. Save a candidate profile or include them in the request.',
+      );
+    }
+
+    return {
+      profile: mergedProfile,
+      answerBank: {
+        ...saved.answerBank,
+        ...(dto.answerBank ?? {}),
+      },
+    };
   }
 
   private assertEnabled() {

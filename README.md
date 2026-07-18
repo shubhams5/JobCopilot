@@ -201,6 +201,7 @@ PostgreSQL  Redis    Ollama/OpenAI
 - Manual recruiter response tracking
 - Deterministic next-action suggestions
 - App-triggered LinkedIn/Naukri apply sessions with screening pause and application save
+- Saved candidate profile and answer bank for reuse across apply sessions
 
 ## Stack
 
@@ -268,6 +269,8 @@ APPLY_SESSIONS_STORAGE_STATE_PATH=C:\path\to\storage-state.json
 ```
 
 Start a session from the **Apply Sessions** dashboard card or `POST /apply-sessions`.
+
+Use **Save Profile** on that same card to store your name, email, resume path, answer bank, and default search settings so you do not re-enter them every run.
 
 ## Build
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,8 +17,10 @@ import {
   type NaukriApplyMode,
   useApplySessions,
   useCancelApplySession,
+  useCandidateProfile,
   useCreateApplySession,
   useResumeApplySession,
+  useUpsertCandidateProfile,
 } from "./api";
 
 function parseAnswerBank(raw: string): Record<string, string> {
@@ -48,37 +50,132 @@ function parseAnswerBank(raw: string): Record<string, string> {
   );
 }
 
+function formatAnswerBank(answerBank: Record<string, string>) {
+  return Object.entries(answerBank)
+    .map(([key, value]) => `${key}=${value}`)
+    .join("\n");
+}
+
+const defaultForm = {
+  source: "linkedin" as ApplySessionSource,
+  query: "Backend Engineer",
+  location: "Bengaluru",
+  limit: "5",
+  relevanceMode: "search_only" as ApplyRelevanceMode,
+  minFitScore: "70",
+  naukriMode: "recommended" as NaukriApplyMode,
+  fullName: "",
+  email: "",
+  phone: "",
+  linkedInUrl: "",
+  resumePath: "",
+  coverLetter: "",
+  answerBank: "notice period=30 days\nexpected ctc=25 LPA",
+  targetRoles: "Backend Engineer",
+  requiredSkills: "TypeScript, NestJS",
+};
+
 export default function ApplySessionsOverview() {
   const { toast } = useFeedback();
   const sessionsQuery = useApplySessions();
+  const profileQuery = useCandidateProfile();
   const createSession = useCreateApplySession();
   const resumeSession = useResumeApplySession();
   const cancelSession = useCancelApplySession();
+  const upsertProfile = useUpsertCandidateProfile();
 
-  const [form, setForm] = useState({
-    source: "linkedin" as ApplySessionSource,
-    query: "Backend Engineer",
-    location: "Bengaluru",
-    limit: "5",
-    relevanceMode: "search_only" as ApplyRelevanceMode,
-    minFitScore: "70",
-    naukriMode: "recommended" as NaukriApplyMode,
-    fullName: "",
-    email: "",
-    phone: "",
-    linkedInUrl: "",
-    resumePath: "",
-    coverLetter: "",
-    answerBank: "notice period=30 days\nexpected ctc=25 LPA",
-    targetRoles: "Backend Engineer",
-    requiredSkills: "TypeScript, NestJS",
-  });
+  const [form, setForm] = useState(defaultForm);
+  const [profileLoaded, setProfileLoaded] = useState(false);
+
+  useEffect(() => {
+    if (!profileQuery.data || profileLoaded) {
+      return;
+    }
+
+    const profile = profileQuery.data;
+    setForm((current) => ({
+      ...current,
+      source: profile.defaultSource ?? current.source,
+      query: profile.defaultQuery ?? current.query,
+      location: profile.defaultLocation ?? profile.location ?? current.location,
+      limit: profile.defaultLimit != null ? String(profile.defaultLimit) : current.limit,
+      relevanceMode: profile.defaultRelevanceMode ?? current.relevanceMode,
+      minFitScore: profile.defaultMinFitScore != null ? String(profile.defaultMinFitScore) : current.minFitScore,
+      naukriMode: profile.defaultNaukriMode ?? current.naukriMode,
+      fullName: profile.fullName ?? current.fullName,
+      email: profile.email ?? current.email,
+      phone: profile.phone ?? current.phone,
+      linkedInUrl: profile.linkedInUrl ?? current.linkedInUrl,
+      resumePath: profile.resumePath ?? current.resumePath,
+      coverLetter: profile.coverLetter ?? current.coverLetter,
+      answerBank:
+        Object.keys(profile.answerBank ?? {}).length > 0
+          ? formatAnswerBank(profile.answerBank)
+          : current.answerBank,
+      targetRoles: profile.defaultFitCriteria?.targetRoles?.join(", ") ?? current.targetRoles,
+      requiredSkills: profile.defaultFitCriteria?.requiredSkills?.join(", ") ?? current.requiredSkills,
+    }));
+    setProfileLoaded(true);
+  }, [profileQuery.data, profileLoaded]);
 
   const sessions = sessionsQuery.data ?? [];
   const activeSession = useMemo(
     () => sessions.find((session) => session.status === "Running" || session.status === "Paused" || session.status === "Pending"),
     [sessions],
   );
+
+  function buildFitCriteria() {
+    if (form.relevanceMode !== "fit_score") {
+      return undefined;
+    }
+
+    return {
+      targetRoles: form.targetRoles
+        .split(",")
+        .map((value) => value.trim())
+        .filter(Boolean),
+      requiredSkills: form.requiredSkills
+        .split(",")
+        .map((value) => value.trim())
+        .filter(Boolean),
+      locations: form.location ? [form.location] : [],
+    };
+  }
+
+  async function handleSaveProfile() {
+    try {
+      await upsertProfile.mutateAsync({
+        fullName: form.fullName || undefined,
+        email: form.email || undefined,
+        phone: form.phone || undefined,
+        location: form.location || undefined,
+        linkedInUrl: form.linkedInUrl || undefined,
+        resumePath: form.resumePath || undefined,
+        coverLetter: form.coverLetter || undefined,
+        answerBank: parseAnswerBank(form.answerBank),
+        defaultSource: form.source,
+        defaultQuery: form.query || undefined,
+        defaultLocation: form.location || undefined,
+        defaultLimit: Number(form.limit) || undefined,
+        defaultRelevanceMode: form.relevanceMode,
+        defaultMinFitScore: Number(form.minFitScore) || undefined,
+        defaultNaukriMode: form.source === "naukri" ? form.naukriMode : undefined,
+        defaultFitCriteria: buildFitCriteria(),
+      });
+
+      toast({
+        title: "Profile saved",
+        description: "Your details and answer bank will be reused for future apply sessions.",
+        variant: "success",
+      });
+    } catch (error) {
+      toast({
+        title: "Could not save profile",
+        description: getErrorMessage(error, "Check the profile fields and try again."),
+        variant: "error",
+      });
+    }
+  }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -93,23 +190,10 @@ export default function ApplySessionsOverview() {
         relevanceMode: form.relevanceMode,
         minFitScore: Number(form.minFitScore) || 70,
         naukriMode: form.source === "naukri" ? form.naukriMode : undefined,
-        fitCriteria:
-          form.relevanceMode === "fit_score"
-            ? {
-                targetRoles: form.targetRoles
-                  .split(",")
-                  .map((value) => value.trim())
-                  .filter(Boolean),
-                requiredSkills: form.requiredSkills
-                  .split(",")
-                  .map((value) => value.trim())
-                  .filter(Boolean),
-                locations: form.location ? [form.location] : [],
-              }
-            : undefined,
+        fitCriteria: buildFitCriteria(),
         profile: {
-          fullName: form.fullName,
-          email: form.email,
+          fullName: form.fullName || undefined,
+          email: form.email || undefined,
           phone: form.phone || undefined,
           linkedInUrl: form.linkedInUrl || undefined,
           resumePath: form.resumePath || undefined,
@@ -176,7 +260,7 @@ export default function ApplySessionsOverview() {
         <div>
           <div className="font-medium">Start Apply Session</div>
           <div className="text-sm text-muted-foreground">
-            Opens LinkedIn or Naukri from the app, applies to relevant jobs, pauses only when screening questions need answers, and saves applications here.
+            Opens LinkedIn or Naukri from the app, applies to relevant jobs, pauses only when screening questions need answers, and saves applications here. Save your profile once so you do not re-enter details every run.
           </div>
         </div>
 
@@ -254,11 +338,11 @@ export default function ApplySessionsOverview() {
         <div className="grid gap-3 md:grid-cols-3">
           <div className="grid gap-2">
             <Label htmlFor="apply-full-name">Full Name</Label>
-            <Input id="apply-full-name" value={form.fullName} onChange={(event) => setForm((current) => ({ ...current, fullName: event.target.value }))} required />
+            <Input id="apply-full-name" value={form.fullName} onChange={(event) => setForm((current) => ({ ...current, fullName: event.target.value }))} />
           </div>
           <div className="grid gap-2">
             <Label htmlFor="apply-email">Email</Label>
-            <Input id="apply-email" type="email" value={form.email} onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))} required />
+            <Input id="apply-email" type="email" value={form.email} onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))} />
           </div>
           <div className="grid gap-2">
             <Label htmlFor="apply-phone">Phone</Label>
@@ -307,9 +391,14 @@ export default function ApplySessionsOverview() {
           <div className="text-xs text-muted-foreground">Use key=value lines or JSON. Unmatched screening questions pause the session before submit.</div>
         </div>
 
-        <Button type="submit" disabled={createSession.isPending || Boolean(activeSession)}>
-          {createSession.isPending ? "Starting..." : activeSession ? `Session ${activeSession.status}` : "Start Apply Session"}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" onClick={() => void handleSaveProfile()} disabled={upsertProfile.isPending}>
+            {upsertProfile.isPending ? "Saving..." : "Save Profile"}
+          </Button>
+          <Button type="submit" disabled={createSession.isPending || Boolean(activeSession)}>
+            {createSession.isPending ? "Starting..." : activeSession ? `Session ${activeSession.status}` : "Start Apply Session"}
+          </Button>
+        </div>
       </form>
 
       {sessionsQuery.isLoading ? (

@@ -12,6 +12,7 @@ import { AutomationRunEntity } from './modules/application-automation/automation
 import { RecruiterResponseEntity } from './modules/recruiter-responses/recruiter-response.entity';
 import { ApplySessionEntity } from './modules/apply-sessions/apply-session.entity';
 import { ApplySessionItemEntity } from './modules/apply-sessions/apply-session-item.entity';
+import { CandidateProfileEntity } from './modules/candidate-profile/candidate-profile.entity';
 
 @Module({
   imports: [
@@ -35,6 +36,7 @@ import { ApplySessionItemEntity } from './modules/apply-sessions/apply-session-i
         RecruiterResponseEntity,
         ApplySessionEntity,
         ApplySessionItemEntity,
+        CandidateProfileEntity,
       ],
       synchronize: true,
     }),
@@ -50,6 +52,7 @@ import { ApplySessionItemEntity } from './modules/apply-sessions/apply-session-i
       RecruiterResponseEntity,
       ApplySessionEntity,
       ApplySessionItemEntity,
+      CandidateProfileEntity,
     ]),
   ],
   exports: [TypeOrmModule],

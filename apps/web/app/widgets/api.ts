@@ -321,9 +321,9 @@ export type CreateApplySessionInput = {
   minFitScore?: number;
   naukriMode?: NaukriApplyMode;
   fitCriteria?: FitScoreCriteriaInput;
-  profile: {
-    fullName: string;
-    email: string;
+  profile?: {
+    fullName?: string;
+    email?: string;
     phone?: string;
     location?: string;
     linkedInUrl?: string;
@@ -344,6 +344,51 @@ export type CreateApplySessionInput = {
 export type ResumeApplySessionInput = {
   pausedItemResolution?: "submitted" | "skip";
   answerBank?: Record<string, string>;
+};
+
+export type CandidateProfile = {
+  id?: string | null;
+  fullName?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  location?: string | null;
+  linkedInUrl?: string | null;
+  githubUrl?: string | null;
+  portfolioUrl?: string | null;
+  resumePath?: string | null;
+  coverLetter?: string | null;
+  answerBank: Record<string, string>;
+  defaultSource?: ApplySessionSource | null;
+  defaultLocation?: string | null;
+  defaultQuery?: string | null;
+  defaultRelevanceMode?: ApplyRelevanceMode | null;
+  defaultMinFitScore?: number | null;
+  defaultNaukriMode?: NaukriApplyMode | null;
+  defaultLimit?: number | null;
+  defaultFitCriteria?: FitScoreCriteriaInput | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+};
+
+export type UpsertCandidateProfileInput = {
+  fullName?: string;
+  email?: string;
+  phone?: string;
+  location?: string;
+  linkedInUrl?: string;
+  githubUrl?: string;
+  portfolioUrl?: string;
+  resumePath?: string;
+  coverLetter?: string;
+  answerBank?: Record<string, string>;
+  defaultSource?: ApplySessionSource;
+  defaultLocation?: string;
+  defaultQuery?: string;
+  defaultRelevanceMode?: ApplyRelevanceMode;
+  defaultMinFitScore?: number;
+  defaultNaukriMode?: NaukriApplyMode;
+  defaultLimit?: number;
+  defaultFitCriteria?: FitScoreCriteriaInput;
 };
 
 export const JOB_LEAD_SOURCES = ["linkedin", "indeed", "naukri", "manual"] as const;
@@ -734,6 +779,28 @@ export function useCancelApplySession() {
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["applySessions"] });
+    },
+  });
+}
+
+export function useCandidateProfile() {
+  return useQuery({
+    queryKey: ["candidateProfile"],
+    queryFn: async () => request<CandidateProfile>("/candidate-profile"),
+  });
+}
+
+export function useUpsertCandidateProfile() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (payload: UpsertCandidateProfileInput) =>
+      request<CandidateProfile>("/candidate-profile", {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["candidateProfile"] });
     },
   });
 }
