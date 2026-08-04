@@ -113,7 +113,7 @@ Status: Done.
 Added Playwright-backed form filling:
 
 - Use per-site form adapters.
-- Fill supported fields from a typed candidate profile.
+- Fill supported fields from typed Candidate Memory context.
 - Pause for user confirmation before final submission.
 - Store automation run status and non-secret failure diagnostics.
 - Require `APPLICATION_AUTOMATION_ENABLED=true` before external browsing runs.

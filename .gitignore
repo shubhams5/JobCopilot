@@ -69,3 +69,8 @@ file_descriptor_set.bin
 .devcontainer/cache/
 .devcontainer/cargo/
 .env*.local
+
+# Generated DTO build artifacts (source of truth is .ts, outputs should be in dist/)
+packages/dtos/src/*.js
+packages/dtos/src/*.d.ts
+packages/dtos/src/*.js.map

@@ -17,11 +17,11 @@ import {
   type NaukriApplyMode,
   useApplySessions,
   useCancelApplySession,
-  useCandidateProfile,
+  useCandidateMemory,
   useCreateApplySession,
   useDeleteApplySession,
+  usePatchCandidateMemory,
   useResumeApplySession,
-  useUpsertCandidateProfile,
 } from "./api";
 
 function parseList(value: string): string[] {
@@ -47,9 +47,7 @@ function parseAnswerBank(raw: string): Record<string, string> {
 
   if (trimmed.startsWith("{")) {
     const parsed = JSON.parse(trimmed) as Record<string, unknown>;
-    return Object.fromEntries(
-      Object.entries(parsed).map(([key, value]) => [key, String(value)]),
-    );
+    return Object.fromEntries(Object.entries(parsed).map(([key, value]) => [key, String(value)]));
   }
 
   return Object.fromEntries(
@@ -95,12 +93,12 @@ const defaultForm = {
 export default function ApplySessionsOverview() {
   const { toast } = useFeedback();
   const sessionsQuery = useApplySessions();
-  const profileQuery = useCandidateProfile();
+  const profileQuery = useCandidateMemory();
   const createSession = useCreateApplySession();
   const resumeSession = useResumeApplySession();
   const cancelSession = useCancelApplySession();
   const deleteSession = useDeleteApplySession();
-  const upsertProfile = useUpsertCandidateProfile();
+  const patchCandidateMemory = usePatchCandidateMemory();
 
   const [form, setForm] = useState(defaultForm);
   const [profileLoaded, setProfileLoaded] = useState(false);
@@ -113,48 +111,24 @@ export default function ApplySessionsOverview() {
     const profile = profileQuery.data;
     setForm((current) => ({
       ...current,
-      source: profile.defaultSource ?? current.source,
-      queries: formatList(
-        profile.defaultQueries?.length
-          ? profile.defaultQueries
-          : profile.defaultQuery
-            ? [profile.defaultQuery]
-            : undefined,
-      ) || current.queries,
-      location: profile.defaultLocation ?? profile.location ?? current.location,
-      limit: profile.defaultLimit != null ? String(profile.defaultLimit) : current.limit,
-      relevanceMode: profile.defaultRelevanceMode ?? current.relevanceMode,
-      minFitScore: profile.defaultMinFitScore != null ? String(profile.defaultMinFitScore) : current.minFitScore,
-      naukriMode: profile.defaultNaukriMode ?? current.naukriMode,
+      source: current.source,
+      queries: formatList(profile.preferredRoles) || current.queries,
+      location: profile.location ?? profile.preferredLocations[0] ?? current.location,
       fullName: profile.fullName ?? current.fullName,
       email: profile.email ?? current.email,
       phone: profile.phone ?? current.phone,
-      linkedInUrl: profile.linkedInUrl ?? current.linkedInUrl,
-      resumePath: profile.resumePath ?? current.resumePath,
-      coverLetter: profile.coverLetter ?? current.coverLetter,
-      answerBank:
-        Object.keys(profile.answerBank ?? {}).length > 0
-          ? formatAnswerBank(profile.answerBank)
-          : current.answerBank,
-      targetRoles: profile.defaultFitCriteria?.targetRoles?.join(", ") ?? current.targetRoles,
-      skills:
-        formatList(profile.skills?.length ? profile.skills : profile.defaultFitCriteria?.requiredSkills) ||
-        current.skills,
-      preferredSkills:
-        formatList(
-          profile.preferredSkills?.length
-            ? profile.preferredSkills
-            : profile.defaultFitCriteria?.preferredSkills,
-        ) || current.preferredSkills,
+      linkedInUrl: profile.linkedinUrl ?? current.linkedInUrl,
+      resumePath: profile.resumeFileId ?? current.resumePath,
+      answerBank: Object.keys(profile.screeningAnswers ?? {}).length > 0 ? formatAnswerBank(profile.screeningAnswers) : current.answerBank,
+      targetRoles: profile.preferredRoles?.join(", ") ?? current.targetRoles,
+      skills: formatList([...(profile.backendSkills ?? []), ...(profile.frontendSkills ?? []), ...(profile.databaseSkills ?? []), ...(profile.cloudSkills ?? []), ...(profile.devopsSkills ?? [])]) || current.skills,
+      preferredSkills: formatList(profile.aiSkills ?? []) || current.preferredSkills,
     }));
     setProfileLoaded(true);
   }, [profileQuery.data, profileLoaded]);
 
   const sessions = sessionsQuery.data ?? [];
-  const activeSession = useMemo(
-    () => sessions.find((session) => session.status === "Running" || session.status === "Paused" || session.status === "Pending"),
-    [sessions],
-  );
+  const activeSession = useMemo(() => sessions.find((session) => session.status === "Running" || session.status === "Paused" || session.status === "Pending"), [sessions]);
 
   function buildFitCriteria() {
     const skills = parseList(form.skills);
@@ -179,26 +153,18 @@ export default function ApplySessionsOverview() {
       const skills = parseList(form.skills);
       const preferredSkills = parseList(form.preferredSkills);
 
-      await upsertProfile.mutateAsync({
+      await patchCandidateMemory.mutateAsync({
         fullName: form.fullName || undefined,
         email: form.email || undefined,
         phone: form.phone || undefined,
         location: form.location || undefined,
-        linkedInUrl: form.linkedInUrl || undefined,
-        resumePath: form.resumePath || undefined,
-        coverLetter: form.coverLetter || undefined,
-        answerBank: parseAnswerBank(form.answerBank),
-        skills,
-        preferredSkills,
-        defaultSource: form.source,
-        defaultQuery: queries[0],
-        defaultQueries: queries,
-        defaultLocation: form.location || undefined,
-        defaultLimit: Number(form.limit) || undefined,
-        defaultRelevanceMode: form.relevanceMode,
-        defaultMinFitScore: Number(form.minFitScore) || undefined,
-        defaultNaukriMode: form.source === "naukri" ? form.naukriMode : undefined,
-        defaultFitCriteria: buildFitCriteria(),
+        linkedinUrl: form.linkedInUrl || undefined,
+        resumeFileId: form.resumePath || undefined,
+        screeningAnswers: parseAnswerBank(form.answerBank),
+        preferredRoles: queries,
+        preferredLocations: form.location ? [form.location] : undefined,
+        backendSkills: skills,
+        aiSkills: preferredSkills,
       });
 
       toast({
@@ -316,9 +282,7 @@ export default function ApplySessionsOverview() {
       <form className="grid gap-3 rounded-xl border border-border bg-background/50 p-4" onSubmit={handleSubmit}>
         <div>
           <div className="font-medium">Start Apply Session</div>
-          <div className="text-sm text-muted-foreground">
-            Opens LinkedIn or Naukri from the app, applies to relevant jobs, pauses only when screening questions need answers, and saves applications here. Save your profile once so you do not re-enter details every run.
-          </div>
+          <div className="text-sm text-muted-foreground">Opens LinkedIn or Naukri from the app, applies to relevant jobs, pauses only when screening questions need answers, and saves applications here. Save your profile once so you do not re-enter details every run.</div>
         </div>
 
         <div className="grid gap-3 md:grid-cols-4">
@@ -365,14 +329,7 @@ export default function ApplySessionsOverview() {
         <div className="grid gap-3 md:grid-cols-3">
           <div className="grid gap-2 md:col-span-2">
             <Label htmlFor="apply-queries">Search Queries</Label>
-            <Textarea
-              id="apply-queries"
-              className="min-h-20"
-              value={form.queries}
-              onChange={(event) => setForm((current) => ({ ...current, queries: event.target.value }))}
-              placeholder={"Backend Engineer\nNode.js Developer"}
-              disabled={form.source === "naukri" && form.naukriMode === "recommended"}
-            />
+            <Textarea id="apply-queries" className="min-h-20" value={form.queries} onChange={(event) => setForm((current) => ({ ...current, queries: event.target.value }))} placeholder={"Backend Engineer\nNode.js Developer"} disabled={form.source === "naukri" && form.naukriMode === "recommended"} />
             <div className="text-xs text-muted-foreground">One query per line, or comma-separated. Each query is searched and results are de-duplicated.</div>
           </div>
           <div className="grid gap-2">
@@ -401,24 +358,12 @@ export default function ApplySessionsOverview() {
         <div className="grid gap-3 md:grid-cols-2">
           <div className="grid gap-2">
             <Label htmlFor="apply-skills">Skills</Label>
-            <Textarea
-              id="apply-skills"
-              className="min-h-20"
-              value={form.skills}
-              onChange={(event) => setForm((current) => ({ ...current, skills: event.target.value }))}
-              placeholder={"TypeScript\nNestJS\nPostgreSQL"}
-            />
+            <Textarea id="apply-skills" className="min-h-20" value={form.skills} onChange={(event) => setForm((current) => ({ ...current, skills: event.target.value }))} placeholder={"TypeScript\nNestJS\nPostgreSQL"} />
             <div className="text-xs text-muted-foreground">Required skills for your profile and fit scoring. One per line or comma-separated.</div>
           </div>
           <div className="grid gap-2">
             <Label htmlFor="apply-preferred-skills">Preferred Skills</Label>
-            <Textarea
-              id="apply-preferred-skills"
-              className="min-h-20"
-              value={form.preferredSkills}
-              onChange={(event) => setForm((current) => ({ ...current, preferredSkills: event.target.value }))}
-              placeholder={"Redis\nGraphQL"}
-            />
+            <Textarea id="apply-preferred-skills" className="min-h-20" value={form.preferredSkills} onChange={(event) => setForm((current) => ({ ...current, preferredSkills: event.target.value }))} placeholder={"Redis\nGraphQL"} />
             <div className="text-xs text-muted-foreground">Nice-to-have skills used when relevance mode is fit score.</div>
           </div>
         </div>
@@ -463,19 +408,13 @@ export default function ApplySessionsOverview() {
 
         <div className="grid gap-2">
           <Label htmlFor="apply-answers">Answer Bank</Label>
-          <Textarea
-            id="apply-answers"
-            className="min-h-24 font-mono text-sm"
-            value={form.answerBank}
-            onChange={(event) => setForm((current) => ({ ...current, answerBank: event.target.value }))}
-            placeholder={"notice period=30 days\nexpected ctc=25 LPA"}
-          />
+          <Textarea id="apply-answers" className="min-h-24 font-mono text-sm" value={form.answerBank} onChange={(event) => setForm((current) => ({ ...current, answerBank: event.target.value }))} placeholder={"notice period=30 days\nexpected ctc=25 LPA"} />
           <div className="text-xs text-muted-foreground">Use key=value lines or JSON. Unmatched screening questions pause the session before submit.</div>
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" onClick={() => void handleSaveProfile()} disabled={upsertProfile.isPending}>
-            {upsertProfile.isPending ? "Saving..." : "Save Profile"}
+          <Button type="button" variant="outline" onClick={() => void handleSaveProfile()} disabled={patchCandidateMemory.isPending}>
+            {patchCandidateMemory.isPending ? "Saving..." : "Save Profile"}
           </Button>
           <Button type="submit" disabled={createSession.isPending || Boolean(activeSession)}>
             {createSession.isPending ? "Starting..." : activeSession ? `Session ${activeSession.status}` : "Start Apply Session"}
@@ -503,11 +442,7 @@ export default function ApplySessionsOverview() {
                   </div>
                   <div className="mt-1 text-xs text-muted-foreground">
                     {session.criteria.relevanceMode}
-                    {session.criteria.queries?.length
-                      ? ` · ${session.criteria.queries.join(" | ")}`
-                      : session.criteria.query
-                        ? ` · ${session.criteria.query}`
-                        : ""}
+                    {session.criteria.queries?.length ? ` · ${session.criteria.queries.join(" | ")}` : session.criteria.query ? ` · ${session.criteria.query}` : ""}
                     {session.criteria.naukriMode ? ` · naukri:${session.criteria.naukriMode}` : ""}
                   </div>
                 </div>
@@ -551,7 +486,11 @@ export default function ApplySessionsOverview() {
                       </div>
                       {item.questions.some((question) => question.status === "unanswered") ? (
                         <div className="mt-1 text-xs text-amber-700 dark:text-amber-200">
-                          Unanswered: {item.questions.filter((question) => question.status === "unanswered").map((question) => question.prompt).join("; ")}
+                          Unanswered:{" "}
+                          {item.questions
+                            .filter((question) => question.status === "unanswered")
+                            .map((question) => question.prompt)
+                            .join("; ")}
                         </div>
                       ) : null}
                     </li>

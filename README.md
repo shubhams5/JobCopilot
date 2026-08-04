@@ -8,21 +8,21 @@ Use this section if you cloned the repo onto a new laptop with only Node.js inst
 
 ### 1. Install system prerequisites
 
-| Tool | Required for | Install |
-| --- | --- | --- |
-| **Node.js 20+** | All apps and packages | [nodejs.org](https://nodejs.org/) |
-| **pnpm 8+** | Workspace install and scripts | `corepack enable` then `corepack prepare pnpm@8.15.5 --activate` |
-| **Git** | Clone and version control | [git-scm.com](https://git-scm.com/) |
-| **Docker Desktop** | PostgreSQL, Redis, and Ollama locally | [docker.com/products/docker-desktop](https://www.docker.com/products/docker-desktop/) |
-| **Chromium browser** | Dashboard testing and browser extension | Chrome, Edge, Brave, or another Chromium-based browser |
+| Tool                 | Required for                            | Install                                                                               |
+| -------------------- | --------------------------------------- | ------------------------------------------------------------------------------------- |
+| **Node.js 20+**      | All apps and packages                   | [nodejs.org](https://nodejs.org/)                                                     |
+| **pnpm 8+**          | Workspace install and scripts           | `corepack enable` then `corepack prepare pnpm@8.15.5 --activate`                      |
+| **Git**              | Clone and version control               | [git-scm.com](https://git-scm.com/)                                                   |
+| **Docker Desktop**   | PostgreSQL, Redis, and Ollama locally   | [docker.com/products/docker-desktop](https://www.docker.com/products/docker-desktop/) |
+| **Chromium browser** | Dashboard testing and browser extension | Chrome, Edge, Brave, or another Chromium-based browser                                |
 
 Optional, depending on which features you use:
 
-| Tool | Required for | Install |
-| --- | --- | --- |
-| **Playwright browsers** | Job discovery and form automation APIs | Installed in step 6 below |
-| **Gmail app password** | Sending follow-up and template emails | Google Account security settings |
-| **OpenAI API key** | Hosted AI instead of local Ollama | Only if `AI_PROVIDER=openai` |
+| Tool                    | Required for                           | Install                          |
+| ----------------------- | -------------------------------------- | -------------------------------- |
+| **Playwright browsers** | Job discovery and form automation APIs | Installed in step 6 below        |
+| **Gmail app password**  | Sending follow-up and template emails  | Google Account security settings |
+| **OpenAI API key**      | Hosted AI instead of local Ollama      | Only if `AI_PROVIDER=openai`     |
 
 You do **not** need to install PostgreSQL, Redis, or Ollama directly on the host if you use the included Docker Compose stack.
 
@@ -39,14 +39,14 @@ corepack pnpm install
 
 This installs the monorepo workspaces:
 
-| Path | Package | Purpose |
-| --- | --- | --- |
-| `apps/api` | `api` | NestJS backend API |
-| `apps/web` | `web` | Next.js dashboard |
-| `apps/extension` | extension files | Browser capture extension |
-| `packages/dtos` | `@jobcopilot/dtos` | Shared validation DTOs |
-| `packages/types` | scaffold | Shared types placeholder |
-| `packages/utils` | scaffold | Shared utilities placeholder |
+| Path             | Package            | Purpose                      |
+| ---------------- | ------------------ | ---------------------------- |
+| `apps/api`       | `api`              | NestJS backend API           |
+| `apps/web`       | `web`              | Next.js dashboard            |
+| `apps/extension` | extension files    | Browser capture extension    |
+| `packages/dtos`  | `@jobcopilot/dtos` | Shared validation DTOs       |
+| `packages/types` | scaffold           | Shared types placeholder     |
+| `packages/utils` | scaffold           | Shared utilities placeholder |
 
 Root tooling also installs **Turborepo** for `pnpm dev` and `pnpm build`.
 
@@ -60,11 +60,11 @@ docker compose up -d
 
 This starts:
 
-| Service | Host port | Container |
-| --- | --- | --- |
-| PostgreSQL 15 | `5433` | `jobcopilot_postgres` |
-| Redis 7 | `6379` | `jobcopilot_redis` |
-| Ollama | `11434` | `jobcopilot_ollama` |
+| Service       | Host port | Container             |
+| ------------- | --------- | --------------------- |
+| PostgreSQL 15 | `5433`    | `jobcopilot_postgres` |
+| Redis 7       | `6379`    | `jobcopilot_redis`    |
+| Ollama        | `11434`   | `jobcopilot_ollama`   |
 
 Default database credentials come from `docker-compose.yml`:
 
@@ -201,7 +201,7 @@ PostgreSQL  Redis    Ollama/OpenAI
 - Manual recruiter response tracking
 - Deterministic next-action suggestions
 - App-triggered LinkedIn/Naukri apply sessions with screening pause and application save
-- Saved candidate profile and answer bank for reuse across apply sessions
+- Candidate Memory as reusable source of profile, skills, resume reference, and screening answers across AI and apply sessions
 
 ## Stack
 
@@ -279,12 +279,12 @@ Log in in the opened browser, then close it so the file is saved. Point the env 
 Start a session from the **Apply** dashboard tab or `POST /apply-sessions`.
 
 - **Multiple search queries:** send `queries: ["Backend Engineer", "NestJS"]` (or one query per line in the dashboard). Results are de-duplicated by URL.
-- **Skills:** save `skills` / `preferredSkills` on the profile (`PUT /candidate-profile`). Used for fit scoring when `relevanceMode` is `fit_score`.
+- **Skills:** save skill buckets in Candidate Memory (Dashboard -> Candidate Memory, or `PATCH /candidate-memory`). Used for fit scoring when `relevanceMode` is `fit_score`.
 - **Remove history:** use **Remove** on a session card, or `DELETE /apply-sessions/:id`.
 
-Full details: `apps/api/README.md` (Apply Sessions + Candidate Profile sections).
+Full details: `apps/api/README.md` (Apply Sessions + Candidate Memory sections).
 
-Use **Save Profile** on that same card to store your name, email, skills, default queries, resume path, and answer bank so you do not re-enter them every run.
+Use **Save Profile** on that same card to update Candidate Memory with your name, email, skills, preferred roles, resume file ID/path reference, and screening answer bank so you do not re-enter them every run.
 
 ## Build
 
@@ -319,14 +319,14 @@ corepack pnpm --filter api exec playwright install chromium
 
 ## Minimal vs Full Local Setup
 
-| Goal | Minimum required |
-| --- | --- |
-| Run dashboard and API locally | Node.js, pnpm, Docker, `apps/api/.env`, `corepack pnpm install`, `docker compose up -d`, `corepack pnpm dev` |
-| Schedule automated follow-ups | Redis running through Docker |
-| Send real emails | Valid `GMAIL_USER` and `GMAIL_APP_PASSWORD` |
-| Use AI features locally | Ollama container running and model pulled |
-| Use browser job discovery / form fill / apply sessions | Playwright Chromium install plus automation env flags |
-| Capture jobs from browser tabs | Load `apps/extension` in a Chromium browser |
+| Goal                                                   | Minimum required                                                                                             |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| Run dashboard and API locally                          | Node.js, pnpm, Docker, `apps/api/.env`, `corepack pnpm install`, `docker compose up -d`, `corepack pnpm dev` |
+| Schedule automated follow-ups                          | Redis running through Docker                                                                                 |
+| Send real emails                                       | Valid `GMAIL_USER` and `GMAIL_APP_PASSWORD`                                                                  |
+| Use AI features locally                                | Ollama container running and model pulled                                                                    |
+| Use browser job discovery / form fill / apply sessions | Playwright Chromium install plus automation env flags                                                        |
+| Capture jobs from browser tabs                         | Load `apps/extension` in a Chromium browser                                                                  |
 
 ## Notes
 

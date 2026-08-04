@@ -12,6 +12,7 @@ import { RecruiterResponsesModule } from './modules/recruiter-responses/recruite
 import { NextActionsModule } from './modules/next-actions/next-actions.module';
 import { ApplySessionsModule } from './modules/apply-sessions/apply-sessions.module';
 import { CandidateProfileModule } from './modules/candidate-profile/candidate-profile.module';
+import { CandidateMemoryModule } from './modules/candidate-memory/candidate-memory.module';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { CandidateProfileModule } from './modules/candidate-profile/candidate-pr
     NextActionsModule,
     ApplySessionsModule,
     CandidateProfileModule,
+    CandidateMemoryModule,
   ],
 })
 export class AppModule {}

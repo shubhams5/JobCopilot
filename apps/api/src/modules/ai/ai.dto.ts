@@ -18,8 +18,9 @@ export class SummarizeJobDto {
 }
 
 export class SuggestResumeDto {
+  @IsOptional()
   @IsString()
-  resume: string;
+  resume?: string;
 
   @IsString()
   job: string;

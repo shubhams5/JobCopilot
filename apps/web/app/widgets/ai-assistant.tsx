@@ -280,11 +280,11 @@ export default function AiAssistant() {
       <form className="grid h-full gap-3 rounded-xl border border-border bg-background/50 p-4" onSubmit={handleSuggestResume}>
         <div>
           <div className="font-medium">Resume Fit Review</div>
-          <div className="text-sm text-muted-foreground">Compare a resume against a target role and get concrete improvement suggestions.</div>
+          <div className="text-sm text-muted-foreground">Compare resume context against a target role. If Candidate Memory has resume text, this field can stay empty.</div>
         </div>
         <div className="grid gap-2">
           <Label htmlFor="ai-resume-text">Resume</Label>
-          <Textarea id="ai-resume-text" className="min-h-28" placeholder="Paste your resume text here" value={resumeForm.resume} onChange={(event) => setResumeForm((current) => ({ ...current, resume: event.target.value }))} required />
+          <Textarea id="ai-resume-text" className="min-h-28" placeholder="Optional: paste resume text here" value={resumeForm.resume} onChange={(event) => setResumeForm((current) => ({ ...current, resume: event.target.value }))} />
         </div>
         <div className="grid gap-2">
           <Label htmlFor="ai-resume-job">Target Job Description</Label>

@@ -201,14 +201,7 @@ export type RecruiterResponseFilters = {
   limit?: number;
 };
 
-export const NEXT_ACTION_TYPES = [
-  "Follow up",
-  "Wait",
-  "Prepare for interview",
-  "Send thank-you email",
-  "Archive rejection",
-  "Negotiate offer",
-] as const;
+export const NEXT_ACTION_TYPES = ["Follow up", "Wait", "Prepare for interview", "Send thank-you email", "Archive rejection", "Negotiate offer"] as const;
 
 export type NextActionType = (typeof NEXT_ACTION_TYPES)[number];
 
@@ -348,55 +341,60 @@ export type ResumeApplySessionInput = {
   answerBank?: Record<string, string>;
 };
 
-export type CandidateProfile = {
-  id?: string | null;
+export type CandidateMemoryRecord = Record<string, unknown>;
+
+export type CandidateMemory = {
+  id: string;
   fullName?: string | null;
   email?: string | null;
   phone?: string | null;
-  location?: string | null;
-  linkedInUrl?: string | null;
+  linkedinUrl?: string | null;
   githubUrl?: string | null;
   portfolioUrl?: string | null;
-  resumePath?: string | null;
-  coverLetter?: string | null;
-  answerBank: Record<string, string>;
-  skills: string[];
-  preferredSkills: string[];
-  defaultSource?: ApplySessionSource | null;
-  defaultLocation?: string | null;
-  defaultQuery?: string | null;
-  defaultQueries: string[];
-  defaultRelevanceMode?: ApplyRelevanceMode | null;
-  defaultMinFitScore?: number | null;
-  defaultNaukriMode?: NaukriApplyMode | null;
-  defaultLimit?: number | null;
-  defaultFitCriteria?: FitScoreCriteriaInput | null;
+  location?: string | null;
+  dateOfBirth?: string | null;
+  currentCompany?: string | null;
+  currentDesignation?: string | null;
+  totalExperienceMonths?: number | null;
+  noticePeriodDays?: number | null;
+  currentCTC?: number | null;
+  expectedCTC?: number | null;
+  preferredLocations: string[];
+  preferredRoles: string[];
+  professionalSummary?: string | null;
+  backendSkills: string[];
+  frontendSkills: string[];
+  databaseSkills: string[];
+  cloudSkills: string[];
+  devopsSkills: string[];
+  aiSkills: string[];
+  softSkills: string[];
+  workHistory: CandidateMemoryRecord[];
+  education: CandidateMemoryRecord[];
+  achievements: CandidateMemoryRecord[];
+  resumeFileId?: string | null;
+  resumeText?: string | null;
+  resumeVersion?: string | null;
+  screeningAnswers: Record<string, string>;
+  allowRemote: boolean;
+  allowHybrid: boolean;
+  allowRelocation: boolean;
+  autoGenerateCoverLetter: boolean;
+  autoGenerateRecruiterMessage: boolean;
   createdAt?: string | null;
   updatedAt?: string | null;
 };
 
-export type UpsertCandidateProfileInput = {
-  fullName?: string;
-  email?: string;
-  phone?: string;
-  location?: string;
-  linkedInUrl?: string;
-  githubUrl?: string;
-  portfolioUrl?: string;
-  resumePath?: string;
-  coverLetter?: string;
-  answerBank?: Record<string, string>;
-  skills?: string[];
-  preferredSkills?: string[];
-  defaultSource?: ApplySessionSource;
-  defaultLocation?: string;
-  defaultQuery?: string;
-  defaultQueries?: string[];
-  defaultRelevanceMode?: ApplyRelevanceMode;
-  defaultMinFitScore?: number;
-  defaultNaukriMode?: NaukriApplyMode;
-  defaultLimit?: number;
-  defaultFitCriteria?: FitScoreCriteriaInput;
+export type UpdateCandidateMemoryInput = Partial<Omit<CandidateMemory, "id" | "createdAt" | "updatedAt">>;
+
+export type ImportResumeInput = {
+  resumeText?: string;
+  resumeVersion?: string;
+};
+
+export type SaveScreeningAnswerInput = {
+  question: string;
+  answer: string;
 };
 
 export const JOB_LEAD_SOURCES = ["linkedin", "indeed", "naukri", "manual"] as const;
@@ -735,9 +733,7 @@ export function useApplySessions() {
     queryFn: async () => request<ApplySession[]>("/apply-sessions"),
     refetchInterval: (query) => {
       const sessions = query.state.data ?? [];
-      return sessions.some((session) => session.status === "Pending" || session.status === "Running" || session.status === "Paused")
-        ? 3000
-        : false;
+      return sessions.some((session) => session.status === "Pending" || session.status === "Running" || session.status === "Paused") ? 3000 : false;
     },
   });
 }
@@ -805,24 +801,69 @@ export function useDeleteApplySession() {
   });
 }
 
-export function useCandidateProfile() {
+export function useCandidateMemory() {
   return useQuery({
-    queryKey: ["candidateProfile"],
-    queryFn: async () => request<CandidateProfile>("/candidate-profile"),
+    queryKey: ["candidateMemory"],
+    queryFn: async () => request<CandidateMemory>("/candidate-memory"),
   });
 }
 
-export function useUpsertCandidateProfile() {
+export function useUpdateCandidateMemory() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (payload: UpsertCandidateProfileInput) =>
-      request<CandidateProfile>("/candidate-profile", {
+    mutationFn: async (payload: UpdateCandidateMemoryInput) =>
+      request<CandidateMemory>("/candidate-memory", {
         method: "PUT",
         body: JSON.stringify(payload),
       }),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["candidateProfile"] });
+      void queryClient.invalidateQueries({ queryKey: ["candidateMemory"] });
+    },
+  });
+}
+
+export function usePatchCandidateMemory() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (payload: UpdateCandidateMemoryInput) =>
+      request<CandidateMemory>("/candidate-memory", {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["candidateMemory"] });
+    },
+  });
+}
+
+export function useImportCandidateMemoryResume() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (payload: ImportResumeInput = {}) =>
+      request<CandidateMemory>("/candidate-memory/import-resume", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["candidateMemory"] });
+    },
+  });
+}
+
+export function useSaveCandidateMemoryScreeningAnswer() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (payload: SaveScreeningAnswerInput) =>
+      request<{ question: string; answer: string; screeningAnswers: Record<string, string> }>("/candidate-memory/screening-answer", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["candidateMemory"] });
     },
   });
 }

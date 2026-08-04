@@ -13,6 +13,7 @@ import { RecruiterResponseEntity } from './modules/recruiter-responses/recruiter
 import { ApplySessionEntity } from './modules/apply-sessions/apply-session.entity';
 import { ApplySessionItemEntity } from './modules/apply-sessions/apply-session-item.entity';
 import { CandidateProfileEntity } from './modules/candidate-profile/candidate-profile.entity';
+import { CandidateMemoryEntity } from './modules/candidate-memory/candidate-memory.entity';
 
 @Module({
   imports: [
@@ -37,6 +38,7 @@ import { CandidateProfileEntity } from './modules/candidate-profile/candidate-pr
         ApplySessionEntity,
         ApplySessionItemEntity,
         CandidateProfileEntity,
+        CandidateMemoryEntity,
       ],
       synchronize: true,
     }),
@@ -53,6 +55,7 @@ import { CandidateProfileEntity } from './modules/candidate-profile/candidate-pr
       ApplySessionEntity,
       ApplySessionItemEntity,
       CandidateProfileEntity,
+      CandidateMemoryEntity,
     ]),
   ],
   exports: [TypeOrmModule],

@@ -19,6 +19,7 @@ import NextActionsOverview from "./widgets/next-actions-overview";
 import ApplySessionsOverview from "./widgets/apply-sessions-overview";
 import EmailTemplatesOverview from "./widgets/email-templates-overview";
 import JobLeadsOverview from "./widgets/job-leads-overview";
+import CandidateMemoryEditor from "./widgets/candidate-memory";
 import { ModeToggle } from "@/components/mode-toggle";
 import { APPLICATION_STATUSES, getErrorMessage, type ApplicationStatus, useApplications, useCreateApplication, useCreateRecruiter, useDeleteApplication, useRecruiters, useUpdateApplication } from "./widgets/api";
 
@@ -31,6 +32,7 @@ const DASHBOARD_TABS = [
   { id: "apply", label: "Apply" },
   { id: "outreach", label: "Outreach" },
   { id: "ai", label: "AI" },
+  { id: "candidate-memory", label: "Candidate Memory" },
 ] as const;
 
 type DashboardTab = (typeof DASHBOARD_TABS)[number]["id"];
@@ -258,10 +260,7 @@ export default function Dashboard() {
       </div>
 
       <div className="sticky top-4 z-20 mb-8 flex justify-center">
-        <nav
-          aria-label="Dashboard sections"
-          className="max-w-full overflow-x-auto rounded-full border border-border/70 bg-background/80 p-1.5 shadow-lg shadow-black/5 backdrop-blur-md"
-        >
+        <nav aria-label="Dashboard sections" className="max-w-full overflow-x-auto rounded-full border border-border/70 bg-background/80 p-1.5 shadow-lg shadow-black/5 backdrop-blur-md">
           <div className="flex min-w-max items-center gap-1">
             {DASHBOARD_TABS.map((tab) => {
               const isActive = activeTab === tab.id;
@@ -270,10 +269,7 @@ export default function Dashboard() {
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={cn(
-                    "rounded-full px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors",
-                    isActive ? "bg-foreground text-background shadow-sm" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
-                  )}
+                  className={cn("rounded-full px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors", isActive ? "bg-foreground text-background shadow-sm" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground")}
                   aria-current={isActive ? "page" : undefined}
                 >
                   {tab.label}
@@ -587,6 +583,17 @@ export default function Dashboard() {
           </CardHeader>
           <CardContent>
             <AiAssistant />
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {activeTab === "candidate-memory" ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Candidate Memory</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <CandidateMemoryEditor />
           </CardContent>
         </Card>
       ) : null}

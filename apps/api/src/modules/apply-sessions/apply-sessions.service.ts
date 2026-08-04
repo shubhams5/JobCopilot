@@ -11,24 +11,19 @@ import { join } from 'path';
 import { Repository } from 'typeorm';
 import { ApplicationsService } from '../applications/applications.service';
 import { CandidateProfileDto } from '../application-automation/application-automation.dto';
-import { CandidateProfileService } from '../candidate-profile/candidate-profile.service';
+import { CandidateMemoryService } from '../candidate-memory/candidate-memory.service';
 import { FitScoringService } from '../fit-scoring/fit-scoring.service';
 import { JobLeadsService } from '../job-discovery/job-leads.service';
 import { JobLeadEntity } from '../job-discovery/job-lead.entity';
+import { FitScoreCriteriaDto } from '../job-discovery/job-lead.dto';
 import {
   CreateApplySessionDto,
   ResumeApplySessionDto,
 } from './apply-session.dto';
-import {
-  ApplySessionEntity,
-  ApplySessionStats,
-} from './apply-session.entity';
+import { ApplySessionEntity, ApplySessionStats } from './apply-session.entity';
 import { ApplySessionItemEntity } from './apply-session-item.entity';
 import { getJobApplyAdapter } from './browser-job-apply-adapters';
-import {
-  ApplyListingCandidate,
-  createApplyLog,
-} from './job-apply-adapter';
+import { ApplyListingCandidate, createApplyLog } from './job-apply-adapter';
 
 @Injectable()
 export class ApplySessionsService {
@@ -42,13 +37,13 @@ export class ApplySessionsService {
     private readonly jobLeadsService: JobLeadsService,
     private readonly fitScoringService: FitScoringService,
     private readonly applicationsService: ApplicationsService,
-    private readonly candidateProfileService: CandidateProfileService,
+    private readonly candidateMemoryService: CandidateMemoryService,
   ) {}
 
   async create(dto: CreateApplySessionDto) {
     this.assertEnabled();
 
-    const savedProfile = await this.candidateProfileService.getProfileForMerge();
+    const savedProfile = await this.getProfileForMerge();
     const queries = normalizeQueries(
       dto.queries,
       dto.query,
@@ -229,12 +224,11 @@ export class ApplySessionsService {
       let listings: ApplyListingCandidate[] = [];
 
       if (!options.resume) {
-        const queries =
-          session.criteria.queries?.length
-            ? session.criteria.queries
-            : session.criteria.query
-              ? [session.criteria.query]
-              : [];
+        const queries = session.criteria.queries?.length
+          ? session.criteria.queries
+          : session.criteria.query
+            ? [session.criteria.query]
+            : [];
 
         const collectedListings: ApplyListingCandidate[] = [];
         const seenUrls = new Set<string>();
@@ -484,9 +478,7 @@ export class ApplySessionsService {
 
     const fitCriteria = session.criteria.fitCriteria ?? {
       targetRoles: session.criteria.query ? [session.criteria.query] : [],
-      locations: session.criteria.location
-        ? [session.criteria.location]
-        : [],
+      locations: session.criteria.location ? [session.criteria.location] : [],
     };
 
     const fitScore = await this.fitScoringService.scoreJobLead(
@@ -588,10 +580,7 @@ export class ApplySessionsService {
     }
   }
 
-  private async bumpStat(
-    sessionId: string,
-    key: keyof ApplySessionStats,
-  ) {
+  private async bumpStat(sessionId: string, key: keyof ApplySessionStats) {
     const session = await this.requireSession(sessionId);
     session.stats = {
       ...session.stats,
@@ -705,7 +694,11 @@ export class ApplySessionsService {
       );
     }
 
-    if (dto.relevanceMode === 'fit_score' && !hasFitCriteria && queries.length === 0) {
+    if (
+      dto.relevanceMode === 'fit_score' &&
+      !hasFitCriteria &&
+      queries.length === 0
+    ) {
       throw new BadRequestException(
         'fitCriteria, skills on your saved profile, or at least one search query is required when relevanceMode is fit_score',
       );
@@ -714,26 +707,21 @@ export class ApplySessionsService {
 
   private async resolveProfileAndAnswers(
     dto: CreateApplySessionDto,
-    saved?: Awaited<
-      ReturnType<CandidateProfileService['getProfileForMerge']>
-    >,
+    saved?: Awaited<ReturnType<ApplySessionsService['getProfileForMerge']>>,
   ) {
-    const savedProfile =
-      saved ?? (await this.candidateProfileService.getProfileForMerge());
+    const savedProfile = saved ?? (await this.getProfileForMerge());
     const mergedProfile: CandidateProfileDto = {
       fullName:
         dto.profile?.fullName?.trim() || savedProfile.profile.fullName || '',
       email: dto.profile?.email?.trim() || savedProfile.profile.email || '',
       phone: dto.profile?.phone ?? savedProfile.profile.phone,
       location: dto.profile?.location ?? savedProfile.profile.location,
-      linkedInUrl:
-        dto.profile?.linkedInUrl ?? savedProfile.profile.linkedInUrl,
+      linkedInUrl: dto.profile?.linkedInUrl ?? savedProfile.profile.linkedInUrl,
       githubUrl: dto.profile?.githubUrl ?? savedProfile.profile.githubUrl,
       portfolioUrl:
         dto.profile?.portfolioUrl ?? savedProfile.profile.portfolioUrl,
       resumePath: dto.profile?.resumePath ?? savedProfile.profile.resumePath,
-      coverLetter:
-        dto.profile?.coverLetter ?? savedProfile.profile.coverLetter,
+      coverLetter: dto.profile?.coverLetter ?? savedProfile.profile.coverLetter,
     };
 
     if (!mergedProfile.fullName || !mergedProfile.email) {
@@ -751,6 +739,52 @@ export class ApplySessionsService {
     };
   }
 
+  private async getProfileForMerge(): Promise<{
+    profile: Partial<CandidateProfileDto>;
+    answerBank: Record<string, string>;
+    skills: string[];
+    preferredSkills: string[];
+    defaultQueries: string[];
+    defaultFitCriteria: FitScoreCriteriaDto | null;
+  }> {
+    const candidate = await this.candidateMemoryService.getCandidate();
+    const skills = normalizeStringList([
+      ...(candidate.backendSkills ?? []),
+      ...(candidate.frontendSkills ?? []),
+      ...(candidate.databaseSkills ?? []),
+      ...(candidate.cloudSkills ?? []),
+      ...(candidate.devopsSkills ?? []),
+    ]);
+    const preferredSkills = normalizeStringList(candidate.aiSkills ?? []);
+    const defaultQueries = normalizeStringList(candidate.preferredRoles ?? []);
+
+    return {
+      profile: {
+        fullName: candidate.fullName ?? undefined,
+        email: candidate.email ?? undefined,
+        phone: candidate.phone ?? undefined,
+        location: candidate.location ?? undefined,
+        linkedInUrl: candidate.linkedinUrl ?? undefined,
+        githubUrl: candidate.githubUrl ?? undefined,
+        portfolioUrl: candidate.portfolioUrl ?? undefined,
+        resumePath: candidate.resumeFileId ?? undefined,
+      },
+      answerBank: candidate.screeningAnswers ?? {},
+      skills,
+      preferredSkills,
+      defaultQueries,
+      defaultFitCriteria:
+        skills.length || preferredSkills.length || defaultQueries.length
+          ? {
+              targetRoles: defaultQueries,
+              requiredSkills: skills,
+              preferredSkills,
+              locations: candidate.preferredLocations ?? [],
+            }
+          : null,
+    };
+  }
+
   private assertEnabled() {
     if (process.env.APPLY_SESSIONS_ENABLED !== 'true') {
       throw new BadRequestException(
@@ -759,7 +793,9 @@ export class ApplySessionsService {
     }
   }
 
-  private async createBrowserContext(browser: Browser): Promise<BrowserContext> {
+  private async createBrowserContext(
+    browser: Browser,
+  ): Promise<BrowserContext> {
     const storageState =
       process.env.APPLY_SESSIONS_STORAGE_STATE_PATH ||
       process.env.APPLICATION_AUTOMATION_STORAGE_STATE_PATH;
@@ -815,6 +851,14 @@ function emptyStats(): ApplySessionStats {
     paused: 0,
     failed: 0,
   };
+}
+
+function normalizeStringList(values?: string[] | null) {
+  if (!values) {
+    return [] as string[];
+  }
+
+  return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
 }
 
 function readErrorMessage(error: unknown) {

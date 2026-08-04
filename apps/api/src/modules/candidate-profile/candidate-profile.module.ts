@@ -1,11 +1,10 @@
 import { Module } from '@nestjs/common';
-import { TypeOrmModule } from '@nestjs/typeorm';
+import { CandidateMemoryModule } from '../candidate-memory/candidate-memory.module';
 import { CandidateProfileController } from './candidate-profile.controller';
-import { CandidateProfileEntity } from './candidate-profile.entity';
 import { CandidateProfileService } from './candidate-profile.service';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([CandidateProfileEntity])],
+  imports: [CandidateMemoryModule],
   controllers: [CandidateProfileController],
   providers: [CandidateProfileService],
   exports: [CandidateProfileService],

@@ -43,7 +43,7 @@ The API expects:
 - `modules/recruiter-responses`: manual recruiter response capture and review
 - `modules/next-actions`: deterministic next-action suggestions from pipeline signals
 - `modules/apply-sessions`: app-triggered LinkedIn/Naukri apply sessions
-- `modules/candidate-profile`: saved candidate profile, answer bank, and apply defaults
+- `modules/candidate-memory`: single source of truth for candidate context, skills, resume text/file ID, and reusable screening answers
 - `modules/email`: shared delivery and sent-email persistence
 - `modules/ai`: provider-based generation endpoints with Ollama-first local inference
 
@@ -196,7 +196,7 @@ You can also put multiple values in one string separated by commas or newlines; 
 Priority:
 
 1. Request `queries` / `query` (if any)
-2. Else saved profile `defaultQueries` / `defaultQuery`
+2. Else Candidate Memory `preferredRoles`
 
 Each query is searched separately. Listings are de-duplicated by URL, then capped by `limit`.
 
@@ -225,32 +225,28 @@ Dashboard: use the **Search Queries** textarea — one query per line (or comma-
 
 ### Skills and fit scoring
 
-Skills live on the candidate profile and feed fit scoring:
+Skills live in Candidate Memory and feed fit scoring:
 
-- `skills` — required skills
-- `preferredSkills` — nice-to-have skills
+- required skills: `backendSkills`, `frontendSkills`, `databaseSkills`, `cloudSkills`, `devopsSkills`
+- preferred skills: `aiSkills`
 
-On `PUT /candidate-profile`, pass arrays (or comma/newline strings; the service normalizes lists).
+Update with `PATCH /candidate-memory`.
 
 When starting an apply session with `relevanceMode: "fit_score"`:
 
 1. Explicit `fitCriteria` on the request wins
-2. Else saved `defaultFitCriteria`
-3. Else profile `skills` / `preferredSkills` are used as fit criteria (`targetRoles` fall back to the search queries)
+2. Else Candidate Memory-derived defaults are used (`requiredSkills` from skill buckets, `preferredSkills` from `aiSkills`, and `targetRoles` from `preferredRoles`)
 
-Example profile payload:
+Example Candidate Memory patch payload:
 
 ```json
 {
   "fullName": "Your Name",
   "email": "you@example.com",
-  "skills": ["TypeScript", "NestJS", "PostgreSQL"],
-  "preferredSkills": ["Redis", "GraphQL"],
-  "defaultQueries": ["Backend Engineer", "Node.js Developer"],
-  "defaultSource": "naukri",
-  "defaultRelevanceMode": "fit_score",
-  "defaultMinFitScore": 70,
-  "defaultLimit": 5
+  "backendSkills": ["TypeScript", "NestJS", "PostgreSQL"],
+  "aiSkills": ["Redis", "GraphQL"],
+  "preferredRoles": ["Backend Engineer", "Node.js Developer"],
+  "preferredLocations": ["Bengaluru"]
 }
 ```
 
@@ -319,36 +315,40 @@ Example start payload (single query still works):
 For Naukri recommended bulk, use `"source": "naukri"` and `"naukriMode": "recommended"` (queries optional).
 Use `"relevanceMode": "fit_score"` with `fitCriteria` and `minFitScore` to gate applies by fit score.
 
-## Candidate Profile
+## Candidate Memory
 
-Save reusable apply details once through:
+Candidate Memory is the active source for AI and apply-session defaults.
+
+Primary endpoints:
+
+- `GET /candidate-memory`
+- `PUT /candidate-memory`
+- `PATCH /candidate-memory`
+- `POST /candidate-memory/import-resume`
+- `POST /candidate-memory/screening-answer`
+
+Compatibility endpoints still exist for legacy clients:
 
 - `GET /candidate-profile`
 - `PUT /candidate-profile`
 
-Supported fields include contact info, `answerBank`, **`skills`**, **`preferredSkills`**, **`defaultQueries`** (array), and the previous single `defaultQuery` for compatibility.
+The Apply Sessions dashboard saves contact data, skill buckets, preferred roles, resume file ID/path reference, and screening answers into Candidate Memory. When starting an apply session, omitted profile fields are filled from Candidate Memory. `fullName` and `email` are still required after merge.
 
-The Apply Sessions dashboard can save profile fields, skills, multiple default queries, answer bank, and search defaults. When starting an apply session, omitted profile fields are filled from the saved profile. `fullName` and `email` are still required after that merge.
-
-Example:
+Example Candidate Memory payload:
 
 ```json
 {
   "fullName": "Your Name",
   "email": "you@example.com",
   "phone": "+919999999999",
-  "resumePath": "C:\\\\path\\\\to\\\\resume.pdf",
-  "skills": ["TypeScript", "NestJS"],
-  "preferredSkills": ["Redis"],
-  "answerBank": {
+  "resumeFileId": "C:\\\\path\\\\to\\\\resume.pdf",
+  "backendSkills": ["TypeScript", "NestJS"],
+  "aiSkills": ["Redis"],
+  "screeningAnswers": {
     "notice period": "30 days",
     "expected ctc": "25 LPA"
   },
-  "defaultSource": "linkedin",
-  "defaultQueries": ["Backend Engineer", "Node.js Developer"],
-  "defaultQuery": "Backend Engineer",
-  "defaultLocation": "Bengaluru",
-  "defaultRelevanceMode": "search_only",
-  "defaultLimit": 5
+  "preferredRoles": ["Backend Engineer", "Node.js Developer"],
+  "preferredLocations": ["Bengaluru"]
 }
 ```

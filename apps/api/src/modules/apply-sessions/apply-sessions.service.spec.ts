@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { Repository } from 'typeorm';
 import { ApplicationsService } from '../applications/applications.service';
-import { CandidateProfileService } from '../candidate-profile/candidate-profile.service';
+import { CandidateMemoryService } from '../candidate-memory/candidate-memory.service';
 import { FitScoringService } from '../fit-scoring/fit-scoring.service';
 import { JobLeadsService } from '../job-discovery/job-leads.service';
 import { ApplySessionEntity } from './apply-session.entity';
@@ -65,18 +65,47 @@ describe('ApplySessionsService profile merge', () => {
       }),
     };
 
-    const candidateProfileService = {
-      getProfileForMerge: jest.fn(async () => ({
-        profile: {
-          fullName: 'Alex Developer',
-          email: 'alex@example.com',
-          phone: '+919999999999',
-        },
-        answerBank: { 'notice period': '30 days' },
-        skills: [],
-        preferredSkills: [],
-        defaultQueries: [],
-        defaultFitCriteria: null,
+    const candidateMemoryService = {
+      getCandidate: jest.fn(async () => ({
+        id: 'memory-1',
+        fullName: 'Alex Developer',
+        email: 'alex@example.com',
+        phone: '+919999999999',
+        linkedinUrl: null,
+        githubUrl: null,
+        portfolioUrl: null,
+        location: null,
+        dateOfBirth: null,
+        currentCompany: null,
+        currentDesignation: null,
+        totalExperienceMonths: null,
+        noticePeriodDays: null,
+        currentCTC: null,
+        expectedCTC: null,
+        preferredLocations: [],
+        preferredRoles: [],
+        professionalSummary: null,
+        backendSkills: [],
+        frontendSkills: [],
+        databaseSkills: [],
+        cloudSkills: [],
+        devopsSkills: [],
+        aiSkills: [],
+        softSkills: [],
+        workHistory: [],
+        education: [],
+        achievements: [],
+        resumeFileId: null,
+        resumeText: null,
+        resumeVersion: null,
+        screeningAnswers: { 'notice period': '30 days' },
+        allowRemote: true,
+        allowHybrid: true,
+        allowRelocation: true,
+        autoGenerateCoverLetter: true,
+        autoGenerateRecruiterMessage: true,
+        createdAt: null,
+        updatedAt: null,
       })),
     };
 
@@ -92,7 +121,7 @@ describe('ApplySessionsService profile merge', () => {
       {} as JobLeadsService,
       {} as FitScoringService,
       {} as ApplicationsService,
-      candidateProfileService as unknown as CandidateProfileService,
+      candidateMemoryService as unknown as CandidateMemoryService,
     );
 
     const result = await service.create({
@@ -101,7 +130,7 @@ describe('ApplySessionsService profile merge', () => {
       relevanceMode: 'search_only',
     });
 
-    expect(candidateProfileService.getProfileForMerge).toHaveBeenCalled();
+    expect(candidateMemoryService.getCandidate).toHaveBeenCalled();
     expect(sessionsRepository.create).toHaveBeenCalledWith(
       expect.objectContaining({
         profile: expect.objectContaining({
@@ -129,15 +158,48 @@ describe('ApplySessionsService profile merge', () => {
       {} as FitScoringService,
       {} as ApplicationsService,
       {
-        getProfileForMerge: jest.fn(async () => ({
-          profile: { fullName: 'Alex Developer' },
-          answerBank: {},
-          skills: [],
-          preferredSkills: [],
-          defaultQueries: [],
-          defaultFitCriteria: null,
+        getCandidate: jest.fn(async () => ({
+          id: 'memory-1',
+          fullName: 'Alex Developer',
+          email: null,
+          phone: null,
+          linkedinUrl: null,
+          githubUrl: null,
+          portfolioUrl: null,
+          location: null,
+          dateOfBirth: null,
+          currentCompany: null,
+          currentDesignation: null,
+          totalExperienceMonths: null,
+          noticePeriodDays: null,
+          currentCTC: null,
+          expectedCTC: null,
+          preferredLocations: [],
+          preferredRoles: [],
+          professionalSummary: null,
+          backendSkills: [],
+          frontendSkills: [],
+          databaseSkills: [],
+          cloudSkills: [],
+          devopsSkills: [],
+          aiSkills: [],
+          softSkills: [],
+          workHistory: [],
+          education: [],
+          achievements: [],
+          resumeFileId: null,
+          resumeText: null,
+          resumeVersion: null,
+          screeningAnswers: {},
+          allowRemote: true,
+          allowHybrid: true,
+          allowRelocation: true,
+          autoGenerateCoverLetter: true,
+          autoGenerateRecruiterMessage: true,
+          createdAt: null,
+          updatedAt: null,
         })),
-      } as unknown as CandidateProfileService,
+      } as unknown as CandidateMemoryService,
     );
 
     await expect(

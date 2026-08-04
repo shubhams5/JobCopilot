@@ -1,81 +1,63 @@
 import { Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
 import { CandidateProfileDto } from '../application-automation/application-automation.dto';
+import { CandidateMemoryService } from '../candidate-memory/candidate-memory.service';
+import { FitScoreCriteriaDto } from '../job-discovery/job-lead.dto';
 import { UpsertCandidateProfileDto } from './candidate-profile.dto';
-import { CandidateProfileEntity } from './candidate-profile.entity';
 
 @Injectable()
 export class CandidateProfileService {
   constructor(
-    @InjectRepository(CandidateProfileEntity)
-    private readonly profilesRepository: Repository<CandidateProfileEntity>,
+    private readonly candidateMemoryService: CandidateMemoryService,
   ) {}
 
   async get() {
-    const profile = await this.findExisting();
-    return this.toResponse(profile);
+    const candidate = await this.candidateMemoryService.getCandidate();
+    return this.toLegacyResponse(candidate);
   }
 
   async upsert(dto: UpsertCandidateProfileDto) {
-    const existing = await this.findExisting();
-    const profile =
-      existing ??
-      this.profilesRepository.create({
-        answerBank: {},
-        skills: [],
-        preferredSkills: [],
-        defaultQueries: [],
-      });
-
-    const defaultQueries = normalizeStringList(
+    const current = await this.candidateMemoryService.getCandidate();
+    const preferredRoles = normalizeStringList(
       dto.defaultQueries ??
         (dto.defaultQuery ? [dto.defaultQuery] : undefined) ??
-        profile.defaultQueries,
+        dto.preferredSkills ??
+        current.preferredRoles,
     );
-    const skills = normalizeStringList(dto.skills ?? profile.skills);
-    const preferredSkills = normalizeStringList(
-      dto.preferredSkills ?? profile.preferredSkills,
+    const mergedSkills = normalizeStringList(
+      dto.skills ?? collectAllSkills(current),
     );
 
-    const defaultFitCriteria = dto.defaultFitCriteria ??
-      profile.defaultFitCriteria ?? {
-        requiredSkills: skills,
-        preferredSkills,
-      };
+    const mergedScreeningAnswers = {
+      ...(current.screeningAnswers ?? {}),
+      ...(dto.answerBank ?? {}),
+    };
 
-    if (!dto.defaultFitCriteria) {
-      defaultFitCriteria.requiredSkills = skills;
-      defaultFitCriteria.preferredSkills = preferredSkills;
-    }
-
-    Object.assign(profile, {
-      fullName: dto.fullName ?? profile.fullName,
-      email: dto.email ?? profile.email,
-      phone: dto.phone ?? profile.phone,
-      location: dto.location ?? profile.location,
-      linkedInUrl: dto.linkedInUrl ?? profile.linkedInUrl,
-      githubUrl: dto.githubUrl ?? profile.githubUrl,
-      portfolioUrl: dto.portfolioUrl ?? profile.portfolioUrl,
-      resumePath: dto.resumePath ?? profile.resumePath,
-      coverLetter: dto.coverLetter ?? profile.coverLetter,
-      answerBank: dto.answerBank ?? profile.answerBank ?? {},
-      skills,
-      preferredSkills,
-      defaultSource: dto.defaultSource ?? profile.defaultSource,
-      defaultLocation: dto.defaultLocation ?? profile.defaultLocation,
-      defaultQuery: defaultQueries[0] ?? dto.defaultQuery ?? profile.defaultQuery,
-      defaultQueries,
-      defaultRelevanceMode:
-        dto.defaultRelevanceMode ?? profile.defaultRelevanceMode,
-      defaultMinFitScore: dto.defaultMinFitScore ?? profile.defaultMinFitScore,
-      defaultNaukriMode: dto.defaultNaukriMode ?? profile.defaultNaukriMode,
-      defaultLimit: dto.defaultLimit ?? profile.defaultLimit,
-      defaultFitCriteria,
+    await this.candidateMemoryService.updateCandidate({
+      fullName: dto.fullName,
+      email: dto.email,
+      phone: dto.phone,
+      location: dto.location ?? dto.defaultLocation,
+      linkedinUrl: dto.linkedInUrl,
+      githubUrl: dto.githubUrl,
+      portfolioUrl: dto.portfolioUrl,
+      resumeFileId: dto.resumePath,
+      preferredLocations: dto.defaultLocation
+        ? normalizeStringList([
+            dto.defaultLocation,
+            ...(current.preferredLocations ?? []),
+          ])
+        : undefined,
+      preferredRoles,
+      backendSkills: mergedSkills,
+      screeningAnswers: mergedScreeningAnswers,
+      autoGenerateCoverLetter:
+        dto.coverLetter != null
+          ? dto.coverLetter.trim().length > 0
+          : current.autoGenerateCoverLetter,
     });
 
-    const saved = await this.profilesRepository.save(profile);
-    return this.toResponse(saved);
+    const updated = await this.candidateMemoryService.getCandidate();
+    return this.toLegacyResponse(updated);
   }
 
   async getProfileForMerge(): Promise<{
@@ -84,118 +66,79 @@ export class CandidateProfileService {
     skills: string[];
     preferredSkills: string[];
     defaultQueries: string[];
-    defaultFitCriteria: CandidateProfileEntity['defaultFitCriteria'];
+    defaultFitCriteria: FitScoreCriteriaDto | null;
   }> {
-    const existing = await this.findExisting();
-    if (!existing) {
-      return {
-        profile: {},
-        answerBank: {},
-        skills: [],
-        preferredSkills: [],
-        defaultQueries: [],
-        defaultFitCriteria: null,
-      };
-    }
-
+    const existing = await this.candidateMemoryService.getCandidate();
+    const skills = collectAllSkills(existing);
+    const preferredSkills = normalizeStringList(existing.aiSkills ?? []);
+    const defaultQueries = normalizeStringList(existing.preferredRoles ?? []);
     return {
       profile: {
-        fullName: existing.fullName,
-        email: existing.email,
-        phone: existing.phone,
-        location: existing.location,
-        linkedInUrl: existing.linkedInUrl,
-        githubUrl: existing.githubUrl,
-        portfolioUrl: existing.portfolioUrl,
-        resumePath: existing.resumePath,
-        coverLetter: existing.coverLetter,
+        fullName: existing.fullName ?? undefined,
+        email: existing.email ?? undefined,
+        phone: existing.phone ?? undefined,
+        location: existing.location ?? undefined,
+        linkedInUrl: existing.linkedinUrl ?? undefined,
+        githubUrl: existing.githubUrl ?? undefined,
+        portfolioUrl: existing.portfolioUrl ?? undefined,
+        resumePath: existing.resumeFileId ?? undefined,
+        coverLetter: undefined,
       },
-      answerBank: existing.answerBank ?? {},
-      skills: existing.skills ?? [],
-      preferredSkills: existing.preferredSkills ?? [],
-      defaultQueries: normalizeStringList(
-        existing.defaultQueries?.length
-          ? existing.defaultQueries
-          : existing.defaultQuery
-            ? [existing.defaultQuery]
-            : [],
-      ),
-      defaultFitCriteria: existing.defaultFitCriteria ?? null,
+      answerBank: existing.screeningAnswers ?? {},
+      skills,
+      preferredSkills,
+      defaultQueries,
+      defaultFitCriteria:
+        skills.length || preferredSkills.length || defaultQueries.length
+          ? {
+              targetRoles: defaultQueries,
+              requiredSkills: skills,
+              preferredSkills,
+              locations: existing.preferredLocations ?? [],
+            }
+          : null,
     };
   }
 
-  private async findExisting() {
-    return this.profilesRepository
-      .find({
-        order: { createdAt: 'ASC' },
-        take: 1,
-      })
-      .then((rows) => rows[0] ?? null);
-  }
-
-  private toResponse(profile: CandidateProfileEntity | null) {
-    if (!profile) {
-      return {
-        id: null,
-        fullName: null,
-        email: null,
-        phone: null,
-        location: null,
-        linkedInUrl: null,
-        githubUrl: null,
-        portfolioUrl: null,
-        resumePath: null,
-        coverLetter: null,
-        answerBank: {},
-        skills: [],
-        preferredSkills: [],
-        defaultSource: null,
-        defaultLocation: null,
-        defaultQuery: null,
-        defaultQueries: [],
-        defaultRelevanceMode: null,
-        defaultMinFitScore: null,
-        defaultNaukriMode: null,
-        defaultLimit: null,
-        defaultFitCriteria: null,
-        createdAt: null,
-        updatedAt: null,
-      };
-    }
-
-    const defaultQueries = normalizeStringList(
-      profile.defaultQueries?.length
-        ? profile.defaultQueries
-        : profile.defaultQuery
-          ? [profile.defaultQuery]
-          : [],
-    );
-
+  private toLegacyResponse(
+    profile: Awaited<ReturnType<CandidateMemoryService['getCandidate']>>,
+  ) {
+    const skills = collectAllSkills(profile);
+    const preferredSkills = normalizeStringList(profile.aiSkills ?? []);
+    const defaultQueries = normalizeStringList(profile.preferredRoles ?? []);
     return {
       id: profile.id,
       fullName: profile.fullName ?? null,
       email: profile.email ?? null,
       phone: profile.phone ?? null,
       location: profile.location ?? null,
-      linkedInUrl: profile.linkedInUrl ?? null,
+      linkedInUrl: profile.linkedinUrl ?? null,
       githubUrl: profile.githubUrl ?? null,
       portfolioUrl: profile.portfolioUrl ?? null,
-      resumePath: profile.resumePath ?? null,
-      coverLetter: profile.coverLetter ?? null,
-      answerBank: profile.answerBank ?? {},
-      skills: profile.skills ?? [],
-      preferredSkills: profile.preferredSkills ?? [],
-      defaultSource: profile.defaultSource ?? null,
-      defaultLocation: profile.defaultLocation ?? null,
-      defaultQuery: defaultQueries[0] ?? profile.defaultQuery ?? null,
+      resumePath: profile.resumeFileId ?? null,
+      coverLetter: null,
+      answerBank: profile.screeningAnswers ?? {},
+      skills,
+      preferredSkills,
+      defaultSource: null,
+      defaultLocation: profile.location ?? null,
+      defaultQuery: defaultQueries[0] ?? null,
       defaultQueries,
-      defaultRelevanceMode: profile.defaultRelevanceMode ?? null,
-      defaultMinFitScore: profile.defaultMinFitScore ?? null,
-      defaultNaukriMode: profile.defaultNaukriMode ?? null,
-      defaultLimit: profile.defaultLimit ?? null,
-      defaultFitCriteria: profile.defaultFitCriteria ?? null,
-      createdAt: profile.createdAt.toISOString(),
-      updatedAt: profile.updatedAt.toISOString(),
+      defaultRelevanceMode: null,
+      defaultMinFitScore: null,
+      defaultNaukriMode: null,
+      defaultLimit: null,
+      defaultFitCriteria:
+        skills.length || preferredSkills.length || defaultQueries.length
+          ? {
+              targetRoles: defaultQueries,
+              requiredSkills: skills,
+              preferredSkills,
+              locations: profile.preferredLocations ?? [],
+            }
+          : null,
+      createdAt: profile.createdAt ?? null,
+      updatedAt: profile.updatedAt ?? null,
     };
   }
 }
@@ -214,4 +157,16 @@ function normalizeStringList(values?: string[] | string | null) {
         .filter(Boolean),
     ),
   ];
+}
+
+function collectAllSkills(
+  profile: Awaited<ReturnType<CandidateMemoryService['getCandidate']>>,
+) {
+  return normalizeStringList([
+    ...(profile.backendSkills ?? []),
+    ...(profile.frontendSkills ?? []),
+    ...(profile.databaseSkills ?? []),
+    ...(profile.cloudSkills ?? []),
+    ...(profile.devopsSkills ?? []),
+  ]);
 }

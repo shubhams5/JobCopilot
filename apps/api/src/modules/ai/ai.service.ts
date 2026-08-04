@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -6,6 +7,7 @@ import {
 } from '@nestjs/common';
 import OpenAI from 'openai';
 import { prompts } from './prompts.config';
+import { CandidateMemoryService } from '../candidate-memory/candidate-memory.service';
 
 type AiProvider = 'auto' | 'ollama' | 'openai';
 
@@ -19,6 +21,10 @@ type AiHealthStatus = {
 
 @Injectable()
 export class AiService {
+  constructor(
+    private readonly candidateMemoryService: CandidateMemoryService,
+  ) {}
+
   private readonly openAiModel = process.env.OPENAI_MODEL || 'gpt-4.1-mini';
   private readonly ollamaModel =
     process.env.OLLAMA_MODEL || 'qwen2.5:7b-instruct';
@@ -30,8 +36,13 @@ export class AiService {
     role: string,
     tone?: 'formal' | 'casual',
   ) {
-    const prompt = prompts.outreach(company, role, tone);
-    return this.generate(prompt);
+    const candidate = await this.candidateMemoryService.getCandidate();
+    return this.generateEmail({
+      candidate,
+      job: { company, role },
+      template: 'outreach',
+      tone,
+    });
   }
 
   async generateFollowUpEmail(
@@ -39,18 +50,48 @@ export class AiService {
     role: string,
     tone?: 'formal' | 'casual',
   ) {
-    const prompt = prompts.followUp(company, role, tone);
-    return this.generate(prompt);
+    const candidate = await this.candidateMemoryService.getCandidate();
+    return this.generateEmail({
+      candidate,
+      job: { company, role },
+      template: 'follow-up',
+      tone,
+    });
   }
 
   async summarizeJob(description: string) {
-    const prompt = prompts.summarizeJob(description);
+    const candidate = await this.candidateMemoryService.getCandidate();
+    const prompt = `${prompts.summarizeJob(description)}\n\nCandidate context:\n${this.buildCandidateContext(candidate)}`;
     return this.generate(prompt);
   }
 
-  async suggestResume(resume: string, job: string) {
-    const prompt = prompts.resume(resume, job);
+  async suggestResume(resume: string | undefined, job: string) {
+    const candidate = await this.candidateMemoryService.getCandidate();
+    const resumeText = candidate.resumeText?.trim() || resume?.trim();
+
+    if (!resumeText) {
+      throw new BadRequestException(
+        'Resume text is missing. Import a resume in Candidate Memory or provide resume content in this request.',
+      );
+    }
+
+    const prompt = `${prompts.resume(resumeText, job)}\n\nCandidate context:\n${this.buildCandidateContext(candidate)}`;
     return this.generate(prompt);
+  }
+
+  async generateEmail(args: {
+    candidate: Awaited<ReturnType<CandidateMemoryService['getCandidate']>>;
+    job: { company: string; role: string };
+    template: 'outreach' | 'follow-up';
+    tone?: 'formal' | 'casual';
+  }) {
+    const prompt =
+      args.template === 'outreach'
+        ? prompts.outreach(args.job.company, args.job.role, args.tone)
+        : prompts.followUp(args.job.company, args.job.role, args.tone);
+
+    const withContext = `${prompt}\n\nCandidate context:\n${this.buildCandidateContext(args.candidate)}`;
+    return this.generate(withContext);
   }
 
   async getHealth(): Promise<AiHealthStatus> {
@@ -238,6 +279,34 @@ export class AiService {
 
   private getSystemPrompt() {
     return 'You are JobCopilot, an assistant for job seekers. Be concise, specific, and practical. Do not add preambles.';
+  }
+
+  private buildCandidateContext(
+    candidate: Awaited<ReturnType<CandidateMemoryService['getCandidate']>>,
+  ) {
+    const skills = [
+      ...(candidate.backendSkills ?? []),
+      ...(candidate.frontendSkills ?? []),
+      ...(candidate.databaseSkills ?? []),
+      ...(candidate.cloudSkills ?? []),
+      ...(candidate.devopsSkills ?? []),
+      ...(candidate.aiSkills ?? []),
+      ...(candidate.softSkills ?? []),
+    ];
+
+    const facts = [
+      `Name: ${candidate.fullName ?? 'Unknown'}`,
+      `Current role: ${candidate.currentDesignation ?? 'Unknown'}`,
+      `Current company: ${candidate.currentCompany ?? 'Unknown'}`,
+      `Location: ${candidate.location ?? 'Unknown'}`,
+      `Experience months: ${candidate.totalExperienceMonths ?? 'Unknown'}`,
+      `Preferred roles: ${(candidate.preferredRoles ?? []).join(', ') || 'Unknown'}`,
+      `Preferred locations: ${(candidate.preferredLocations ?? []).join(', ') || 'Unknown'}`,
+      `Summary: ${candidate.professionalSummary ?? 'Unknown'}`,
+      `Skills: ${skills.join(', ') || 'Unknown'}`,
+    ];
+
+    return facts.join('\n');
   }
 
   private mapOpenAiError(error: unknown) {
