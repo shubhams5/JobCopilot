@@ -165,14 +165,14 @@ Optional tuning:
 
 ## Apply Sessions
 
-App-triggered apply sessions open LinkedIn or Naukri from the API, apply to relevant jobs, pause only when screening questions are unanswered, and save applications into JobCopilot.
+App-triggered apply sessions use a **Universal Form Engine**: site adapters are thin sources (LinkedIn / Naukri / Greenhouse / Lever / Workday / Ashby / custom). Detection, Candidate Memory + AI field mapping, resume/cover-letter prep, and fill/submit live in one Playwright form engine. Sequential applies pause in **Manual Review** (`AwaitingReview`) before submit.
 
 ### Enable and authenticate
 
 Set these variables before calling `POST /apply-sessions` or using the dashboard Apply Sessions widget:
 
 - `APPLY_SESSIONS_ENABLED=true`
-- `APPLY_SESSIONS_HEADLESS=false` so you can see login/search failures
+- `APPLY_SESSIONS_HEADLESS=false` so you can see login/search failures and review fills
 - `APPLY_SESSIONS_STORAGE_STATE_PATH=/path/to/storage-state.json` (falls back to `APPLICATION_AUTOMATION_STORAGE_STATE_PATH`)
 
 Optional tuning:
@@ -184,6 +184,41 @@ Optional tuning:
 - `APPLY_SESSIONS_JOB_DELAY_MS`
 - `APPLY_SESSIONS_SLOW_MO_MS`
 - `APPLY_SESSIONS_KEEP_OPEN_MS` (default `8000`) — keeps the browser open briefly after Failed/Paused when headless is false, so you can see login walls
+
+### Modes and endpoints
+
+| Mode | Use |
+|------|-----|
+| `discovery` | LinkedIn/Naukri search (default for those sources) |
+| `direct` | Single `jobUrl` — custom / Greenhouse / Lever / Workday / Ashby |
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| `POST` | `/apply-sessions` | Create (discovery or direct) |
+| `GET` | `/apply-sessions/:id/events` | **SSE** live progress |
+| `PATCH` | `/apply-sessions/:id/review` | Edit answers / cover letter / resume while `AwaitingReview` |
+| `POST` | `/apply-sessions/:id/submit` | Fill mapped answers and click submit |
+| `POST` | `/apply-sessions/:id/resume` | Legacy screening pause (`PausedForQuestions`) |
+| `POST` | `/apply-sessions/:id/cancel` | Cancel |
+| `DELETE` | `/apply-sessions/:id` | Remove |
+
+Direct example:
+
+```json
+{
+  "source": "custom",
+  "mode": "direct",
+  "jobUrl": "https://boards.greenhouse.io/example/jobs/123",
+  "jobTitle": "Backend Engineer",
+  "companyName": "Acme",
+  "requireCoverLetter": true,
+  "resumePath": "C:\\\\path\\\\to\\\\resume.pdf"
+}
+```
+
+Flow: detect form → map fields (lexicon + screening answers + AI) → `AwaitingReview` → user reviews → `POST .../submit`.
+
+Naukri `recommended` **bulk apply** remains an exception (no per-field review when bulk succeeds).
 
 #### Create a logged-in storage-state (required for Naukri/LinkedIn)
 

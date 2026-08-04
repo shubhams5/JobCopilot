@@ -43,10 +43,10 @@ export class JdAnalysisEntity {
   @Column({ type: 'text' })
   jobDescription: string;
 
-  @Column()
+  @Column({ type: 'varchar' })
   source: JdAnalysisSource;
 
-  @Column()
+  @Column({ type: 'varchar' })
   kind: JdAnalysisKind;
 
   @Column({ type: 'jsonb' })
@@ -55,13 +55,13 @@ export class JdAnalysisEntity {
   @Column({ type: 'text' })
   humanReadableSummary: string;
 
-  @Column()
+  @Column({ type: 'varchar' })
   provider: string;
 
   @Column({ type: 'int', nullable: true })
   fitScore?: number | null;
 
-  @Column({ nullable: true })
+  @Column({ type: 'varchar', nullable: true })
   recommendation?: JdRecommendation | null;
 
   @CreateDateColumn({ type: 'timestamptz' })

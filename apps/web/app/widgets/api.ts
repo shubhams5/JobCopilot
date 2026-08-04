@@ -220,15 +220,39 @@ export type NextActionSuggestion = {
   signals: NextActionSignal[];
 };
 
-export const APPLY_SESSION_SOURCES = ["linkedin", "naukri"] as const;
+export const APPLY_SESSION_SOURCES = [
+  "linkedin",
+  "naukri",
+  "greenhouse",
+  "lever",
+  "workday",
+  "ashby",
+  "custom",
+] as const;
 export const APPLY_RELEVANCE_MODES = ["fit_score", "search_only"] as const;
 export const NAUKRI_APPLY_MODES = ["search", "recommended"] as const;
+export const APPLY_SESSION_MODES = ["discovery", "direct"] as const;
 
 export type ApplySessionSource = (typeof APPLY_SESSION_SOURCES)[number];
 export type ApplyRelevanceMode = (typeof APPLY_RELEVANCE_MODES)[number];
 export type NaukriApplyMode = (typeof NAUKRI_APPLY_MODES)[number];
+export type ApplySessionMode = (typeof APPLY_SESSION_MODES)[number];
 export type ApplySessionStatus = "Pending" | "Running" | "Paused" | "Completed" | "Failed" | "Cancelled";
-export type ApplySessionItemStatus = "Queued" | "Skipped" | "Filling" | "Submitted" | "PausedForQuestions" | "Failed";
+export type ApplySessionItemStatus =
+  | "Queued"
+  | "Skipped"
+  | "Filling"
+  | "Submitted"
+  | "PausedForQuestions"
+  | "AwaitingReview"
+  | "Failed";
+
+export type ApplyFieldAnswer = {
+  fieldId: string;
+  label: string;
+  value: string;
+  source: "memory" | "ai" | "user" | "lexicon";
+};
 
 export type ApplySessionItem = {
   id: string;
@@ -248,6 +272,39 @@ export type ApplySessionItem = {
     answer?: string;
     status: "answered" | "unanswered";
   }>;
+  formState?: {
+    fields: Array<{
+      id: string;
+      label: string;
+      type: string;
+      required: boolean;
+      selector: string;
+    }>;
+    coverLetterRequired: boolean;
+    detectedAt: string;
+  } | null;
+  answers?: ApplyFieldAnswer[];
+  aiSuggestions?: Array<{
+    fieldId: string;
+    label: string;
+    value: string;
+    rationale?: string;
+  }>;
+  progress?: {
+    step: string;
+    currentFieldId?: string;
+    percent: number;
+    message: string;
+  } | null;
+  browserLog?: Array<{ level: string; message: string; timestamp: string }>;
+  resume?: {
+    path: string;
+    label: string;
+    recommended: boolean;
+    score?: number;
+    rationale?: string;
+  } | null;
+  coverLetter?: string | null;
   screenshotPath?: string | null;
   notes?: string | null;
   jobLeadId?: string | null;
@@ -261,6 +318,11 @@ export type ApplySession = {
   source: ApplySessionSource;
   status: ApplySessionStatus;
   criteria: {
+    mode?: ApplySessionMode;
+    jobUrl?: string;
+    jobTitle?: string;
+    companyName?: string;
+    jobDescription?: string;
     query?: string;
     queries?: string[];
     location?: string;
@@ -268,6 +330,7 @@ export type ApplySession = {
     relevanceMode: ApplyRelevanceMode;
     minFitScore: number;
     naukriMode?: NaukriApplyMode;
+    requireCoverLetter?: boolean;
     fitCriteria?: FitScoreCriteriaInput;
   };
   profile: {
@@ -282,6 +345,14 @@ export type ApplySession = {
     coverLetter?: string;
   };
   answerBank: Record<string, string>;
+  resume?: {
+    path: string;
+    label: string;
+    recommended: boolean;
+    score?: number;
+    rationale?: string;
+  } | null;
+  coverLetter?: string | null;
   autoFollowup?: {
     templateId?: string;
     delayDays?: number;
@@ -308,14 +379,22 @@ export type ApplySession = {
 
 export type CreateApplySessionInput = {
   source: ApplySessionSource;
+  mode?: ApplySessionMode;
+  jobUrl?: string;
+  jobTitle?: string;
+  companyName?: string;
+  jobDescription?: string;
   query?: string;
   queries?: string[];
   location?: string;
   limit?: number;
-  relevanceMode: ApplyRelevanceMode;
+  relevanceMode?: ApplyRelevanceMode;
   minFitScore?: number;
   naukriMode?: NaukriApplyMode;
   fitCriteria?: FitScoreCriteriaInput;
+  resumePath?: string;
+  requireCoverLetter?: boolean;
+  coverLetter?: string;
   profile?: {
     fullName?: string;
     email?: string;
@@ -339,6 +418,12 @@ export type CreateApplySessionInput = {
 export type ResumeApplySessionInput = {
   pausedItemResolution?: "submitted" | "skip";
   answerBank?: Record<string, string>;
+};
+
+export type ReviewApplySessionInput = {
+  answers?: ApplyFieldAnswer[];
+  coverLetter?: string;
+  resumePath?: string;
 };
 
 export type CandidateMemoryRecord = Record<string, unknown>;
@@ -785,6 +870,41 @@ export function useCancelApplySession() {
       void queryClient.invalidateQueries({ queryKey: ["applySessions"] });
     },
   });
+}
+
+export function useReviewApplySession() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ id, payload }: { id: string; payload: ReviewApplySessionInput }) =>
+      request<ApplySession>(`/apply-sessions/${id}/review`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["applySessions"] });
+    },
+  });
+}
+
+export function useSubmitApplySession() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (id: string) =>
+      request<ApplySession>(`/apply-sessions/${id}/submit`, {
+        method: "POST",
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["applySessions"] });
+      void queryClient.invalidateQueries({ queryKey: ["applications"] });
+      void queryClient.invalidateQueries({ queryKey: ["jobLeads"] });
+    },
+  });
+}
+
+export function getApplySessionEventsUrl(id: string) {
+  return `${API_BASE_URL}/apply-sessions/${id}/events`;
 }
 
 export function useDeleteApplySession() {

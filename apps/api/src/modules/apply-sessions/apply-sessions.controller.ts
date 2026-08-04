@@ -3,12 +3,17 @@ import {
   Controller,
   Delete,
   Get,
+  MessageEvent,
   Param,
+  Patch,
   Post,
+  Sse,
 } from '@nestjs/common';
+import { Observable, map } from 'rxjs';
 import {
   CreateApplySessionDto,
   ResumeApplySessionDto,
+  ReviewApplySessionDto,
 } from './apply-session.dto';
 import { ApplySessionsService } from './apply-sessions.service';
 
@@ -26,9 +31,29 @@ export class ApplySessionsController {
     return this.applySessionsService.findAll();
   }
 
+  @Get(':id/events')
+  @Sse()
+  events(@Param('id') id: string): Observable<MessageEvent> {
+    return this.applySessionsService.events(id).pipe(
+      map((event) => ({
+        data: event,
+      })),
+    );
+  }
+
   @Get(':id')
   async findOne(@Param('id') id: string) {
     return this.applySessionsService.findOne(id);
+  }
+
+  @Patch(':id/review')
+  async review(@Param('id') id: string, @Body() dto: ReviewApplySessionDto) {
+    return this.applySessionsService.review(id, dto);
+  }
+
+  @Post(':id/submit')
+  async submit(@Param('id') id: string) {
+    return this.applySessionsService.submit(id);
   }
 
   @Post(':id/resume')

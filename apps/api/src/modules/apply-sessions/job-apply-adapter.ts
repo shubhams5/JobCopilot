@@ -1,12 +1,9 @@
 import { Page } from 'playwright';
-import { CandidateProfileDto } from '../application-automation/application-automation.dto';
-import { AutomationFieldResult } from '../application-automation/automation-run.entity';
 import {
   ApplySessionLogEntry,
   ApplySessionSource,
   NaukriApplyMode,
 } from './apply-session.entity';
-import { ApplySessionQuestionResult } from './apply-session-item.entity';
 
 export type ApplyListingCandidate = {
   title: string;
@@ -18,35 +15,18 @@ export type ApplyListingCandidate = {
   easyApply: boolean;
 };
 
-export type ApplyFormOutcome = {
-  fields: AutomationFieldResult[];
-  questions: ApplySessionQuestionResult[];
-  unansweredRequired: boolean;
-  submitted: boolean;
-  logs: ApplySessionLogEntry[];
-  screenshotPath?: string;
-};
-
 export type CollectListingsContext = {
   page: Page;
   query?: string;
   location?: string;
   limit: number;
   naukriMode?: NaukriApplyMode;
+  jobUrl?: string;
 };
 
-export type ApplyToListingContext = {
+export type OpenApplyUiContext = {
   page: Page;
   listing: ApplyListingCandidate;
-  profile: CandidateProfileDto;
-  answerBank: Record<string, string>;
-  screenshotDir: string;
-  sessionItemId: string;
-};
-
-export type BulkApplyContext = {
-  page: Page;
-  listings: ApplyListingCandidate[];
 };
 
 export interface JobApplyAdapter {
@@ -55,8 +35,13 @@ export interface JobApplyAdapter {
     listings: ApplyListingCandidate[];
     logs: ApplySessionLogEntry[];
   }>;
-  applyToListing(context: ApplyToListingContext): Promise<ApplyFormOutcome>;
-  tryBulkApply?(context: BulkApplyContext): Promise<{
+  openApplyUi(context: OpenApplyUiContext): Promise<{
+    logs: ApplySessionLogEntry[];
+  }>;
+  tryBulkApply?(context: {
+    page: Page;
+    listings: ApplyListingCandidate[];
+  }): Promise<{
     applied: boolean;
     logs: ApplySessionLogEntry[];
   }>;

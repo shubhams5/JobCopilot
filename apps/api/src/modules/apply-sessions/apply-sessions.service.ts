@@ -5,25 +5,43 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ApplicationStatus } from '@jobcopilot/dtos';
-import { chromium, Browser, BrowserContext, Page } from 'playwright';
-import { mkdirSync } from 'fs';
-import { join } from 'path';
+import { Browser, Page } from 'playwright';
+import { Observable } from 'rxjs';
 import { Repository } from 'typeorm';
 import { ApplicationsService } from '../applications/applications.service';
 import { CandidateProfileDto } from '../application-automation/application-automation.dto';
 import { CandidateMemoryService } from '../candidate-memory/candidate-memory.service';
 import { FitScoringService } from '../fit-scoring/fit-scoring.service';
 import { JobLeadsService } from '../job-discovery/job-leads.service';
-import { JobLeadEntity } from '../job-discovery/job-lead.entity';
 import { FitScoreCriteriaDto } from '../job-discovery/job-lead.dto';
+import {
+  JobLeadEntity,
+  JobLeadSource,
+} from '../job-discovery/job-lead.entity';
+import { AiFieldMapperService } from './ai-field-mapper.service';
+import {
+  ApplyProgressEvent,
+  ApplyProgressHub,
+} from './apply-progress.hub';
 import {
   CreateApplySessionDto,
   ResumeApplySessionDto,
+  ReviewApplySessionDto,
 } from './apply-session.dto';
-import { ApplySessionEntity, ApplySessionStats } from './apply-session.entity';
+import {
+  ApplySessionEntity,
+  ApplySessionMode,
+  ApplySessionSource,
+  ApplySessionStats,
+} from './apply-session.entity';
 import { ApplySessionItemEntity } from './apply-session-item.entity';
 import { getJobApplyAdapter } from './browser-job-apply-adapters';
+import { CoverLetterService } from './cover-letter.service';
+import { ApplyBrowserContextService } from './form-engine/browser-context';
+import { FormDetectorService } from './form-engine/form-detector.service';
+import { FormFillerService } from './form-engine/form-filler.service';
 import { ApplyListingCandidate, createApplyLog } from './job-apply-adapter';
+import { ResumeSelectorService } from './resume-selector.service';
 
 @Injectable()
 export class ApplySessionsService {
@@ -38,16 +56,29 @@ export class ApplySessionsService {
     private readonly fitScoringService: FitScoringService,
     private readonly applicationsService: ApplicationsService,
     private readonly candidateMemoryService: CandidateMemoryService,
+    private readonly formDetector: FormDetectorService,
+    private readonly formFiller: FormFillerService,
+    private readonly fieldMapper: AiFieldMapperService,
+    private readonly resumeSelector: ResumeSelectorService,
+    private readonly coverLetterService: CoverLetterService,
+    private readonly progressHub: ApplyProgressHub,
+    private readonly browserContextService: ApplyBrowserContextService,
   ) {}
 
   async create(dto: CreateApplySessionDto) {
     this.assertEnabled();
 
+    const mode: ApplySessionMode =
+      dto.mode ??
+      (dto.source === 'linkedin' || dto.source === 'naukri'
+        ? 'discovery'
+        : 'direct');
+
     const savedProfile = await this.getProfileForMerge();
     const queries = normalizeQueries(
       dto.queries,
       dto.query,
-      savedProfile.defaultQueries,
+      mode === 'discovery' ? savedProfile.defaultQueries : [],
     );
     const fitCriteria =
       dto.fitCriteria ??
@@ -59,39 +90,77 @@ export class ApplySessionsService {
             targetRoles: queries,
           }
         : undefined);
-    this.validateCreateDto(dto, queries, Boolean(fitCriteria));
+    this.validateCreateDto(dto, mode, queries, Boolean(fitCriteria));
 
     const { profile, answerBank } = await this.resolveProfileAndAnswers(
       dto,
       savedProfile,
     );
 
+    const resume = await this.resumeSelector.recommend({
+      jobTitle: dto.jobTitle,
+      jobDescription: dto.jobDescription,
+      overridePath: dto.resumePath ?? dto.profile?.resumePath,
+    });
+    if (resume?.path) {
+      profile.resumePath = resume.path;
+    }
+
+    const requireCoverLetter = Boolean(dto.requireCoverLetter);
+    const coverLetter = await this.coverLetterService.generate({
+      jobTitle: dto.jobTitle,
+      companyName: dto.companyName,
+      jobDescription: dto.jobDescription,
+      required: requireCoverLetter || Boolean(dto.coverLetter?.trim()),
+      existing: dto.coverLetter ?? dto.profile?.coverLetter,
+    });
+    if (coverLetter) {
+      profile.coverLetter = coverLetter;
+    }
+
+    const relevanceMode = dto.relevanceMode ?? 'search_only';
     const session = this.sessionsRepository.create({
       source: dto.source,
       status: 'Pending',
       criteria: {
+        mode,
+        jobUrl: dto.jobUrl,
         query: queries[0],
         queries,
         location: dto.location ?? savedProfile.profile.location,
-        limit: dto.limit ?? 10,
-        relevanceMode: dto.relevanceMode,
+        limit: dto.limit ?? (mode === 'direct' ? 1 : 10),
+        relevanceMode,
         minFitScore: dto.minFitScore ?? 70,
         naukriMode: dto.naukriMode ?? 'search',
         fitCriteria,
+        requireCoverLetter,
+        jobTitle: dto.jobTitle,
+        companyName: dto.companyName,
+        jobDescription: dto.jobDescription,
       },
       profile,
       answerBank,
+      resume: resume ?? null,
+      coverLetter: coverLetter || null,
       autoFollowup: dto.autoFollowup ?? null,
       stats: emptyStats(),
       logs: [
         createApplyLog(
           'info',
-          `Apply session created with queries: ${queries.join(' | ') || '(none)'}`,
+          mode === 'direct'
+            ? `Direct apply session created for ${dto.jobUrl}`
+            : `Apply session created with queries: ${queries.join(' | ') || '(none)'}`,
         ),
       ],
     });
 
     const saved = await this.sessionsRepository.save(session);
+    this.progressHub.emit(saved.id, {
+      type: 'status',
+      status: 'Pending',
+      message: 'Apply session created',
+    });
+
     void this.runSession(saved.id).catch(async (error) => {
       await this.failSession(saved.id, readErrorMessage(error));
     });
@@ -113,6 +182,211 @@ export class ApplySessionsService {
     return this.toResponse(session);
   }
 
+  events(id: string): Observable<ApplyProgressEvent> {
+    return this.progressHub.stream(id);
+  }
+
+  async review(id: string, dto: ReviewApplySessionDto) {
+    const session = await this.requireSession(id);
+    if (session.status !== 'Paused') {
+      throw new BadRequestException(
+        `Apply session ${id} is ${session.status} and cannot be reviewed`,
+      );
+    }
+
+    const item = await this.findAwaitingReviewItem(id);
+    if (!item) {
+      throw new BadRequestException(
+        `Apply session ${id} has no item awaiting review`,
+      );
+    }
+
+    if (dto.answers) {
+      item.answers = dto.answers;
+    }
+    if (dto.coverLetter !== undefined) {
+      item.coverLetter = dto.coverLetter;
+      session.coverLetter = dto.coverLetter;
+      session.profile = {
+        ...session.profile,
+        coverLetter: dto.coverLetter,
+      };
+    }
+    if (dto.resumePath !== undefined) {
+      const resume = await this.resumeSelector.recommend({
+        jobTitle: item.title,
+        jobDescription: item.jobLead?.description ?? session.criteria.jobDescription,
+        overridePath: dto.resumePath,
+      });
+      item.resume = resume;
+      session.resume = resume;
+      if (resume?.path) {
+        session.profile = {
+          ...session.profile,
+          resumePath: resume.path,
+        };
+      }
+    }
+
+    item.progress = {
+      step: 'AwaitingReview',
+      percent: 55,
+      message: 'Review updates saved',
+    };
+    session.logs = [
+      ...session.logs,
+      createApplyLog('info', `Review updates saved for ${item.title}`),
+    ];
+
+    await this.itemsRepository.save(item);
+    await this.sessionsRepository.save(session);
+
+    this.progressHub.emit(id, {
+      type: 'status',
+      status: 'Paused',
+      step: 'AwaitingReview',
+      message: 'Review updates saved',
+      payload: { itemId: item.id },
+    });
+
+    return this.findOne(id);
+  }
+
+  async submit(id: string) {
+    this.assertEnabled();
+    const session = await this.requireSession(id);
+    if (session.status !== 'Paused') {
+      throw new BadRequestException(
+        `Apply session ${id} is ${session.status} and cannot be submitted`,
+      );
+    }
+
+    const item = await this.findAwaitingReviewItem(id);
+    if (!item) {
+      throw new BadRequestException(
+        `Apply session ${id} has no item awaiting review`,
+      );
+    }
+    if (!item.jobLead) {
+      throw new BadRequestException(
+        `Apply session item ${item.id} is missing a job lead`,
+      );
+    }
+
+    let browser: Browser | null = null;
+    try {
+      this.progressHub.emit(id, {
+        type: 'step',
+        step: 'Submitting',
+        percent: 70,
+        message: `Submitting ${item.title}`,
+      });
+
+      session.status = 'Running';
+      item.status = 'Filling';
+      item.progress = {
+        step: 'Submitting',
+        percent: 70,
+        message: 'Reopening apply form for submit',
+      };
+      await this.itemsRepository.save(item);
+      await this.sessionsRepository.save(session);
+
+      const launched = await this.browserContextService.launch();
+      browser = launched.browser;
+      const { page } = launched;
+      const adapter = getJobApplyAdapter(session.source);
+
+      const listing: ApplyListingCandidate = {
+        title: item.title,
+        company: item.company,
+        url: item.externalUrl,
+        easyApply: true,
+        description: item.jobLead.description,
+      };
+
+      const opened = await adapter.openApplyUi({ page, listing });
+      item.browserLog = [
+        ...item.browserLog,
+        ...opened.logs.map((log) => ({
+          level: log.level,
+          message: log.message,
+          timestamp: log.timestamp,
+        })),
+      ];
+      session.logs = [...session.logs, ...opened.logs];
+
+      const fields = item.formState?.fields ?? (await this.formDetector.detect(page));
+      const resumePath =
+        item.resume?.path ?? session.resume?.path ?? session.profile.resumePath;
+      const coverLetter =
+        item.coverLetter ?? session.coverLetter ?? session.profile.coverLetter;
+
+      await this.formFiller.fill({
+        sessionId: id,
+        page,
+        fields,
+        answers: item.answers ?? [],
+        resumePath,
+        coverLetter: coverLetter ?? undefined,
+      });
+
+      const submitted = await this.formFiller.submit(page);
+      if (!submitted) {
+        item.status = 'Failed';
+        item.notes = 'Submit button was not found or click failed';
+        item.progress = {
+          step: 'Failed',
+          percent: 100,
+          message: item.notes,
+        };
+        await this.itemsRepository.save(item);
+        await this.bumpStat(id, 'failed');
+        session.logs = [
+          ...session.logs,
+          createApplyLog('error', item.notes),
+        ];
+        await this.sessionsRepository.save(session);
+        this.progressHub.emit(id, {
+          type: 'error',
+          message: item.notes,
+          status: 'Failed',
+        });
+        await this.completeIfDone(id);
+        this.continueQueuedIfAny(id);
+        return this.findOne(id);
+      }
+
+      session.stats = {
+        ...session.stats,
+        paused: Math.max(0, session.stats.paused - 1),
+      };
+      await this.sessionsRepository.save(session);
+      await this.markItemSubmitted(session, item, item.jobLead);
+
+      this.progressHub.emit(id, {
+        type: 'status',
+        step: 'Submitted',
+        percent: 100,
+        status: 'Submitted',
+        message: `Submitted ${item.title}`,
+        payload: { itemId: item.id },
+      });
+
+      await this.completeIfDone(id);
+      this.continueQueuedIfAny(id);
+
+      return this.findOne(id);
+    } catch (error) {
+      await this.failSession(id, readErrorMessage(error));
+      throw error;
+    } finally {
+      if (browser) {
+        await browser.close().catch(() => undefined);
+      }
+    }
+  }
+
   async cancel(id: string) {
     const session = await this.requireSession(id);
     if (session.status === 'Completed' || session.status === 'Cancelled') {
@@ -125,6 +399,12 @@ export class ApplySessionsService {
       createApplyLog('warning', 'Apply session cancelled by user'),
     ];
     await this.sessionsRepository.save(session);
+    this.progressHub.emit(id, {
+      type: 'status',
+      status: 'Cancelled',
+      message: 'Apply session cancelled by user',
+    });
+    this.progressHub.complete(id);
     return this.findOne(id);
   }
 
@@ -132,6 +412,7 @@ export class ApplySessionsService {
     const session = await this.requireSession(id);
     await this.itemsRepository.delete({ session: { id } });
     await this.sessionsRepository.remove(session);
+    this.progressHub.complete(id);
     return { deleted: true, id };
   }
 
@@ -177,6 +458,13 @@ export class ApplySessionsService {
           skipped: session.stats.skipped + 1,
         };
       }
+    } else {
+      const awaitingReview = await this.findAwaitingReviewItem(id);
+      if (awaitingReview) {
+        throw new BadRequestException(
+          `Apply session ${id} is awaiting review. Use review/submit instead of resume.`,
+        );
+      }
     }
 
     session.status = 'Running';
@@ -185,6 +473,12 @@ export class ApplySessionsService {
       createApplyLog('info', 'Apply session resumed'),
     ];
     await this.sessionsRepository.save(session);
+
+    this.progressHub.emit(id, {
+      type: 'status',
+      status: 'Running',
+      message: 'Apply session resumed',
+    });
 
     void this.runSession(id, { resume: true }).catch(async (error) => {
       await this.failSession(id, readErrorMessage(error));
@@ -212,18 +506,19 @@ export class ApplySessionsService {
 
       session.status = 'Running';
       await this.sessionsRepository.save(session);
+      this.progressHub.emit(sessionId, {
+        type: 'status',
+        status: 'Running',
+        message: options.resume ? 'Resuming apply session' : 'Running apply session',
+      });
 
       const adapter = getJobApplyAdapter(session.source);
-      browser = await chromium.launch({
-        headless: this.isHeadless(),
-        slowMo: this.getSlowMoMs(),
-      });
-      const context = await this.createBrowserContext(browser);
-      const page = await context.newPage();
-
-      let listings: ApplyListingCandidate[] = [];
+      const launched = await this.browserContextService.launch();
+      browser = launched.browser;
+      const { page } = launched;
 
       if (!options.resume) {
+        const mode = session.criteria.mode ?? 'discovery';
         const queries = session.criteria.queries?.length
           ? session.criteria.queries
           : session.criteria.query
@@ -234,7 +529,35 @@ export class ApplySessionsService {
         const seenUrls = new Set<string>();
         const collectionLogs: ApplySessionEntity['logs'] = [];
 
-        if (session.criteria.naukriMode === 'recommended' && !queries.length) {
+        if (mode === 'direct') {
+          const collected = await adapter.collectListings({
+            page,
+            query: session.criteria.jobTitle ?? session.criteria.query,
+            location: session.criteria.location,
+            limit: session.criteria.limit,
+            naukriMode: session.criteria.naukriMode,
+            jobUrl: session.criteria.jobUrl,
+          });
+          collectionLogs.push(...collected.logs);
+          for (const listing of collected.listings) {
+            collectedListings.push({
+              ...listing,
+              title:
+                session.criteria.jobTitle?.trim() ||
+                listing.title ||
+                'Application',
+              company:
+                session.criteria.companyName?.trim() ||
+                listing.company ||
+                'Unknown company',
+              description:
+                session.criteria.jobDescription?.trim() || listing.description,
+            });
+          }
+        } else if (
+          session.criteria.naukriMode === 'recommended' &&
+          !queries.length
+        ) {
           const collected = await adapter.collectListings({
             page,
             location: session.criteria.location,
@@ -272,13 +595,30 @@ export class ApplySessionsService {
           }
         }
 
-        listings = collectedListings.slice(0, session.criteria.limit);
+        const listings = collectedListings.slice(0, session.criteria.limit);
         session.logs = [...session.logs, ...collectionLogs];
         session.stats = {
           ...session.stats,
           discovered: listings.length,
         };
         await this.sessionsRepository.save(session);
+
+        this.progressHub.emit(sessionId, {
+          type: 'log',
+          message: `Discovered ${listings.length} listings`,
+          payload: { discovered: listings.length },
+        });
+
+        if (mode === 'direct' && session.criteria.jobUrl) {
+          await page
+            .goto(session.criteria.jobUrl, {
+              waitUntil: 'domcontentloaded',
+              timeout: Number(
+                process.env.APPLY_SESSIONS_NAVIGATION_TIMEOUT_MS ?? 30000,
+              ),
+            })
+            .catch(() => undefined);
+        }
 
         const loginIssue = await detectLoginWall(page, session.source);
         if (loginIssue) {
@@ -289,7 +629,9 @@ export class ApplySessionsService {
         if (listings.length === 0) {
           await this.failSession(
             sessionId,
-            'No job listings were found. Confirm you are logged in (storage-state), your search queries, and that APPLY_SESSIONS_HEADLESS=false while debugging.',
+            mode === 'direct'
+              ? 'Direct apply URL produced no listing. Confirm jobUrl and storage-state.'
+              : 'No job listings were found. Confirm you are logged in (storage-state), your search queries, and that APPLY_SESSIONS_HEADLESS=false while debugging.',
           );
           return;
         }
@@ -353,6 +695,11 @@ export class ApplySessionsService {
               await this.markItemSubmitted(sessionForBulk, item, item.jobLead);
             }
           }
+          this.progressHub.emit(sessionId, {
+            type: 'status',
+            status: 'Submitted',
+            message: 'Naukri bulk apply completed',
+          });
           await this.completeIfDone(sessionId);
           return;
         }
@@ -374,7 +721,19 @@ export class ApplySessionsService {
         }
 
         item.status = 'Filling';
+        item.progress = {
+          step: 'Opening',
+          percent: 10,
+          message: `Opening apply UI for ${item.title}`,
+        };
         await this.itemsRepository.save(item);
+        this.progressHub.emit(sessionId, {
+          type: 'step',
+          step: 'Opening',
+          percent: 10,
+          message: item.progress.message,
+          payload: { itemId: item.id },
+        });
 
         const listing: ApplyListingCandidate = {
           title: item.title,
@@ -384,53 +743,138 @@ export class ApplySessionsService {
           description: item.jobLead?.description,
         };
 
-        const outcome = await adapter.applyToListing({
-          page,
-          listing,
-          profile: current.profile,
-          answerBank: current.answerBank,
-          screenshotDir: this.getScreenshotDir(),
-          sessionItemId: item.id,
-        });
+        try {
+          const opened = await adapter.openApplyUi({ page, listing });
+          current.logs = [...current.logs, ...opened.logs];
+          item.browserLog = [
+            ...item.browserLog,
+            ...opened.logs.map((log) => ({
+              level: log.level,
+              message: log.message,
+              timestamp: log.timestamp,
+            })),
+          ];
 
-        current.logs = [...current.logs, ...outcome.logs];
-        item.fields = outcome.fields;
-        item.questions = outcome.questions;
-        item.screenshotPath = outcome.screenshotPath;
+          this.progressHub.emit(sessionId, {
+            type: 'step',
+            step: 'Detecting',
+            percent: 25,
+            message: `Detecting form fields for ${item.title}`,
+            payload: { itemId: item.id },
+          });
 
-        if (outcome.unansweredRequired) {
-          item.status = 'PausedForQuestions';
-          item.notes = 'Paused for unanswered screening questions';
+          const fields = await this.formDetector.detect(page);
+          const mapped = await this.fieldMapper.mapFields(fields);
+
+          let coverLetter =
+            item.coverLetter ??
+            current.coverLetter ??
+            current.profile.coverLetter ??
+            '';
+          if (
+            (mapped.coverLetterRequired ||
+              current.criteria.requireCoverLetter) &&
+            !coverLetter.trim()
+          ) {
+            coverLetter = await this.coverLetterService.generate({
+              jobTitle: item.title,
+              companyName: item.company,
+              jobDescription:
+                item.jobLead?.description ?? current.criteria.jobDescription,
+              required: true,
+              existing: coverLetter,
+            });
+          }
+
+          const resume =
+            item.resume ??
+            current.resume ??
+            (await this.resumeSelector.recommend({
+              jobTitle: item.title,
+              jobDescription:
+                item.jobLead?.description ?? current.criteria.jobDescription,
+              overridePath: current.profile.resumePath,
+            }));
+
+          item.formState = {
+            fields,
+            coverLetterRequired:
+              mapped.coverLetterRequired ||
+              Boolean(current.criteria.requireCoverLetter),
+            detectedAt: new Date().toISOString(),
+          };
+          item.answers = mapped.answers;
+          item.aiSuggestions = mapped.aiSuggestions;
+          item.resume = resume;
+          item.coverLetter = coverLetter || null;
+          item.status = 'AwaitingReview';
+          item.notes = 'Paused for manual review before submit';
+          item.progress = {
+            step: 'AwaitingReview',
+            percent: 50,
+            message: 'Form mapped — awaiting review',
+          };
+          item.questions = mapped.answers.map((answer) => ({
+            prompt: answer.label,
+            answer: answer.value,
+            status: 'answered' as const,
+          }));
           await this.itemsRepository.save(item);
+
           current.status = 'Paused';
+          current.coverLetter = coverLetter || current.coverLetter;
+          if (resume) {
+            current.resume = resume;
+          }
           current.stats = {
             ...current.stats,
             paused: current.stats.paused + 1,
           };
+          current.logs = [
+            ...current.logs,
+            createApplyLog(
+              'info',
+              `Paused for review: ${item.company} - ${item.title}`,
+            ),
+          ];
           await this.sessionsRepository.save(current);
+
+          this.progressHub.emit(sessionId, {
+            type: 'status',
+            status: 'Paused',
+            step: 'AwaitingReview',
+            percent: 50,
+            message: `Awaiting review for ${item.title}`,
+            payload: {
+              itemId: item.id,
+              fieldCount: fields.length,
+              suggestionCount: mapped.aiSuggestions.length,
+            },
+          });
           return;
-        }
-
-        if (!outcome.submitted) {
+        } catch (error) {
+          const message = readErrorMessage(error);
           item.status = 'Failed';
-          item.notes = 'Apply flow did not confirm submission';
+          item.notes = message;
+          item.progress = {
+            step: 'Failed',
+            percent: 100,
+            message,
+          };
           await this.itemsRepository.save(item);
-          await this.bumpStat(sessionId, 'failed');
+          current.logs = [
+            ...current.logs,
+            createApplyLog('error', `Failed ${item.title}: ${message}`),
+          ];
           await this.sessionsRepository.save(current);
-          await this.delayBetweenJobs();
-          continue;
-        }
-
-        if (!item.jobLead) {
-          item.status = 'Failed';
-          item.notes = 'Missing job lead for submitted application';
-          await this.itemsRepository.save(item);
           await this.bumpStat(sessionId, 'failed');
-          continue;
+          this.progressHub.emit(sessionId, {
+            type: 'error',
+            message: `Failed ${item.title}: ${message}`,
+            payload: { itemId: item.id },
+          });
+          await this.delayBetweenJobs();
         }
-
-        await this.markItemSubmitted(current, item, item.jobLead);
-        await this.delayBetweenJobs();
       }
 
       await this.completeIfDone(sessionId);
@@ -443,7 +887,7 @@ export class ApplySessionsService {
         if (
           session &&
           (session.status === 'Failed' || session.status === 'Paused') &&
-          !this.isHeadless()
+          process.env.APPLY_SESSIONS_HEADLESS === 'false'
         ) {
           await this.delayKeepOpen();
         }
@@ -458,7 +902,7 @@ export class ApplySessionsService {
     item: ApplySessionItemEntity,
   ) {
     const jobLead = await this.jobLeadsService.create({
-      source: session.source,
+      source: mapJobLeadSource(session.source),
       title: listing.title,
       company: listing.company,
       url: listing.url,
@@ -516,6 +960,11 @@ export class ApplySessionsService {
       status: 'Queued',
       fields: [],
       questions: [],
+      answers: [],
+      aiSuggestions: [],
+      browserLog: [],
+      resume: session.resume ?? null,
+      coverLetter: session.coverLetter ?? null,
     });
     return this.itemsRepository.save(item);
   }
@@ -540,6 +989,11 @@ export class ApplySessionsService {
     item.application = application;
     item.jobLead = jobLead;
     item.notes = item.notes ?? 'Application submitted and saved';
+    item.progress = {
+      step: 'Submitted',
+      percent: 100,
+      message: 'Application submitted and saved',
+    };
     await this.itemsRepository.save(item);
     await this.bumpStat(session.id, 'applied');
   }
@@ -567,6 +1021,7 @@ export class ApplySessionsService {
         { session: { id: sessionId }, status: 'Queued' },
         { session: { id: sessionId }, status: 'Filling' },
         { session: { id: sessionId }, status: 'PausedForQuestions' },
+        { session: { id: sessionId }, status: 'AwaitingReview' },
       ],
     });
 
@@ -577,6 +1032,13 @@ export class ApplySessionsService {
         createApplyLog('info', 'Apply session completed'),
       ];
       await this.sessionsRepository.save(session);
+      this.progressHub.emit(sessionId, {
+        type: 'done',
+        status: 'Completed',
+        percent: 100,
+        message: 'Apply session completed',
+      });
+      this.progressHub.complete(sessionId);
     }
   }
 
@@ -601,6 +1063,37 @@ export class ApplySessionsService {
     session.errorMessage = message;
     session.logs = [...session.logs, createApplyLog('error', message)];
     await this.sessionsRepository.save(session);
+    this.progressHub.emit(sessionId, {
+      type: 'error',
+      status: 'Failed',
+      message,
+    });
+    this.progressHub.complete(sessionId);
+  }
+
+  private continueQueuedIfAny(sessionId: string) {
+    void this.itemsRepository
+      .count({ where: { session: { id: sessionId }, status: 'Queued' } })
+      .then((remainingQueued) => {
+        if (remainingQueued <= 0) {
+          return;
+        }
+        return this.runSession(sessionId, { resume: true });
+      })
+      .catch(async (error) => {
+        await this.failSession(sessionId, readErrorMessage(error));
+      });
+  }
+
+  private async findAwaitingReviewItem(sessionId: string) {
+    return this.itemsRepository.findOne({
+      where: {
+        session: { id: sessionId },
+        status: 'AwaitingReview',
+      },
+      order: { updatedAt: 'DESC' },
+      relations: { jobLead: true },
+    });
   }
 
   private async requireSession(id: string) {
@@ -648,6 +1141,8 @@ export class ApplySessionsService {
         coverLetter: full.profile.coverLetter,
       },
       answerBank: full.answerBank,
+      resume: full.resume ?? null,
+      coverLetter: full.coverLetter ?? null,
       autoFollowup: full.autoFollowup ?? null,
       stats: full.stats,
       logs: full.logs,
@@ -661,6 +1156,13 @@ export class ApplySessionsService {
         fitScore: item.fitScore ?? null,
         fields: item.fields,
         questions: item.questions,
+        formState: item.formState ?? null,
+        answers: item.answers ?? [],
+        aiSuggestions: item.aiSuggestions ?? [],
+        progress: item.progress ?? null,
+        browserLog: item.browserLog ?? [],
+        resume: item.resume ?? null,
+        coverLetter: item.coverLetter ?? null,
         screenshotPath: item.screenshotPath ?? null,
         notes: item.notes ?? null,
         jobLeadId: item.jobLead?.id ?? null,
@@ -675,23 +1177,32 @@ export class ApplySessionsService {
 
   private validateCreateDto(
     dto: CreateApplySessionDto,
+    mode: ApplySessionMode,
     queries: string[],
     hasFitCriteria: boolean,
   ) {
-    if (dto.source === 'linkedin' && queries.length === 0) {
-      throw new BadRequestException(
-        'query or queries is required for LinkedIn sessions',
-      );
-    }
+    if (mode === 'direct') {
+      if (!dto.jobUrl?.trim()) {
+        throw new BadRequestException(
+          'jobUrl is required for direct apply sessions',
+        );
+      }
+    } else {
+      if (dto.source === 'linkedin' && queries.length === 0) {
+        throw new BadRequestException(
+          'query or queries is required for LinkedIn sessions',
+        );
+      }
 
-    if (
-      dto.source === 'naukri' &&
-      dto.naukriMode !== 'recommended' &&
-      queries.length === 0
-    ) {
-      throw new BadRequestException(
-        'query or queries is required for Naukri search sessions',
-      );
+      if (
+        dto.source === 'naukri' &&
+        dto.naukriMode !== 'recommended' &&
+        queries.length === 0
+      ) {
+        throw new BadRequestException(
+          'query or queries is required for Naukri search sessions',
+        );
+      }
     }
 
     if (
@@ -720,7 +1231,10 @@ export class ApplySessionsService {
       githubUrl: dto.profile?.githubUrl ?? savedProfile.profile.githubUrl,
       portfolioUrl:
         dto.profile?.portfolioUrl ?? savedProfile.profile.portfolioUrl,
-      resumePath: dto.profile?.resumePath ?? savedProfile.profile.resumePath,
+      resumePath:
+        dto.resumePath ??
+        dto.profile?.resumePath ??
+        savedProfile.profile.resumePath,
       coverLetter: dto.profile?.coverLetter ?? savedProfile.profile.coverLetter,
     };
 
@@ -793,41 +1307,6 @@ export class ApplySessionsService {
     }
   }
 
-  private async createBrowserContext(
-    browser: Browser,
-  ): Promise<BrowserContext> {
-    const storageState =
-      process.env.APPLY_SESSIONS_STORAGE_STATE_PATH ||
-      process.env.APPLICATION_AUTOMATION_STORAGE_STATE_PATH;
-
-    return browser.newContext({
-      storageState: storageState || undefined,
-      userAgent:
-        process.env.APPLY_SESSIONS_USER_AGENT ||
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-      viewport: {
-        width: Number(process.env.APPLY_SESSIONS_VIEWPORT_WIDTH ?? 1366),
-        height: Number(process.env.APPLY_SESSIONS_VIEWPORT_HEIGHT ?? 768),
-      },
-    });
-  }
-
-  private isHeadless() {
-    return process.env.APPLY_SESSIONS_HEADLESS !== 'false';
-  }
-
-  private getSlowMoMs() {
-    return Number(process.env.APPLY_SESSIONS_SLOW_MO_MS ?? 0);
-  }
-
-  private getScreenshotDir() {
-    const directory =
-      process.env.APPLY_SESSIONS_SCREENSHOT_DIR ||
-      join(process.cwd(), 'automation-artifacts', 'apply-sessions');
-    mkdirSync(directory, { recursive: true });
-    return directory;
-  }
-
   private async delayBetweenJobs() {
     const delayMs = Number(process.env.APPLY_SESSIONS_JOB_DELAY_MS ?? 2000);
     if (delayMs > 0) {
@@ -883,6 +1362,10 @@ function normalizeQueries(
   ];
 }
 
+function mapJobLeadSource(source: ApplySessionSource): JobLeadSource {
+  return source === 'linkedin' || source === 'naukri' ? source : 'manual';
+}
+
 async function detectLoginWall(
   page: Page,
   source: ApplySessionEntity['source'],
@@ -920,6 +1403,16 @@ async function detectLoginWall(
       url.includes('/checkpoint');
     if (onLoginPage || (passwordCount > 0 && listingCount === 0)) {
       return 'LinkedIn appears to require login. Create a Playwright storage-state while logged in and set APPLY_SESSIONS_STORAGE_STATE_PATH (see docs). Session marked Failed — not Completed.';
+    }
+  }
+
+  if (source !== 'linkedin' && source !== 'naukri') {
+    const fieldCount = await page
+      .locator('input:not([type="hidden"]), textarea, select')
+      .count()
+      .catch(() => 0);
+    if (passwordCount > 0 && fieldCount === passwordCount) {
+      return 'Apply page appears to require login (password field only). Create a Playwright storage-state while logged in and set APPLY_SESSIONS_STORAGE_STATE_PATH (see docs). Session marked Failed — not Completed.';
     }
   }
 

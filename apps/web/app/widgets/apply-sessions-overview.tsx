@@ -9,10 +9,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { useFeedback } from "@/components/ui/feedback-provider";
 import {
   APPLY_RELEVANCE_MODES,
+  APPLY_SESSION_MODES,
   APPLY_SESSION_SOURCES,
+  getApplySessionEventsUrl,
   getErrorMessage,
   NAUKRI_APPLY_MODES,
+  type ApplyFieldAnswer,
   type ApplyRelevanceMode,
+  type ApplySessionMode,
   type ApplySessionSource,
   type NaukriApplyMode,
   useApplySessions,
@@ -22,6 +26,8 @@ import {
   useDeleteApplySession,
   usePatchCandidateMemory,
   useResumeApplySession,
+  useReviewApplySession,
+  useSubmitApplySession,
 } from "./api";
 
 function parseList(value: string): string[] {
@@ -70,8 +76,24 @@ function formatAnswerBank(answerBank: Record<string, string>) {
     .join("\n");
 }
 
+function isDiscoverySource(source: ApplySessionSource) {
+  return source === "linkedin" || source === "naukri";
+}
+
+type ReviewDraft = {
+  answers: ApplyFieldAnswer[];
+  coverLetter: string;
+  resumePath: string;
+};
+
 const defaultForm = {
   source: "linkedin" as ApplySessionSource,
+  mode: "discovery" as ApplySessionMode,
+  jobUrl: "",
+  jobTitle: "",
+  companyName: "",
+  jobDescription: "",
+  requireCoverLetter: false,
   queries: "Backend Engineer",
   location: "Bengaluru",
   limit: "5",
@@ -98,10 +120,14 @@ export default function ApplySessionsOverview() {
   const resumeSession = useResumeApplySession();
   const cancelSession = useCancelApplySession();
   const deleteSession = useDeleteApplySession();
+  const reviewSession = useReviewApplySession();
+  const submitSession = useSubmitApplySession();
   const patchCandidateMemory = usePatchCandidateMemory();
 
   const [form, setForm] = useState(defaultForm);
   const [profileLoaded, setProfileLoaded] = useState(false);
+  const [liveEvents, setLiveEvents] = useState<string[]>([]);
+  const [reviewDrafts, setReviewDrafts] = useState<Record<string, ReviewDraft>>({});
 
   useEffect(() => {
     if (!profileQuery.data || profileLoaded) {
@@ -129,6 +155,49 @@ export default function ApplySessionsOverview() {
 
   const sessions = sessionsQuery.data ?? [];
   const activeSession = useMemo(() => sessions.find((session) => session.status === "Running" || session.status === "Paused" || session.status === "Pending"), [sessions]);
+  const isDirectMode = form.mode === "direct";
+
+  useEffect(() => {
+    if (!activeSession) {
+      setLiveEvents([]);
+      return;
+    }
+
+    const source = new EventSource(getApplySessionEventsUrl(activeSession.id));
+
+    source.onmessage = (event) => {
+      setLiveEvents((current) => [...current.slice(-19), event.data]);
+    };
+
+    source.onerror = () => {
+      source.close();
+    };
+
+    return () => {
+      source.close();
+    };
+  }, [activeSession?.id]);
+
+  useEffect(() => {
+    setReviewDrafts((current) => {
+      let next = current;
+      for (const session of sessions) {
+        const reviewItem = session.items.find((item) => item.status === "AwaitingReview");
+        if (!reviewItem || next[session.id]) {
+          continue;
+        }
+        if (next === current) {
+          next = { ...current };
+        }
+        next[session.id] = {
+          answers: (reviewItem.answers ?? []).map((answer) => ({ ...answer })),
+          coverLetter: reviewItem.coverLetter ?? session.coverLetter ?? form.coverLetter ?? "",
+          resumePath: reviewItem.resume?.path ?? session.resume?.path ?? form.resumePath ?? "",
+        };
+      }
+      return next;
+    });
+  }, [sessions, form.coverLetter, form.resumePath]);
 
   function buildFitCriteria() {
     const skills = parseList(form.skills);
@@ -145,6 +214,14 @@ export default function ApplySessionsOverview() {
       preferredSkills,
       locations: form.location ? [form.location] : [],
     };
+  }
+
+  function handleSourceChange(value: ApplySessionSource) {
+    setForm((current) => ({
+      ...current,
+      source: value,
+      mode: isDiscoverySource(value) ? current.mode : "direct",
+    }));
   }
 
   async function handleSaveProfile() {
@@ -187,16 +264,34 @@ export default function ApplySessionsOverview() {
     try {
       const answerBank = parseAnswerBank(form.answerBank);
       const queries = parseList(form.queries);
+
+      if (isDirectMode && !form.jobUrl.trim()) {
+        toast({
+          title: "Job URL required",
+          description: "Direct mode needs a job application URL.",
+          variant: "error",
+        });
+        return;
+      }
+
       await createSession.mutateAsync({
         source: form.source,
-        query: queries[0],
-        queries,
-        location: form.location || undefined,
-        limit: Number(form.limit) || 5,
-        relevanceMode: form.relevanceMode,
-        minFitScore: Number(form.minFitScore) || 70,
-        naukriMode: form.source === "naukri" ? form.naukriMode : undefined,
-        fitCriteria: buildFitCriteria(),
+        mode: form.mode,
+        jobUrl: isDirectMode ? form.jobUrl.trim() : undefined,
+        jobTitle: isDirectMode ? form.jobTitle.trim() || undefined : undefined,
+        companyName: isDirectMode ? form.companyName.trim() || undefined : undefined,
+        jobDescription: isDirectMode ? form.jobDescription.trim() || undefined : undefined,
+        requireCoverLetter: isDirectMode ? form.requireCoverLetter : undefined,
+        resumePath: form.resumePath || undefined,
+        coverLetter: form.coverLetter || undefined,
+        query: isDirectMode ? undefined : queries[0],
+        queries: isDirectMode ? undefined : queries,
+        location: isDirectMode ? undefined : form.location || undefined,
+        limit: isDirectMode ? undefined : Number(form.limit) || 5,
+        relevanceMode: isDirectMode ? "search_only" : form.relevanceMode,
+        minFitScore: isDirectMode ? undefined : Number(form.minFitScore) || 70,
+        naukriMode: !isDirectMode && form.source === "naukri" ? form.naukriMode : undefined,
+        fitCriteria: isDirectMode ? undefined : buildFitCriteria(),
         profile: {
           fullName: form.fullName || undefined,
           email: form.email || undefined,
@@ -211,7 +306,9 @@ export default function ApplySessionsOverview() {
 
       toast({
         title: "Apply session started",
-        description: `JobCopilot is opening ${form.source} and applying to matching jobs.`,
+        description: isDirectMode
+          ? "JobCopilot is opening the job URL with the universal form engine. Review answers before submit when prompted."
+          : `JobCopilot is opening ${form.source} and applying to matching jobs.`,
         variant: "success",
       });
     } catch (error) {
@@ -238,6 +335,52 @@ export default function ApplySessionsOverview() {
       toast({
         title: "Could not resume session",
         description: getErrorMessage(error, "Try again in a moment."),
+        variant: "error",
+      });
+    }
+  }
+
+  async function handleSaveReview(id: string) {
+    const draft = reviewDrafts[id];
+    if (!draft) {
+      return;
+    }
+
+    try {
+      await reviewSession.mutateAsync({
+        id,
+        payload: {
+          answers: draft.answers,
+          coverLetter: draft.coverLetter || undefined,
+          resumePath: draft.resumePath || undefined,
+        },
+      });
+      toast({
+        title: "Review saved",
+        description: "Answers, cover letter, and resume path were updated for this application.",
+        variant: "success",
+      });
+    } catch (error) {
+      toast({
+        title: "Could not save review",
+        description: getErrorMessage(error, "Check the answers and try again."),
+        variant: "error",
+      });
+    }
+  }
+
+  async function handleSubmitApplication(id: string) {
+    try {
+      await submitSession.mutateAsync(id);
+      toast({
+        title: "Application submitted",
+        description: "The reviewed application was submitted through the form engine.",
+        variant: "success",
+      });
+    } catch (error) {
+      toast({
+        title: "Could not submit application",
+        description: getErrorMessage(error, "Save the review first, then try again."),
         variant: "error",
       });
     }
@@ -277,18 +420,37 @@ export default function ApplySessionsOverview() {
     }
   }
 
+  function updateReviewAnswer(sessionId: string, fieldId: string, patch: Partial<Pick<ApplyFieldAnswer, "label" | "value">>) {
+    setReviewDrafts((current) => {
+      const draft = current[sessionId];
+      if (!draft) {
+        return current;
+      }
+
+      return {
+        ...current,
+        [sessionId]: {
+          ...draft,
+          answers: draft.answers.map((answer) => (answer.fieldId === fieldId ? { ...answer, ...patch, source: "user" as const } : answer)),
+        },
+      };
+    });
+  }
+
   return (
     <div className="space-y-4">
       <form className="grid gap-3 rounded-xl border border-border bg-background/50 p-4" onSubmit={handleSubmit}>
         <div>
           <div className="font-medium">Start Apply Session</div>
-          <div className="text-sm text-muted-foreground">Opens LinkedIn or Naukri from the app, applies to relevant jobs, pauses only when screening questions need answers, and saves applications here. Save your profile once so you do not re-enter details every run.</div>
+          <div className="text-sm text-muted-foreground">
+            Discovery mode searches LinkedIn or Naukri. Direct mode opens Greenhouse, Lever, Workday, Ashby, or a custom job URL through the universal form engine, fills fields, then pauses for manual review before submit. Save your profile once so you do not re-enter details every run.
+          </div>
         </div>
 
         <div className="grid gap-3 md:grid-cols-4">
           <div className="grid gap-2">
             <Label htmlFor="apply-source">Source</Label>
-            <Select value={form.source} onValueChange={(value) => setForm((current) => ({ ...current, source: value as ApplySessionSource }))}>
+            <Select value={form.source} onValueChange={(value) => handleSourceChange(value as ApplySessionSource)}>
               <SelectTrigger id="apply-source">
                 <SelectValue placeholder="Select source" />
               </SelectTrigger>
@@ -302,58 +464,128 @@ export default function ApplySessionsOverview() {
             </Select>
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="apply-relevance">Relevance</Label>
-            <Select value={form.relevanceMode} onValueChange={(value) => setForm((current) => ({ ...current, relevanceMode: value as ApplyRelevanceMode }))}>
-              <SelectTrigger id="apply-relevance">
-                <SelectValue placeholder="Relevance mode" />
+            <Label htmlFor="apply-mode">Mode</Label>
+            <Select
+              value={form.mode}
+              onValueChange={(value) => setForm((current) => ({ ...current, mode: value as ApplySessionMode }))}
+              disabled={!isDiscoverySource(form.source)}
+            >
+              <SelectTrigger id="apply-mode">
+                <SelectValue placeholder="Select mode" />
               </SelectTrigger>
               <SelectContent>
-                {APPLY_RELEVANCE_MODES.map((mode) => (
+                {APPLY_SESSION_MODES.map((mode) => (
                   <SelectItem key={mode} value={mode}>
-                    {mode === "fit_score" ? "Fit score gate" : "Search results only"}
+                    {mode}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
-          <div className="grid gap-2">
-            <Label htmlFor="apply-limit">Limit</Label>
-            <Input id="apply-limit" value={form.limit} onChange={(event) => setForm((current) => ({ ...current, limit: event.target.value }))} inputMode="numeric" />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="apply-min-fit">Min Fit Score</Label>
-            <Input id="apply-min-fit" value={form.minFitScore} onChange={(event) => setForm((current) => ({ ...current, minFitScore: event.target.value }))} inputMode="numeric" disabled={form.relevanceMode !== "fit_score"} />
-          </div>
-        </div>
-
-        <div className="grid gap-3 md:grid-cols-3">
-          <div className="grid gap-2 md:col-span-2">
-            <Label htmlFor="apply-queries">Search Queries</Label>
-            <Textarea id="apply-queries" className="min-h-20" value={form.queries} onChange={(event) => setForm((current) => ({ ...current, queries: event.target.value }))} placeholder={"Backend Engineer\nNode.js Developer"} disabled={form.source === "naukri" && form.naukriMode === "recommended"} />
-            <div className="text-xs text-muted-foreground">One query per line, or comma-separated. Each query is searched and results are de-duplicated.</div>
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="apply-location">Location</Label>
-            <Input id="apply-location" value={form.location} onChange={(event) => setForm((current) => ({ ...current, location: event.target.value }))} placeholder="Bengaluru" />
-            {form.source === "naukri" ? (
-              <div className="mt-2 grid gap-2">
-                <Label htmlFor="apply-naukri-mode">Naukri Mode</Label>
-                <Select value={form.naukriMode} onValueChange={(value) => setForm((current) => ({ ...current, naukriMode: value as NaukriApplyMode }))}>
-                  <SelectTrigger id="apply-naukri-mode">
-                    <SelectValue placeholder="Naukri mode" />
+          {!isDirectMode ? (
+            <>
+              <div className="grid gap-2">
+                <Label htmlFor="apply-relevance">Relevance</Label>
+                <Select value={form.relevanceMode} onValueChange={(value) => setForm((current) => ({ ...current, relevanceMode: value as ApplyRelevanceMode }))}>
+                  <SelectTrigger id="apply-relevance">
+                    <SelectValue placeholder="Relevance mode" />
                   </SelectTrigger>
                   <SelectContent>
-                    {NAUKRI_APPLY_MODES.map((mode) => (
+                    {APPLY_RELEVANCE_MODES.map((mode) => (
                       <SelectItem key={mode} value={mode}>
-                        {mode}
+                        {mode === "fit_score" ? "Fit score gate" : "Search results only"}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
-            ) : null}
-          </div>
+              <div className="grid gap-2">
+                <Label htmlFor="apply-limit">Limit</Label>
+                <Input id="apply-limit" value={form.limit} onChange={(event) => setForm((current) => ({ ...current, limit: event.target.value }))} inputMode="numeric" />
+              </div>
+            </>
+          ) : (
+            <div className="grid gap-2 md:col-span-2">
+              <Label htmlFor="apply-job-url">Job URL</Label>
+              <Input
+                id="apply-job-url"
+                value={form.jobUrl}
+                onChange={(event) => setForm((current) => ({ ...current, jobUrl: event.target.value }))}
+                placeholder="https://boards.greenhouse.io/..."
+                required
+              />
+            </div>
+          )}
         </div>
+
+        {!isDirectMode ? (
+          <div className="grid gap-3 md:grid-cols-4">
+            <div className="grid gap-2">
+              <Label htmlFor="apply-min-fit">Min Fit Score</Label>
+              <Input id="apply-min-fit" value={form.minFitScore} onChange={(event) => setForm((current) => ({ ...current, minFitScore: event.target.value }))} inputMode="numeric" disabled={form.relevanceMode !== "fit_score"} />
+            </div>
+          </div>
+        ) : (
+          <div className="grid gap-3 md:grid-cols-2">
+            <div className="grid gap-2">
+              <Label htmlFor="apply-job-title">Job Title</Label>
+              <Input id="apply-job-title" value={form.jobTitle} onChange={(event) => setForm((current) => ({ ...current, jobTitle: event.target.value }))} placeholder="Backend Engineer" />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="apply-company-name">Company Name</Label>
+              <Input id="apply-company-name" value={form.companyName} onChange={(event) => setForm((current) => ({ ...current, companyName: event.target.value }))} placeholder="Acme" />
+            </div>
+            <div className="grid gap-2 md:col-span-2">
+              <Label htmlFor="apply-job-description">Job Description</Label>
+              <Textarea
+                id="apply-job-description"
+                className="min-h-24"
+                value={form.jobDescription}
+                onChange={(event) => setForm((current) => ({ ...current, jobDescription: event.target.value }))}
+                placeholder="Paste the JD for better field mapping and cover letter context."
+              />
+            </div>
+            <label className="flex items-center gap-2 text-sm md:col-span-2">
+              <input
+                type="checkbox"
+                checked={form.requireCoverLetter}
+                onChange={(event) => setForm((current) => ({ ...current, requireCoverLetter: event.target.checked }))}
+              />
+              Require cover letter
+            </label>
+          </div>
+        )}
+
+        {!isDirectMode ? (
+          <div className="grid gap-3 md:grid-cols-3">
+            <div className="grid gap-2 md:col-span-2">
+              <Label htmlFor="apply-queries">Search Queries</Label>
+              <Textarea id="apply-queries" className="min-h-20" value={form.queries} onChange={(event) => setForm((current) => ({ ...current, queries: event.target.value }))} placeholder={"Backend Engineer\nNode.js Developer"} disabled={form.source === "naukri" && form.naukriMode === "recommended"} />
+              <div className="text-xs text-muted-foreground">One query per line, or comma-separated. Each query is searched and results are de-duplicated.</div>
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="apply-location">Location</Label>
+              <Input id="apply-location" value={form.location} onChange={(event) => setForm((current) => ({ ...current, location: event.target.value }))} placeholder="Bengaluru" />
+              {form.source === "naukri" ? (
+                <div className="mt-2 grid gap-2">
+                  <Label htmlFor="apply-naukri-mode">Naukri Mode</Label>
+                  <Select value={form.naukriMode} onValueChange={(value) => setForm((current) => ({ ...current, naukriMode: value as NaukriApplyMode }))}>
+                    <SelectTrigger id="apply-naukri-mode">
+                      <SelectValue placeholder="Naukri mode" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {NAUKRI_APPLY_MODES.map((mode) => (
+                        <SelectItem key={mode} value={mode}>
+                          {mode}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
 
         <div className="grid gap-3 md:grid-cols-2">
           <div className="grid gap-2">
@@ -394,7 +626,7 @@ export default function ApplySessionsOverview() {
           </div>
         </div>
 
-        {form.relevanceMode === "fit_score" ? (
+        {!isDirectMode && form.relevanceMode === "fit_score" ? (
           <div className="grid gap-2">
             <Label htmlFor="apply-roles">Target Roles</Label>
             <Input id="apply-roles" value={form.targetRoles} onChange={(event) => setForm((current) => ({ ...current, targetRoles: event.target.value }))} />
@@ -422,6 +654,15 @@ export default function ApplySessionsOverview() {
         </div>
       </form>
 
+      {activeSession && liveEvents.length > 0 ? (
+        <div className="rounded-xl border border-border bg-background/50 p-4">
+          <div className="mb-2 font-medium">Live Progress</div>
+          <pre className="max-h-48 overflow-auto rounded-lg bg-muted/30 p-3 font-mono text-xs text-muted-foreground">
+            {liveEvents.join("\n")}
+          </pre>
+        </div>
+      ) : null}
+
       {sessionsQuery.isLoading ? (
         <div className="rounded-xl border border-dashed border-border bg-muted/20 px-4 py-8 text-center text-muted-foreground">Loading apply sessions...</div>
       ) : sessionsQuery.error ? (
@@ -430,75 +671,148 @@ export default function ApplySessionsOverview() {
         <div className="rounded-xl border border-dashed border-border bg-muted/20 px-4 py-8 text-center text-sm text-muted-foreground">No apply sessions yet.</div>
       ) : (
         <ul className="grid gap-3">
-          {sessions.map((session) => (
-            <li key={session.id} className="rounded-xl border border-border bg-background/60 p-4 shadow-sm">
-              <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
-                <div>
-                  <div className="font-medium text-foreground">
-                    {session.source} · {session.status}
+          {sessions.map((session) => {
+            const reviewItem = session.items.find((item) => item.status === "AwaitingReview");
+            const draft = reviewDrafts[session.id];
+
+            return (
+              <li key={session.id} className="rounded-xl border border-border bg-background/60 p-4 shadow-sm">
+                <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+                  <div>
+                    <div className="font-medium text-foreground">
+                      {session.source} · {session.status}
+                      {session.criteria.mode ? ` · ${session.criteria.mode}` : ""}
+                    </div>
+                    <div className="mt-1 text-sm text-muted-foreground">
+                      discovered {session.stats.discovered} · applied {session.stats.applied} · skipped {session.stats.skipped} · paused {session.stats.paused} · failed {session.stats.failed}
+                    </div>
+                    <div className="mt-1 text-xs text-muted-foreground">
+                      {session.criteria.relevanceMode}
+                      {session.criteria.jobUrl ? ` · ${session.criteria.jobUrl}` : ""}
+                      {session.criteria.queries?.length ? ` · ${session.criteria.queries.join(" | ")}` : session.criteria.query ? ` · ${session.criteria.query}` : ""}
+                      {session.criteria.naukriMode ? ` · naukri:${session.criteria.naukriMode}` : ""}
+                    </div>
                   </div>
-                  <div className="mt-1 text-sm text-muted-foreground">
-                    discovered {session.stats.discovered} · applied {session.stats.applied} · skipped {session.stats.skipped} · paused {session.stats.paused} · failed {session.stats.failed}
-                  </div>
-                  <div className="mt-1 text-xs text-muted-foreground">
-                    {session.criteria.relevanceMode}
-                    {session.criteria.queries?.length ? ` · ${session.criteria.queries.join(" | ")}` : session.criteria.query ? ` · ${session.criteria.query}` : ""}
-                    {session.criteria.naukriMode ? ` · naukri:${session.criteria.naukriMode}` : ""}
+                  <div className="flex flex-wrap gap-2">
+                    {session.status === "Paused" && session.items.some((item) => item.status === "PausedForQuestions") ? (
+                      <>
+                        <Button type="button" size="sm" onClick={() => void handleResume(session.id, "submitted")} disabled={resumeSession.isPending}>
+                          Resume (mark submitted)
+                        </Button>
+                        <Button type="button" size="sm" variant="outline" onClick={() => void handleResume(session.id, "skip")} disabled={resumeSession.isPending}>
+                          Resume (skip)
+                        </Button>
+                      </>
+                    ) : null}
+                    {session.status === "Running" || session.status === "Paused" || session.status === "Pending" ? (
+                      <Button type="button" size="sm" variant="destructive" onClick={() => void handleCancel(session.id)} disabled={cancelSession.isPending}>
+                        Cancel
+                      </Button>
+                    ) : null}
+                    {session.status !== "Running" && session.status !== "Pending" ? (
+                      <Button type="button" size="sm" variant="outline" onClick={() => void handleDelete(session.id)} disabled={deleteSession.isPending}>
+                        Remove
+                      </Button>
+                    ) : null}
                   </div>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  {session.status === "Paused" ? (
-                    <>
-                      <Button type="button" size="sm" onClick={() => void handleResume(session.id, "submitted")} disabled={resumeSession.isPending}>
-                        Resume (mark submitted)
-                      </Button>
-                      <Button type="button" size="sm" variant="outline" onClick={() => void handleResume(session.id, "skip")} disabled={resumeSession.isPending}>
-                        Resume (skip)
-                      </Button>
-                    </>
-                  ) : null}
-                  {session.status === "Running" || session.status === "Paused" || session.status === "Pending" ? (
-                    <Button type="button" size="sm" variant="destructive" onClick={() => void handleCancel(session.id)} disabled={cancelSession.isPending}>
-                      Cancel
-                    </Button>
-                  ) : null}
-                  {session.status !== "Running" && session.status !== "Pending" ? (
-                    <Button type="button" size="sm" variant="outline" onClick={() => void handleDelete(session.id)} disabled={deleteSession.isPending}>
-                      Remove
-                    </Button>
-                  ) : null}
-                </div>
-              </div>
 
-              {session.errorMessage ? <div className="mt-2 text-sm text-destructive">{session.errorMessage}</div> : null}
+                {session.errorMessage ? <div className="mt-2 text-sm text-destructive">{session.errorMessage}</div> : null}
 
-              {session.items.length > 0 ? (
-                <ul className="mt-3 grid gap-2">
-                  {session.items.map((item) => (
-                    <li key={item.id} className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2 text-sm">
-                      <div className="font-medium">
-                        {item.company} - {item.title}
-                      </div>
-                      <div className="text-xs text-muted-foreground">
-                        {item.status}
-                        {item.fitScore != null ? ` · fit ${item.fitScore}` : ""}
-                        {item.notes ? ` · ${item.notes}` : ""}
-                      </div>
-                      {item.questions.some((question) => question.status === "unanswered") ? (
-                        <div className="mt-1 text-xs text-amber-700 dark:text-amber-200">
-                          Unanswered:{" "}
-                          {item.questions
-                            .filter((question) => question.status === "unanswered")
-                            .map((question) => question.prompt)
-                            .join("; ")}
+                {reviewItem && draft ? (
+                  <div className="mt-3 grid gap-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3">
+                    <div className="font-medium text-sm">
+                      Review before submit · {reviewItem.company} - {reviewItem.title}
+                    </div>
+                    <div className="grid gap-3">
+                      {draft.answers.map((answer) => (
+                        <div key={answer.fieldId} className="grid gap-2 md:grid-cols-2">
+                          <div className="grid gap-1">
+                            <Label htmlFor={`${session.id}-${answer.fieldId}-label`}>Field</Label>
+                            <Input
+                              id={`${session.id}-${answer.fieldId}-label`}
+                              value={answer.label}
+                              onChange={(event) => updateReviewAnswer(session.id, answer.fieldId, { label: event.target.value })}
+                            />
+                          </div>
+                          <div className="grid gap-1">
+                            <Label htmlFor={`${session.id}-${answer.fieldId}-value`}>Answer</Label>
+                            <Input
+                              id={`${session.id}-${answer.fieldId}-value`}
+                              value={answer.value}
+                              onChange={(event) => updateReviewAnswer(session.id, answer.fieldId, { value: event.target.value })}
+                            />
+                          </div>
                         </div>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </li>
-          ))}
+                      ))}
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor={`${session.id}-review-cover`}>Cover Letter</Label>
+                      <Textarea
+                        id={`${session.id}-review-cover`}
+                        className="min-h-24"
+                        value={draft.coverLetter}
+                        onChange={(event) =>
+                          setReviewDrafts((current) => ({
+                            ...current,
+                            [session.id]: { ...draft, coverLetter: event.target.value },
+                          }))
+                        }
+                      />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor={`${session.id}-review-resume`}>Resume Path</Label>
+                      <Input
+                        id={`${session.id}-review-resume`}
+                        value={draft.resumePath}
+                        onChange={(event) =>
+                          setReviewDrafts((current) => ({
+                            ...current,
+                            [session.id]: { ...draft, resumePath: event.target.value },
+                          }))
+                        }
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="button" size="sm" variant="outline" onClick={() => void handleSaveReview(session.id)} disabled={reviewSession.isPending}>
+                        {reviewSession.isPending ? "Saving..." : "Save Review"}
+                      </Button>
+                      <Button type="button" size="sm" onClick={() => void handleSubmitApplication(session.id)} disabled={submitSession.isPending}>
+                        {submitSession.isPending ? "Submitting..." : "Submit Application"}
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+
+                {session.items.length > 0 ? (
+                  <ul className="mt-3 grid gap-2">
+                    {session.items.map((item) => (
+                      <li key={item.id} className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2 text-sm">
+                        <div className="font-medium">
+                          {item.company} - {item.title}
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                          {item.status}
+                          {item.fitScore != null ? ` · fit ${item.fitScore}` : ""}
+                          {item.notes ? ` · ${item.notes}` : ""}
+                        </div>
+                        {item.progress?.message ? <div className="mt-1 text-xs text-muted-foreground">{item.progress.message}</div> : null}
+                        {item.questions.some((question) => question.status === "unanswered") ? (
+                          <div className="mt-1 text-xs text-amber-700 dark:text-amber-200">
+                            Unanswered:{" "}
+                            {item.questions
+                              .filter((question) => question.status === "unanswered")
+                              .map((question) => question.prompt)
+                              .join("; ")}
+                          </div>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>

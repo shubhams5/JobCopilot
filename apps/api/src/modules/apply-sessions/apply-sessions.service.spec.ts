@@ -122,6 +122,21 @@ describe('ApplySessionsService profile merge', () => {
       {} as FitScoringService,
       {} as ApplicationsService,
       candidateMemoryService as unknown as CandidateMemoryService,
+      { detect: jest.fn() } as never,
+      { fill: jest.fn(), submit: jest.fn() } as never,
+      { mapFields: jest.fn() } as never,
+      {
+        recommend: jest.fn(async () => null),
+      } as never,
+      {
+        generate: jest.fn(async () => ''),
+      } as never,
+      {
+        emit: jest.fn(),
+        stream: jest.fn(),
+        complete: jest.fn(),
+      } as never,
+      { launch: jest.fn(), getScreenshotDir: jest.fn() } as never,
     );
 
     const result = await service.create({
@@ -200,6 +215,17 @@ describe('ApplySessionsService profile merge', () => {
           updatedAt: null,
         })),
       } as unknown as CandidateMemoryService,
+      { detect: jest.fn() } as never,
+      { fill: jest.fn(), submit: jest.fn() } as never,
+      { mapFields: jest.fn() } as never,
+      { recommend: jest.fn(async () => null) } as never,
+      { generate: jest.fn(async () => '') } as never,
+      {
+        emit: jest.fn(),
+        stream: jest.fn(),
+        complete: jest.fn(),
+      } as never,
+      { launch: jest.fn(), getScreenshotDir: jest.fn() } as never,
     );
 
     await expect(

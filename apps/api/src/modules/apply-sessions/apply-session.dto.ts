@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   IsArray,
+  IsBoolean,
   IsEmail,
   IsIn,
   IsInt,
@@ -20,6 +21,17 @@ import {
   ApplySessionSource,
   NaukriApplyMode,
 } from './apply-session.entity';
+import { ApplyFieldAnswer } from './form-engine/normalized-field';
+
+export const APPLY_SESSION_SOURCES = [
+  'linkedin',
+  'naukri',
+  'greenhouse',
+  'lever',
+  'workday',
+  'ashby',
+  'custom',
+] as const;
 
 export class PartialCandidateProfileDto {
   @IsOptional()
@@ -60,12 +72,36 @@ export class PartialCandidateProfileDto {
 }
 
 export class CreateApplySessionDto {
-  @IsIn(['linkedin', 'naukri'])
+  @IsIn(APPLY_SESSION_SOURCES)
   source: ApplySessionSource;
+
+  @IsOptional()
+  @IsIn(['discovery', 'direct'])
+  mode?: 'discovery' | 'direct';
 
   @ValidateIf(
     (dto: CreateApplySessionDto) =>
-      dto.source === 'linkedin' || dto.naukriMode !== 'recommended',
+      (dto.mode ?? defaultMode(dto.source)) === 'direct',
+  )
+  @IsUrl()
+  jobUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  jobTitle?: string;
+
+  @IsOptional()
+  @IsString()
+  companyName?: string;
+
+  @IsOptional()
+  @IsString()
+  jobDescription?: string;
+
+  @ValidateIf(
+    (dto: CreateApplySessionDto) =>
+      (dto.mode ?? defaultMode(dto.source)) === 'discovery' &&
+      (dto.source === 'linkedin' || dto.naukriMode !== 'recommended'),
   )
   @IsOptional()
   @IsString()
@@ -86,8 +122,9 @@ export class CreateApplySessionDto {
   @Min(1)
   limit?: number;
 
+  @IsOptional()
   @IsIn(['fit_score', 'search_only'])
-  relevanceMode: ApplyRelevanceMode;
+  relevanceMode?: ApplyRelevanceMode;
 
   @IsOptional()
   @Type(() => Number)
@@ -114,6 +151,18 @@ export class CreateApplySessionDto {
   answerBank?: Record<string, string>;
 
   @IsOptional()
+  @IsString()
+  resumePath?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  requireCoverLetter?: boolean;
+
+  @IsOptional()
+  @IsString()
+  coverLetter?: string;
+
+  @IsOptional()
   @ValidateNested()
   @Type(() => CreateApplicationFollowupDto)
   autoFollowup?: CreateApplicationFollowupDto;
@@ -127,4 +176,22 @@ export class ResumeApplySessionDto {
   @IsOptional()
   @IsObject()
   answerBank?: Record<string, string>;
+}
+
+export class ReviewApplySessionDto {
+  @IsOptional()
+  @IsArray()
+  answers?: ApplyFieldAnswer[];
+
+  @IsOptional()
+  @IsString()
+  coverLetter?: string;
+
+  @IsOptional()
+  @IsString()
+  resumePath?: string;
+}
+
+function defaultMode(source: ApplySessionSource): 'discovery' | 'direct' {
+  return source === 'linkedin' || source === 'naukri' ? 'discovery' : 'direct';
 }

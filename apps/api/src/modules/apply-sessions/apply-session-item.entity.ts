@@ -10,6 +10,13 @@ import { ApplicationEntity } from '../applications/application.entity';
 import { AutomationFieldResult } from '../application-automation/automation-run.entity';
 import { JobLeadEntity } from '../job-discovery/job-lead.entity';
 import { ApplySessionEntity } from './apply-session.entity';
+import {
+  ApplyAiSuggestion,
+  ApplyFieldAnswer,
+  ApplyFormState,
+  ApplyItemProgress,
+  ApplyResumeSelection,
+} from './form-engine/normalized-field';
 
 export type ApplySessionItemStatus =
   | 'Queued'
@@ -17,6 +24,7 @@ export type ApplySessionItemStatus =
   | 'Filling'
   | 'Submitted'
   | 'PausedForQuestions'
+  | 'AwaitingReview'
   | 'Failed';
 
 export type ApplySessionQuestionResult = {
@@ -45,13 +53,13 @@ export class ApplySessionItemEntity {
   @Column({ type: 'text' })
   externalUrl: string;
 
-  @Column()
+  @Column({ type: 'varchar' })
   title: string;
 
-  @Column()
+  @Column({ type: 'varchar' })
   company: string;
 
-  @Column({ default: 'Queued' })
+  @Column({ type: 'varchar', default: 'Queued' })
   status: ApplySessionItemStatus;
 
   @Column({ type: 'int', nullable: true })
@@ -63,7 +71,28 @@ export class ApplySessionItemEntity {
   @Column({ type: 'jsonb', default: [] })
   questions: ApplySessionQuestionResult[];
 
-  @Column({ nullable: true })
+  @Column({ type: 'jsonb', nullable: true })
+  formState?: ApplyFormState | null;
+
+  @Column({ type: 'jsonb', default: [] })
+  answers: ApplyFieldAnswer[];
+
+  @Column({ type: 'jsonb', default: [] })
+  aiSuggestions: ApplyAiSuggestion[];
+
+  @Column({ type: 'jsonb', nullable: true })
+  progress?: ApplyItemProgress | null;
+
+  @Column({ type: 'jsonb', default: [] })
+  browserLog: Array<{ level: string; message: string; timestamp: string }>;
+
+  @Column({ type: 'jsonb', nullable: true })
+  resume?: ApplyResumeSelection | null;
+
+  @Column({ type: 'text', nullable: true })
+  coverLetter?: string | null;
+
+  @Column({ type: 'varchar', nullable: true })
   screenshotPath?: string;
 
   @Column({ type: 'text', nullable: true })
