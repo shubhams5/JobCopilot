@@ -7,5 +7,6 @@ import { CandidateMemoryModule } from '../candidate-memory/candidate-memory.modu
   imports: [CandidateMemoryModule],
   controllers: [AiController],
   providers: [AiService],
+  exports: [AiService],
 })
 export class AiModule {}

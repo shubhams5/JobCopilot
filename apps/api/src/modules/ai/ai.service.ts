@@ -9,14 +9,21 @@ import OpenAI from 'openai';
 import { prompts } from './prompts.config';
 import { CandidateMemoryService } from '../candidate-memory/candidate-memory.service';
 
-type AiProvider = 'auto' | 'ollama' | 'openai';
+export type AiProvider = 'auto' | 'openrouter' | 'ollama' | 'openai';
+
+export type AiActiveProvider = 'openrouter' | 'ollama' | 'openai';
 
 type AiHealthStatus = {
   configuredProvider: AiProvider;
-  activeProvider: 'ollama' | 'openai' | null;
+  activeProvider: AiActiveProvider | null;
   available: boolean;
   model: string | null;
   message: string;
+};
+
+type GenerateResult = {
+  text: string;
+  provider: AiActiveProvider;
 };
 
 @Injectable()
@@ -26,6 +33,10 @@ export class AiService {
   ) {}
 
   private readonly openAiModel = process.env.OPENAI_MODEL || 'gpt-4.1-mini';
+  private readonly openRouterModel =
+    process.env.OPENROUTER_MODEL || 'openai/gpt-4o-mini';
+  private readonly openRouterBaseUrl =
+    process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1';
   private readonly ollamaModel =
     process.env.OLLAMA_MODEL || 'qwen2.5:7b-instruct';
   private readonly ollamaBaseUrl =
@@ -62,7 +73,7 @@ export class AiService {
   async summarizeJob(description: string) {
     const candidate = await this.candidateMemoryService.getCandidate();
     const prompt = `${prompts.summarizeJob(description)}\n\nCandidate context:\n${this.buildCandidateContext(candidate)}`;
-    return this.generate(prompt);
+    return this.generateText(prompt);
   }
 
   async suggestResume(resume: string | undefined, job: string) {
@@ -76,7 +87,7 @@ export class AiService {
     }
 
     const prompt = `${prompts.resume(resumeText, job)}\n\nCandidate context:\n${this.buildCandidateContext(candidate)}`;
-    return this.generate(prompt);
+    return this.generateText(prompt);
   }
 
   async generateEmail(args: {
@@ -91,11 +102,38 @@ export class AiService {
         : prompts.followUp(args.job.company, args.job.role, args.tone);
 
     const withContext = `${prompt}\n\nCandidate context:\n${this.buildCandidateContext(args.candidate)}`;
-    return this.generate(withContext);
+    return this.generateText(withContext);
+  }
+
+  async generateText(prompt: string): Promise<string> {
+    const result = await this.generateWithProvider(prompt);
+    return result.text;
+  }
+
+  async generateJson(prompt: string): Promise<GenerateResult> {
+    const jsonPrompt = `${prompt}\n\nReturn ONLY valid JSON. No markdown fences. No commentary.`;
+    const result = await this.generateWithProvider(jsonPrompt);
+    return {
+      provider: result.provider,
+      text: stripMarkdownFences(result.text),
+    };
   }
 
   async getHealth(): Promise<AiHealthStatus> {
     const configuredProvider = this.getProvider();
+
+    if (configuredProvider === 'openrouter') {
+      const hasKey = this.hasOpenRouterKey();
+      return {
+        configuredProvider,
+        activeProvider: hasKey ? 'openrouter' : null,
+        available: hasKey,
+        model: this.openRouterModel,
+        message: hasKey
+          ? 'Using OpenRouter inference.'
+          : 'OPENROUTER_API_KEY is not configured.',
+      };
+    }
 
     if (configuredProvider === 'ollama') {
       const ollamaAvailable = await this.isOllamaAvailable();
@@ -125,27 +163,36 @@ export class AiService {
       };
     }
 
-    const ollamaAvailable = await this.isOllamaAvailable();
-    const hasOpenAiKey = this.hasOpenAiKey();
+    if (this.hasOpenRouterKey()) {
+      return {
+        configuredProvider,
+        activeProvider: 'openrouter',
+        available: true,
+        model: this.openRouterModel,
+        message: 'Auto mode selected OpenRouter.',
+      };
+    }
 
+    const ollamaAvailable = await this.isOllamaAvailable();
     if (ollamaAvailable) {
       return {
         configuredProvider,
         activeProvider: 'ollama',
         available: true,
         model: this.ollamaModel,
-        message: 'Auto mode selected local Ollama.',
+        message:
+          'Auto mode selected Ollama because OpenRouter is unavailable.',
       };
     }
 
-    if (hasOpenAiKey) {
+    if (this.hasOpenAiKey()) {
       return {
         configuredProvider,
         activeProvider: 'openai',
         available: true,
         model: this.openAiModel,
         message:
-          'Auto mode will fall back to OpenAI because Ollama is unavailable.',
+          'Auto mode will fall back to OpenAI because OpenRouter and Ollama are unavailable.',
       };
     }
 
@@ -158,21 +205,106 @@ export class AiService {
     };
   }
 
-  private async generate(prompt: string) {
+  private async generateWithProvider(prompt: string): Promise<GenerateResult> {
     const provider = this.getProvider();
 
+    if (provider === 'openrouter') {
+      return {
+        provider: 'openrouter',
+        text: await this.generateWithOpenRouter(prompt),
+      };
+    }
+
     if (provider === 'ollama') {
-      return this.generateWithOllama(prompt);
+      return {
+        provider: 'ollama',
+        text: await this.generateWithOllama(prompt),
+      };
     }
 
     if (provider === 'openai') {
-      return this.generateWithOpenAi(prompt);
+      return {
+        provider: 'openai',
+        text: await this.generateWithOpenAi(prompt),
+      };
+    }
+
+    // auto: openrouter → ollama → openai
+    const errors: string[] = [];
+
+    if (this.hasOpenRouterKey()) {
+      try {
+        return {
+          provider: 'openrouter',
+          text: await this.generateWithOpenRouter(prompt),
+        };
+      } catch (error) {
+        errors.push(readErrorMessage(error));
+      }
     }
 
     try {
-      return await this.generateWithOllama(prompt);
-    } catch {
-      return this.generateWithOpenAi(prompt);
+      return {
+        provider: 'ollama',
+        text: await this.generateWithOllama(prompt),
+      };
+    } catch (error) {
+      errors.push(readErrorMessage(error));
+    }
+
+    if (this.hasOpenAiKey()) {
+      try {
+        return {
+          provider: 'openai',
+          text: await this.generateWithOpenAi(prompt),
+        };
+      } catch (error) {
+        errors.push(readErrorMessage(error));
+      }
+    }
+
+    throw new ServiceUnavailableException(
+      `No AI provider succeeded. ${errors.filter(Boolean).join(' | ') || 'Configure OPENROUTER_API_KEY, Ollama, or OPENAI_API_KEY.'}`,
+    );
+  }
+
+  private async generateWithOpenRouter(prompt: string) {
+    const apiKey = process.env.OPENROUTER_API_KEY?.trim();
+
+    if (!apiKey) {
+      throw new ServiceUnavailableException(
+        'OPENROUTER_API_KEY is not configured.',
+      );
+    }
+
+    try {
+      const client = new OpenAI({
+        apiKey,
+        baseURL: this.openRouterBaseUrl,
+        defaultHeaders: {
+          'HTTP-Referer':
+            process.env.OPENROUTER_HTTP_REFERER || 'https://jobcopilot.local',
+          'X-Title': process.env.OPENROUTER_APP_TITLE || 'JobCopilot',
+        },
+      });
+
+      const response = await client.chat.completions.create({
+        model: this.openRouterModel,
+        messages: [
+          {
+            role: 'system',
+            content: this.getSystemPrompt(),
+          },
+          {
+            role: 'user',
+            content: prompt,
+          },
+        ],
+      });
+
+      return response.choices[0]?.message?.content?.trim() ?? '';
+    } catch (error) {
+      throw this.mapOpenAiError(error, 'OpenRouter');
     }
   }
 
@@ -203,7 +335,7 @@ export class AiService {
 
       return response.choices[0]?.message?.content?.trim() ?? '';
     } catch (error) {
-      throw this.mapOpenAiError(error);
+      throw this.mapOpenAiError(error, 'OpenAI');
     }
   }
 
@@ -246,7 +378,7 @@ export class AiService {
       }
 
       throw new ServiceUnavailableException(
-        'Local Ollama provider is unavailable. Start Ollama or switch AI_PROVIDER to openai.',
+        'Local Ollama provider is unavailable. Start Ollama or configure OPENROUTER_API_KEY.',
       );
     }
   }
@@ -254,15 +386,24 @@ export class AiService {
   private getProvider(): AiProvider {
     const rawValue = process.env.AI_PROVIDER?.toLowerCase();
 
-    if (rawValue === 'openai' || rawValue === 'ollama' || rawValue === 'auto') {
+    if (
+      rawValue === 'openai' ||
+      rawValue === 'ollama' ||
+      rawValue === 'openrouter' ||
+      rawValue === 'auto'
+    ) {
       return rawValue;
     }
 
-    return 'ollama';
+    return 'openrouter';
   }
 
   private hasOpenAiKey() {
     return Boolean(process.env.OPENAI_API_KEY?.trim());
+  }
+
+  private hasOpenRouterKey() {
+    return Boolean(process.env.OPENROUTER_API_KEY?.trim());
   }
 
   private async isOllamaAvailable() {
@@ -309,7 +450,7 @@ export class AiService {
     return facts.join('\n');
   }
 
-  private mapOpenAiError(error: unknown) {
+  private mapOpenAiError(error: unknown, label: string) {
     const status = this.readNumber(error, 'status');
     const code = this.readString(error, 'code');
     const type = this.readString(error, 'type');
@@ -320,19 +461,19 @@ export class AiService {
       type === 'insufficient_quota'
     ) {
       return new HttpException(
-        'OpenAI quota has been exceeded. Switch AI_PROVIDER to ollama or update your OpenAI billing before using hosted AI features.',
+        `${label} quota has been exceeded. Switch AI_PROVIDER or update billing before using hosted AI features.`,
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
 
     if (status && status >= 500) {
       return new ServiceUnavailableException(
-        'OpenAI is temporarily unavailable. Please try again in a moment.',
+        `${label} is temporarily unavailable. Please try again in a moment.`,
       );
     }
 
     return new ServiceUnavailableException(
-      'AI generation is currently unavailable. Check the OpenAI configuration and try again.',
+      `AI generation via ${label} is currently unavailable. Check configuration and try again.`,
     );
   }
 
@@ -368,4 +509,17 @@ export class AiService {
     const value = (error as Record<string, unknown>)[key];
     return typeof value === 'number' ? value : undefined;
   }
+}
+
+function stripMarkdownFences(text: string) {
+  const trimmed = text.trim();
+  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  return fenced ? fenced[1].trim() : trimmed;
+}
+
+function readErrorMessage(error: unknown) {
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return 'Unknown AI error';
 }

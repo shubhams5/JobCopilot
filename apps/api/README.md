@@ -32,7 +32,7 @@ The API expects:
 - PostgreSQL on `127.0.0.1:5433`
 - Redis on `127.0.0.1:6379`
 - Gmail SMTP credentials for email sending
-- A local Ollama server for the default AI setup, or an `OPENAI_API_KEY` when using OpenAI
+- A local Ollama server and/or `OPENROUTER_API_KEY` (default) / `OPENAI_API_KEY` for AI features
 
 ## Main Modules
 
@@ -44,18 +44,35 @@ The API expects:
 - `modules/next-actions`: deterministic next-action suggestions from pipeline signals
 - `modules/apply-sessions`: app-triggered LinkedIn/Naukri apply sessions
 - `modules/candidate-memory`: single source of truth for candidate context, skills, resume text/file ID, and reusable screening answers
+- `modules/jd-analysis`: structured job-description extract/analyze with fit scoring against Candidate Memory
 - `modules/email`: shared delivery and sent-email persistence
-- `modules/ai`: provider-based generation endpoints with Ollama-first local inference
+- `modules/ai`: provider-based generation with OpenRouter default, then Ollama, then OpenAI
 
 ## AI Provider Configuration
 
 The API supports these values for `AI_PROVIDER`:
 
+- `openrouter`: use OpenRouter only (default when unset)
 - `ollama`: use the local Ollama server only
 - `openai`: use OpenAI only
-- `auto`: try Ollama first, then fall back to OpenAI
+- `auto`: try **OpenRouter → Ollama → OpenAI**
 
-Recommended local setup:
+Env vars:
+
+```env
+AI_PROVIDER=openrouter
+OPENROUTER_API_KEY=sk-or-...
+OPENROUTER_MODEL=openai/gpt-4o-mini
+# OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
+
+OLLAMA_BASE_URL=http://127.0.0.1:11434
+OLLAMA_MODEL=qwen2.5:7b-instruct
+
+# OPENAI_API_KEY=
+# OPENAI_MODEL=gpt-4.1-mini
+```
+
+Recommended local Ollama fallback:
 
 ```bash
 ollama serve
@@ -352,3 +369,30 @@ Example Candidate Memory payload:
   "preferredLocations": ["Bengaluru"]
 }
 ```
+
+## JD Analysis
+
+Structured job-description extraction and fit analysis against Candidate Memory.
+
+Endpoints:
+
+- `POST /jd-analysis/extract` — structured fields only (no fitScore / recommendation)
+- `POST /jd-analysis/analyze` — full analysis including fitScore, missingSkills, strengths, recommendation (`Apply` | `Maybe` | `Skip`)
+- `GET /jd-analysis/:id` — fetch a persisted analysis
+
+Both `extract` and `analyze` persist to Postgres. AI JSON is validated before save.
+
+Request body:
+
+```json
+{
+  "jobTitle": "Backend Engineer",
+  "companyName": "Acme",
+  "jobDescription": "We need a NestJS engineer with TypeScript...",
+  "source": "LinkedIn"
+}
+```
+
+`source` must be one of: `LinkedIn`, `Naukri`, `Company Portal`.
+
+Response includes `structured` (validated JSON) and `humanReadableSummary` (text), plus `provider` (which AI backend answered).

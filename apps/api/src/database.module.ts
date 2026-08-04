@@ -14,6 +14,7 @@ import { ApplySessionEntity } from './modules/apply-sessions/apply-session.entit
 import { ApplySessionItemEntity } from './modules/apply-sessions/apply-session-item.entity';
 import { CandidateProfileEntity } from './modules/candidate-profile/candidate-profile.entity';
 import { CandidateMemoryEntity } from './modules/candidate-memory/candidate-memory.entity';
+import { JdAnalysisEntity } from './modules/jd-analysis/jd-analysis.entity';
 
 @Module({
   imports: [
@@ -39,6 +40,7 @@ import { CandidateMemoryEntity } from './modules/candidate-memory/candidate-memo
         ApplySessionItemEntity,
         CandidateProfileEntity,
         CandidateMemoryEntity,
+        JdAnalysisEntity,
       ],
       synchronize: true,
     }),
@@ -56,6 +58,7 @@ import { CandidateMemoryEntity } from './modules/candidate-memory/candidate-memo
       ApplySessionItemEntity,
       CandidateProfileEntity,
       CandidateMemoryEntity,
+      JdAnalysisEntity,
     ]),
   ],
   exports: [TypeOrmModule],

@@ -13,6 +13,7 @@ import { NextActionsModule } from './modules/next-actions/next-actions.module';
 import { ApplySessionsModule } from './modules/apply-sessions/apply-sessions.module';
 import { CandidateProfileModule } from './modules/candidate-profile/candidate-profile.module';
 import { CandidateMemoryModule } from './modules/candidate-memory/candidate-memory.module';
+import { JdAnalysisModule } from './modules/jd-analysis/jd-analysis.module';
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { CandidateMemoryModule } from './modules/candidate-memory/candidate-memo
     ApplySessionsModule,
     CandidateProfileModule,
     CandidateMemoryModule,
+    JdAnalysisModule,
   ],
 })
 export class AppModule {}

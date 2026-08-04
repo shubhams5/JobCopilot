@@ -22,7 +22,9 @@ Optional, depending on which features you use:
 | ----------------------- | -------------------------------------- | -------------------------------- |
 | **Playwright browsers** | Job discovery and form automation APIs | Installed in step 6 below        |
 | **Gmail app password**  | Sending follow-up and template emails  | Google Account security settings |
-| **OpenAI API key**      | Hosted AI instead of local Ollama      | Only if `AI_PROVIDER=openai`     |
+| **OpenRouter API key**  | Default hosted AI                          | [openrouter.ai](https://openrouter.ai/) keys |
+| **OpenAI API key**      | Last AI fallback                           | Only if using `AI_PROVIDER=openai` or auto fallback |
+| **Ollama**              | Local AI fallback                          | Docker Compose `ollama` service             |
 
 You do **not** need to install PostgreSQL, Redis, or Ollama directly on the host if you use the included Docker Compose stack.
 
@@ -95,7 +97,9 @@ REDIS_PORT=6379
 GMAIL_USER=your.email@gmail.com
 GMAIL_APP_PASSWORD=your-gmail-app-password
 
-AI_PROVIDER=ollama
+AI_PROVIDER=openrouter
+OPENROUTER_API_KEY=sk-or-your-key
+OPENROUTER_MODEL=openai/gpt-4o-mini
 OLLAMA_BASE_URL=http://127.0.0.1:11434
 OLLAMA_MODEL=qwen2.5:7b-instruct
 
@@ -105,8 +109,9 @@ FOLLOWUPS_AUTOMATION_ENABLED=true
 Notes:
 
 - `GMAIL_USER` and `GMAIL_APP_PASSWORD` are required only if you want real email sending.
-- For OpenAI instead of Ollama, set `AI_PROVIDER=openai` and add `OPENAI_API_KEY`.
-- For Ollama-first with OpenAI fallback, use `AI_PROVIDER=auto`.
+- Default AI provider is **OpenRouter**. Fallback for `AI_PROVIDER=auto` (and when openrouter fails in auto mode): **Ollama → OpenAI**.
+- For OpenAI only, set `AI_PROVIDER=openai` and add `OPENAI_API_KEY`.
+- For Ollama only, set `AI_PROVIDER=ollama`.
 
 ### 5. Run the apps
 
@@ -239,6 +244,9 @@ Required for a normal local run:
 
 Common optional variables:
 
+- `OPENROUTER_API_KEY`
+- `OPENROUTER_MODEL`
+- `OPENROUTER_BASE_URL`
 - `OLLAMA_BASE_URL`
 - `OLLAMA_MODEL`
 - `OPENAI_API_KEY`
@@ -324,7 +332,7 @@ corepack pnpm --filter api exec playwright install chromium
 | Run dashboard and API locally                          | Node.js, pnpm, Docker, `apps/api/.env`, `corepack pnpm install`, `docker compose up -d`, `corepack pnpm dev` |
 | Schedule automated follow-ups                          | Redis running through Docker                                                                                 |
 | Send real emails                                       | Valid `GMAIL_USER` and `GMAIL_APP_PASSWORD`                                                                  |
-| Use AI features locally                                | Ollama container running and model pulled                                                                    |
+| Use AI features | `OPENROUTER_API_KEY` (default) and/or Ollama container; optional `OPENAI_API_KEY` as last fallback |
 | Use browser job discovery / form fill / apply sessions | Playwright Chromium install plus automation env flags                                                        |
 | Capture jobs from browser tabs                         | Load `apps/extension` in a Chromium browser                                                                  |
 
@@ -333,7 +341,7 @@ corepack pnpm --filter api exec playwright install chromium
 - The browser extension is a starter capture flow and not yet a full production browser workflow.
 - The extension posts to `/applications` on the configured API base URL.
 - Follow-up automation requires Redis to be running.
-- AI defaults to local Ollama. OpenAI is optional and only needed when `AI_PROVIDER=openai` or `AI_PROVIDER=auto` falls back to OpenAI.
+- AI defaults to OpenRouter. Fallback order for `auto`: OpenRouter → Ollama → OpenAI.
 - The API currently uses TypeORM `synchronize: true`, which is convenient for local development but should be replaced with migrations before production use.
 - More implementation detail lives in `docs/job-automation-mvp-plan.md` and `apps/api/README.md`.
 
