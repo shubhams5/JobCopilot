@@ -524,7 +524,7 @@ export class ApplySessionsService {
       const adapter = getJobApplyAdapter(session.source);
       const launched = await this.browserContextService.launch(session.source);
       browser = launched.browser;
-      const { page } = launched;
+      const { page, context } = launched;
       session.logs = [
         ...session.logs,
         createApplyLog(
@@ -650,10 +650,17 @@ export class ApplySessionsService {
             sessionId,
             mode === 'direct'
               ? 'Direct apply URL produced no listing. Confirm jobUrl and storage-state.'
-              : 'No job listings were found. Confirm you are logged in (per-site storage-state), Naukri recommended/search cards are visible, and APPLY_SESSIONS_HEADLESS=false while debugging.',
+              : 'No job listings were found. Confirm you are logged in (per-site storage-state), Naukri recommended/search cards are visible, and APPLY_SESSIONS_HEADLESS=false while debugging. Check session logs for cardCount/apiHits and any screenshot path.',
           );
           return;
         }
+
+        await this.persistStorageStateIfAuthenticated(
+          context,
+          session.source,
+          page,
+          sessionId,
+        );
 
         for (const listing of listings) {
           const current = await this.requireSession(sessionId);
@@ -912,6 +919,35 @@ export class ApplySessionsService {
         }
         await browser.close().catch(() => undefined);
       }
+    }
+  }
+
+  private async persistStorageStateIfAuthenticated(
+    context: import('playwright').BrowserContext,
+    source: ApplySessionEntity['source'],
+    page: Page,
+    sessionId: string,
+  ) {
+    const loginIssue = await detectLoginWall(page, source);
+    if (loginIssue) {
+      return;
+    }
+    try {
+      const path = await this.browserContextService.persistStorageState(
+        context,
+        source,
+      );
+      if (!path) {
+        return;
+      }
+      const session = await this.requireSession(sessionId);
+      session.logs = [
+        ...session.logs,
+        createApplyLog('info', `Refreshed storage-state at ${path}`),
+      ];
+      await this.sessionsRepository.save(session);
+    } catch {
+      // Non-fatal: session can continue without rewriting cookies.
     }
   }
 
@@ -1410,7 +1446,7 @@ async function detectLoginWall(
       url.includes('mnjuser/login') ||
       url.includes('register');
     if (onLoginPage || (passwordCount > 0 && listingCount === 0)) {
-      return 'Naukri appears to require login. Create a Playwright storage-state while logged in and set APPLY_SESSIONS_STORAGE_STATE_PATH (see docs). Session marked Failed — not Completed.';
+      return 'Naukri appears to require login. Re-export APPLY_SESSIONS_NAUKRI_STORAGE_STATE_PATH with playwright codegen while logged in. Session marked Failed — not Completed.';
     }
   }
 
@@ -1421,7 +1457,7 @@ async function detectLoginWall(
       url.includes('authwall') ||
       url.includes('/checkpoint');
     if (onLoginPage || (passwordCount > 0 && listingCount === 0)) {
-      return 'LinkedIn appears to require login. Create a Playwright storage-state while logged in and set APPLY_SESSIONS_STORAGE_STATE_PATH (see docs). Session marked Failed — not Completed.';
+      return 'LinkedIn session invalid or logged out (automation often triggers this). Re-run codegen login into APPLY_SESSIONS_LINKEDIN_STORAGE_STATE_PATH, keep HEADLESS=false, use system Chrome. Do not reuse a storage-state after LinkedIn forced logout. Session marked Failed — not Completed.';
     }
   }
 

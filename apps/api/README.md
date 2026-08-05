@@ -204,6 +204,22 @@ Optional tuning:
 - `APPLY_SESSIONS_JOB_DELAY_MS`
 - `APPLY_SESSIONS_SLOW_MO_MS`
 - `APPLY_SESSIONS_KEEP_OPEN_MS` (default `8000`) — keeps the browser open briefly after Failed/Paused when headless is false, so you can see login walls
+- `APPLY_SESSIONS_BROWSER_CHANNEL=chrome` (default on Windows/macOS) — use installed Chrome instead of Chromium (helps LinkedIn)
+- `APPLY_SESSIONS_USE_CHROMIUM=true` — force bundled Chromium
+- `APPLY_SESSIONS_LOCALE` / `APPLY_SESSIONS_TIMEZONE` (defaults `en-IN` / `Asia/Kolkata`)
+
+#### LinkedIn session tips
+
+LinkedIn aggressively invalidates automation cookies. If the first run briefly shows you as logged in then kicks you out, the storage-state is already dead for the next run — **re-export it**:
+
+1. Keep `APPLY_SESSIONS_HEADLESS=false`
+2. Prefer system Chrome (default channel)
+3. Re-run codegen, log in, browse `/feed` once, then close
+4. Do not share one storage-state file across machines/users
+
+#### Naukri recommended tips
+
+If Recommended opens but the session finds 0 jobs, check session logs for `cardCount` / `apiHits` and any screenshot under `automation-artifacts/apply-sessions`. Try **search** mode with a query as a control. The engine also falls back from recommended → search automatically when recommended returns empty.
 
 ### Modes and endpoints
 
