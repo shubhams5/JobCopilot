@@ -81,13 +81,37 @@ export class LinkedInApplyAdapter extends BrowserJobApplyAdapter {
     await context.page
       .waitForLoadState('networkidle', { timeout: getNetworkIdleTimeoutMs() })
       .catch(() => undefined);
+    await context.page.waitForTimeout(1000).catch(() => undefined);
+
+    const pageUrl = context.page.url().toLowerCase();
+    if (
+      pageUrl.includes('/login') ||
+      pageUrl.includes('/uas/login') ||
+      pageUrl.includes('authwall') ||
+      pageUrl.includes('/checkpoint')
+    ) {
+      logs.push(
+        createApplyLog(
+          'error',
+          `LinkedIn login required (url=${context.page.url()}). Set APPLY_SESSIONS_LINKEDIN_STORAGE_STATE_PATH or APPLY_SESSIONS_STORAGE_STATE_PATH to a logged-in storage-state JSON.`,
+        ),
+      );
+      return { listings: [], logs };
+    }
 
     const cardSelectors = [
       '.jobs-search-results__list-item',
       '.job-card-container',
       '.base-card',
       'li.scaffold-layout__list-item',
+      'li.jobs-search-results__list-item',
     ];
+
+    await context.page
+      .locator(cardSelectors.join(', '))
+      .first()
+      .waitFor({ state: 'visible', timeout: 12000 })
+      .catch(() => undefined);
 
     const listings: ApplyListingCandidate[] = [];
     for (const selector of cardSelectors) {
@@ -105,7 +129,7 @@ export class LinkedInApplyAdapter extends BrowserJobApplyAdapter {
         const card = cards.nth(index);
         const title = (
           await card
-            .locator('.job-card-list__title, a.job-card-container__link, .base-search-card__title')
+            .locator('.job-card-list__title, a.job-card-container__link, .base-search-card__title, a strong')
             .first()
             .innerText()
             .catch(() => '')
@@ -119,7 +143,7 @@ export class LinkedInApplyAdapter extends BrowserJobApplyAdapter {
         ).trim();
         const href =
           (await card
-            .locator('a.job-card-container__link, a.base-card__full-link, a')
+            .locator('a.job-card-container__link, a.base-card__full-link, a[href*="/jobs/view/"]')
             .first()
             .getAttribute('href')
             .catch(() => null)) ?? null;
@@ -143,7 +167,7 @@ export class LinkedInApplyAdapter extends BrowserJobApplyAdapter {
     logs.push(
       createApplyLog(
         'info',
-        `Collected ${listings.length} LinkedIn listings (Easy Apply preferred via f_AL)`,
+        `Collected ${listings.length} LinkedIn listings (Easy Apply preferred via f_AL); url=${context.page.url()}`,
       ),
     );
     return { listings, logs };
@@ -193,22 +217,53 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
       .waitForLoadState('networkidle', { timeout: getNetworkIdleTimeoutMs() })
       .catch(() => undefined);
 
+    // Recommended / SPA pages hydrate after first paint.
+    await context.page.waitForTimeout(1500).catch(() => undefined);
+
+    const cardSelector =
+      '.srp-jobtuple-wrapper, .jobTuple, article.jobTuple, .cust-job-tuple, .styles_job-tuple-wrapper__, [class*="jobTuple"], [class*="job-tuple"], article[data-job-id], div[data-job-id], .list .row';
+
+    await context.page
+      .locator(cardSelector)
+      .first()
+      .waitFor({ state: 'visible', timeout: 12000 })
+      .catch(() => undefined);
+
     const listings: ApplyListingCandidate[] = [];
-    const cards = context.page.locator(
-      '.srp-jobtuple-wrapper, .jobTuple, article.jobTuple, .cust-job-tuple',
-    );
+    const cards = context.page.locator(cardSelector);
     const count = await cards.count();
+    logs.push(
+      createApplyLog(
+        'info',
+        `Naukri DOM after load: url=${context.page.url()} cardCount=${count}`,
+      ),
+    );
+
     for (let index = 0; index < count && listings.length < context.limit; index += 1) {
       const card = cards.nth(index);
       const title = (
-        await card.locator('.title, a.title, .jobTitle a').first().innerText().catch(() => '')
+        await card
+          .locator(
+            'a.title, .title a, .title, a[class*="title"], .jobTitle a, a[href*="job-listings"], a[href*="/job-detail"]',
+          )
+          .first()
+          .innerText()
+          .catch(() => '')
       ).trim();
       const company = (
-        await card.locator('.comp-name, .companyInfo a, .subTitle').first().innerText().catch(() => '')
+        await card
+          .locator(
+            '.comp-name, .companyInfo a, .subTitle, a[class*="company"], [class*="comp-name"]',
+          )
+          .first()
+          .innerText()
+          .catch(() => '')
       ).trim();
       const href =
         (await card
-          .locator('a.title, a[href*="job-listings"], a[href*="job"]')
+          .locator(
+            'a.title, a[href*="job-listings"], a[href*="/job-detail"], a[href*="job"]',
+          )
           .first()
           .getAttribute('href')
           .catch(() => null)) ?? null;
@@ -224,7 +279,48 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
       });
     }
 
-    logs.push(createApplyLog('info', `Collected ${listings.length} Naukri listings`));
+    if (listings.length === 0) {
+      // Fallback: any job-detail anchors on the page (recommended SPA layouts vary).
+      const anchors = context.page.locator(
+        'a[href*="job-listings"], a[href*="/job-detail"]',
+      );
+      const anchorCount = await anchors.count();
+      for (
+        let index = 0;
+        index < anchorCount && listings.length < context.limit;
+        index += 1
+      ) {
+        const anchor = anchors.nth(index);
+        const title = (await anchor.innerText().catch(() => '')).trim();
+        const href = await anchor.getAttribute('href').catch(() => null);
+        if (!title || !href || title.length < 3) {
+          continue;
+        }
+        const url = href.startsWith('http')
+          ? href
+          : `https://www.naukri.com${href}`;
+        if (listings.some((listing) => listing.url === url)) {
+          continue;
+        }
+        listings.push({
+          title,
+          company: 'Unknown company',
+          url,
+          easyApply: true,
+          description: title,
+        });
+      }
+      logs.push(
+        createApplyLog(
+          'info',
+          `Naukri anchor fallback collected ${listings.length} listings from ${anchorCount} anchors`,
+        ),
+      );
+    }
+
+    logs.push(
+      createApplyLog('info', `Collected ${listings.length} Naukri listings`),
+    );
     return { listings, logs };
   }
 

@@ -173,7 +173,27 @@ Set these variables before calling `POST /apply-sessions` or using the dashboard
 
 - `APPLY_SESSIONS_ENABLED=true`
 - `APPLY_SESSIONS_HEADLESS=false` so you can see login/search failures and review fills
-- `APPLY_SESSIONS_STORAGE_STATE_PATH=/path/to/storage-state.json` (falls back to `APPLICATION_AUTOMATION_STORAGE_STATE_PATH`)
+- `APPLY_SESSIONS_STORAGE_STATE_PATH=/path/to/storage-state.json` (shared fallback)
+- `APPLY_SESSIONS_LINKEDIN_STORAGE_STATE_PATH` — preferred for LinkedIn (separate cookies)
+- `APPLY_SESSIONS_NAUKRI_STORAGE_STATE_PATH` — preferred for Naukri (separate cookies)
+
+LinkedIn and Naukri almost always need **separate** storage-state files. Without them, Playwright opens as a guest and you will be asked to log in every run (or Recommended Jobs will show nothing).
+
+Create storage-state while logged in:
+
+```bash
+corepack pnpm --filter api exec playwright codegen https://www.naukri.com --save-storage=./storage-state.naukri.json
+corepack pnpm --filter api exec playwright codegen https://www.linkedin.com --save-storage=./storage-state.linkedin.json
+```
+
+Then in `apps/api/.env`:
+
+```env
+APPLY_SESSIONS_ENABLED=true
+APPLY_SESSIONS_HEADLESS=false
+APPLY_SESSIONS_NAUKRI_STORAGE_STATE_PATH=D:\Projects\JobCopilot\storage-state.naukri.json
+APPLY_SESSIONS_LINKEDIN_STORAGE_STATE_PATH=D:\Projects\JobCopilot\storage-state.linkedin.json
+```
 
 Optional tuning:
 
@@ -187,20 +207,20 @@ Optional tuning:
 
 ### Modes and endpoints
 
-| Mode | Use |
-|------|-----|
-| `discovery` | LinkedIn/Naukri search (default for those sources) |
-| `direct` | Single `jobUrl` — custom / Greenhouse / Lever / Workday / Ashby |
+| Mode        | Use                                                             |
+| ----------- | --------------------------------------------------------------- |
+| `discovery` | LinkedIn/Naukri search (default for those sources)              |
+| `direct`    | Single `jobUrl` — custom / Greenhouse / Lever / Workday / Ashby |
 
-| Method | Path | Purpose |
-|--------|------|---------|
-| `POST` | `/apply-sessions` | Create (discovery or direct) |
-| `GET` | `/apply-sessions/:id/events` | **SSE** live progress |
-| `PATCH` | `/apply-sessions/:id/review` | Edit answers / cover letter / resume while `AwaitingReview` |
-| `POST` | `/apply-sessions/:id/submit` | Fill mapped answers and click submit |
-| `POST` | `/apply-sessions/:id/resume` | Legacy screening pause (`PausedForQuestions`) |
-| `POST` | `/apply-sessions/:id/cancel` | Cancel |
-| `DELETE` | `/apply-sessions/:id` | Remove |
+| Method   | Path                         | Purpose                                                     |
+| -------- | ---------------------------- | ----------------------------------------------------------- |
+| `POST`   | `/apply-sessions`            | Create (discovery or direct)                                |
+| `GET`    | `/apply-sessions/:id/events` | **SSE** live progress                                       |
+| `PATCH`  | `/apply-sessions/:id/review` | Edit answers / cover letter / resume while `AwaitingReview` |
+| `POST`   | `/apply-sessions/:id/submit` | Fill mapped answers and click submit                        |
+| `POST`   | `/apply-sessions/:id/resume` | Legacy screening pause (`PausedForQuestions`)               |
+| `POST`   | `/apply-sessions/:id/cancel` | Cancel                                                      |
+| `DELETE` | `/apply-sessions/:id`        | Remove                                                      |
 
 Direct example:
 
@@ -258,11 +278,7 @@ Example:
 {
   "source": "naukri",
   "naukriMode": "search",
-  "queries": [
-    "Backend Engineer",
-    "Node.js Developer",
-    "NestJS"
-  ],
+  "queries": ["Backend Engineer", "Node.js Developer", "NestJS"],
   "location": "Bengaluru",
   "limit": 10,
   "relevanceMode": "search_only",
@@ -322,13 +338,13 @@ Example session with fit gate:
 
 ### Status semantics (login / empty results)
 
-| Outcome | Status | Notes |
-| --- | --- | --- |
-| Login wall / guest session | `Failed` | `errorMessage` explains storage-state requirement |
-| Zero listings discovered | `Failed` | Not marked Completed |
-| Jobs processed (applied/skipped) | `Completed` | Normal finish |
-| Screening questions unanswered | `Paused` | Resume from dashboard |
-| User cancelled | `Cancelled` | — |
+| Outcome                          | Status      | Notes                                             |
+| -------------------------------- | ----------- | ------------------------------------------------- |
+| Login wall / guest session       | `Failed`    | `errorMessage` explains storage-state requirement |
+| Zero listings discovered         | `Failed`    | Not marked Completed                              |
+| Jobs processed (applied/skipped) | `Completed` | Normal finish                                     |
+| Screening questions unanswered   | `Paused`    | Resume from dashboard                             |
+| User cancelled                   | `Cancelled` | —                                                 |
 
 ### Delete sessions
 

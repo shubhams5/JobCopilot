@@ -92,6 +92,15 @@ export class ApplySessionsService {
         : undefined);
     this.validateCreateDto(dto, mode, queries, Boolean(fitCriteria));
 
+    if (
+      (dto.source === 'linkedin' || dto.source === 'naukri') &&
+      !this.browserContextService.resolveStorageStatePath(dto.source)
+    ) {
+      throw new BadRequestException(
+        `No Playwright storage-state file found for ${dto.source}. Create one while logged in and set APPLY_SESSIONS_${dto.source.toUpperCase()}_STORAGE_STATE_PATH or APPLY_SESSIONS_STORAGE_STATE_PATH. Example: corepack pnpm --filter api exec playwright codegen https://www.${dto.source === 'naukri' ? 'naukri' : 'linkedin'}.com --save-storage=./storage-state.${dto.source}.json`,
+      );
+    }
+
     const { profile, answerBank } = await this.resolveProfileAndAnswers(
       dto,
       savedProfile,
@@ -292,7 +301,7 @@ export class ApplySessionsService {
       await this.itemsRepository.save(item);
       await this.sessionsRepository.save(session);
 
-      const launched = await this.browserContextService.launch();
+      const launched = await this.browserContextService.launch(session.source);
       browser = launched.browser;
       const { page } = launched;
       const adapter = getJobApplyAdapter(session.source);
@@ -513,9 +522,19 @@ export class ApplySessionsService {
       });
 
       const adapter = getJobApplyAdapter(session.source);
-      const launched = await this.browserContextService.launch();
+      const launched = await this.browserContextService.launch(session.source);
       browser = launched.browser;
       const { page } = launched;
+      session.logs = [
+        ...session.logs,
+        createApplyLog(
+          'info',
+          launched.storageStatePath
+            ? `Using storage-state: ${launched.storageStatePath}`
+            : 'No storage-state configured (guest browser session)',
+        ),
+      ];
+      await this.sessionsRepository.save(session);
 
       if (!options.resume) {
         const mode = session.criteria.mode ?? 'discovery';
@@ -631,7 +650,7 @@ export class ApplySessionsService {
             sessionId,
             mode === 'direct'
               ? 'Direct apply URL produced no listing. Confirm jobUrl and storage-state.'
-              : 'No job listings were found. Confirm you are logged in (storage-state), your search queries, and that APPLY_SESSIONS_HEADLESS=false while debugging.',
+              : 'No job listings were found. Confirm you are logged in (per-site storage-state), Naukri recommended/search cards are visible, and APPLY_SESSIONS_HEADLESS=false while debugging.',
           );
           return;
         }
