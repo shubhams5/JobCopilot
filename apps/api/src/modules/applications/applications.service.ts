@@ -24,6 +24,35 @@ export class ApplicationsService {
     private readonly followupsService: FollowupsService,
   ) {}
 
+  async hasExistingApplication(args: {
+    company: string;
+    role: string;
+    jobLink?: string;
+  }) {
+    if (args.jobLink?.trim() && !args.jobLink.includes('recommendedjobs#')) {
+      const byLink = await this.applicationsRepository.findOne({
+        where: { jobLink: args.jobLink.trim() },
+      });
+      if (byLink) {
+        return true;
+      }
+    }
+
+    const company = args.company.trim().toLowerCase();
+    const role = args.role.trim().toLowerCase();
+    if (!company || !role) {
+      return false;
+    }
+
+    const matches = await this.applicationsRepository
+      .createQueryBuilder('application')
+      .where('LOWER(application.company) = :company', { company })
+      .andWhere('LOWER(application.role) = :role', { role })
+      .getCount();
+
+    return matches > 0;
+  }
+
   async create(dto: CreateApplicationDto) {
     const recruiter = dto.recruiterId
       ? await this.findRecruiter(dto.recruiterId)

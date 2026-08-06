@@ -541,7 +541,7 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
     const logs: ReturnType<typeof createApplyLog>[] = [];
     const eligible = context.listings.slice(0, 5);
     if (eligible.length === 0) {
-      return { applied: false, logs };
+      return { applied: false, logs, matchedListings: [] };
     }
 
     await ensureNaukriRecommendedPage(context.page, logs);
@@ -562,7 +562,7 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
           'Naukri bulk checkboxes/cards not selected; will try per-job recommended apply',
         ),
       );
-      return { applied: false, logs };
+      return { applied: false, logs, matchedListings: [] };
     }
 
     const bulkClicked = await clickNaukriBulkApply(context.page, logs);
@@ -580,7 +580,14 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
       ),
     );
 
-    return { applied: bulkClicked, logs };
+    return {
+      applied: bulkClicked,
+      logs,
+      matchedListings: selection.matched.map((item) => ({
+        title: item.title,
+        company: item.company || 'Unknown company',
+      })),
+    };
   }
 
   async applyOnRecommendedPage(context: {
@@ -594,7 +601,6 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
     await ensureNaukriRecommendedPage(context.page, logs);
     await scrollNaukriRecommendedList(context.page);
 
-    // Prefer one multi-select + Apply for all queued jobs (same as UI bulk).
     const batch = context.listings.slice(0, 5);
     const selection = await selectNaukriRecommendedCards(context.page, batch);
     logs.push(
@@ -609,62 +615,32 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
       if (clicked) {
         await context.page.waitForTimeout(2500).catch(() => undefined);
         await dismissNaukriApplyChatIfNeeded(context.page, logs);
-        for (const listing of batch.slice(0, selection.selected)) {
+        const matchedKeys = new Set(
+          selection.matched.map(
+            (item) => `${normalizeKey(item.company)}::${normalizeKey(item.title)}`,
+          ),
+        );
+        for (const listing of batch) {
+          const key = `${normalizeKey(listing.company)}::${normalizeKey(listing.title)}`;
+          const applied = matchedKeys.has(key);
           results.push({
             title: listing.title,
-            applied: true,
-            message: `Applied via recommended ${selection.method}`,
-          });
-        }
-        for (const listing of batch.slice(selection.selected)) {
-          results.push({
-            title: listing.title,
-            applied: false,
-            message: 'Not selected on recommended page',
+            applied,
+            message: applied
+              ? `Applied via recommended ${selection.method}`
+              : 'Not selected on recommended page (title/company mismatch)',
           });
         }
         return { results, logs };
       }
     }
 
-    // Last resort: click left of each title text individually.
-    for (const [index, listing] of batch.entries()) {
-      await ensureNaukriRecommendedPage(context.page, logs);
-      const one = await selectNaukriRecommendedCards(context.page, [listing], {
-        preferIndex: index,
-      });
-      if (one.selected === 0) {
-        results.push({
-          title: listing.title,
-          applied: false,
-          message: `Could not find/select recommended card for "${listing.title}"`,
-        });
-        continue;
-      }
-
-      const clicked = await clickNaukriBulkApply(context.page, logs);
-      if (!clicked) {
-        results.push({
-          title: listing.title,
-          applied: false,
-          message: 'Naukri Apply button not found on recommended page',
-        });
-        continue;
-      }
-
-      await context.page.waitForTimeout(2000).catch(() => undefined);
-      await dismissNaukriApplyChatIfNeeded(context.page, logs);
+    for (const listing of batch) {
       results.push({
         title: listing.title,
-        applied: true,
-        message: 'Clicked Apply on Naukri recommended page',
+        applied: false,
+        message: `Could not find/select recommended card for "${listing.title}"`,
       });
-      logs.push(
-        createApplyLog(
-          'info',
-          `Recommended apply clicked for ${listing.company} - ${listing.title}`,
-        ),
-      );
     }
 
     return { results, logs };
@@ -841,41 +817,40 @@ async function scrollNaukriRecommendedList(page: Page) {
 async function selectNaukriRecommendedCards(
   page: Page,
   listings: Array<{ title: string; company?: string }>,
-  options: { preferIndex?: number } = {},
-): Promise<{ selected: number; method: string }> {
-  const limit = Math.min(Math.max(listings.length, 1), 5);
-
+): Promise<{
+  selected: number;
+  method: string;
+  matched: Array<{ title: string; company?: string }>;
+}> {
   // 1) Click left of visible title text (checkbox sits left of title on Naukri UI).
   const byTitle = await selectCardsByTitleClick(page, listings);
-  if (byTitle > 0) {
-    return { selected: byTitle, method: 'title-click' };
+  if (byTitle.length > 0) {
+    return {
+      selected: byTitle.length,
+      method: 'title-click',
+      matched: byTitle,
+    };
   }
 
   // 2) Match company + partial title inside card text, then click checkbox/left edge.
   const byEvaluate = await selectCardsByEvaluateMatch(page, listings);
-  if (byEvaluate > 0) {
-    return { selected: byEvaluate, method: 'dom-match' };
+  if (byEvaluate.length > 0) {
+    return {
+      selected: byEvaluate.length,
+      method: 'dom-match',
+      matched: byEvaluate,
+    };
   }
 
-  // 3) Index fallback — select the Nth visible recommended card(s).
-  // API titles often differ slightly from DOM labels; first N cards are still valid applies.
-  const byIndex = await selectFirstNRecommendedCards(
-    page,
-    options.preferIndex != null ? 1 : limit,
-    options.preferIndex ?? 0,
-  );
-  if (byIndex > 0) {
-    return { selected: byIndex, method: 'first-n-cards' };
-  }
-
-  return { selected: 0, method: 'none' };
+  // Do NOT fall back to first-N arbitrary cards — that re-applies unrelated jobs.
+  return { selected: 0, method: 'none', matched: [] };
 }
 
 async function selectCardsByTitleClick(
   page: Page,
   listings: Array<{ title: string; company?: string }>,
 ) {
-  let selected = 0;
+  const matched: Array<{ title: string; company?: string }> = [];
   for (const listing of listings.slice(0, 5)) {
     const needles = titleNeedles(listing.title);
     let clicked = false;
@@ -889,27 +864,28 @@ async function selectCardsByTitleClick(
       if (!box) {
         continue;
       }
-      // Checkbox is a small square to the left of the job title.
       await page.mouse.click(Math.max(8, box.x - 22), box.y + box.height / 2);
-      selected += 1;
+      matched.push(listing);
       clicked = true;
       await page.waitForTimeout(200).catch(() => undefined);
       break;
     }
     if (!clicked && listing.company) {
-      const companyLoc = page.getByText(listing.company, { exact: false }).first();
+      const companyLoc = page
+        .getByText(listing.company, { exact: false })
+        .first();
       const visible = await companyLoc.isVisible().catch(() => false);
       if (visible) {
         const box = await companyLoc.boundingBox().catch(() => null);
         if (box) {
           await page.mouse.click(Math.max(8, box.x - 22), box.y - 18);
-          selected += 1;
+          matched.push(listing);
           await page.waitForTimeout(200).catch(() => undefined);
         }
       }
     }
   }
-  return selected;
+  return matched;
 }
 
 function titleNeedles(title: string) {
@@ -925,11 +901,19 @@ function titleNeedles(title: string) {
   ];
 }
 
+function normalizeKey(value?: string) {
+  return (value || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 async function selectCardsByEvaluateMatch(
   page: Page,
   listings: Array<{ title: string; company?: string }>,
 ) {
-  return page
+  const matchedIndexes = await page
     .evaluate((jobs) => {
       const normalize = (value: string) =>
         value
@@ -938,7 +922,8 @@ async function selectCardsByEvaluateMatch(
           .replace(/\s+/g, ' ')
           .trim();
 
-      const wanted = jobs.map((job) => ({
+      const wanted = jobs.map((job, index) => ({
+        index,
         title: normalize(job.title),
         company: normalize(job.company || ''),
         tokens: normalize(job.title)
@@ -955,7 +940,6 @@ async function selectCardsByEvaluateMatch(
         if (text.length < 40 || text.length > 3000) {
           continue;
         }
-        // Experience line is common; Hide/Save may be icons without text in some builds.
         if (!/\b\d+\s*-\s*\d+\s*Yrs?\b/i.test(text)) {
           continue;
         }
@@ -1001,10 +985,10 @@ async function selectCardsByEvaluateMatch(
         return false;
       };
 
-      let selected = 0;
+      const matched: number[] = [];
       const used = new Set<HTMLElement>();
       for (const job of wanted) {
-        if (selected >= 5) {
+        if (matched.length >= 5) {
           break;
         }
         const card = cards.find((candidate) => {
@@ -1016,13 +1000,15 @@ async function selectCardsByEvaluateMatch(
             return true;
           }
           if (job.company && text.includes(job.company) && job.tokens.length) {
-            const tokenHits = job.tokens.filter((token) => text.includes(token))
-              .length;
+            const tokenHits = job.tokens.filter((token) =>
+              text.includes(token),
+            ).length;
             return tokenHits >= Math.min(2, job.tokens.length);
           }
           if (job.tokens.length >= 2) {
-            const tokenHits = job.tokens.filter((token) => text.includes(token))
-              .length;
+            const tokenHits = job.tokens.filter((token) =>
+              text.includes(token),
+            ).length;
             return tokenHits >= 2;
           }
           return false;
@@ -1032,77 +1018,16 @@ async function selectCardsByEvaluateMatch(
         }
         if (clickCard(card)) {
           used.add(card);
-          selected += 1;
+          matched.push(job.index);
         }
       }
-      return selected;
+      return matched;
     }, listings)
-    .catch(() => 0);
-}
+    .catch(() => [] as number[]);
 
-async function selectFirstNRecommendedCards(
-  page: Page,
-  count: number,
-  startIndex = 0,
-) {
-  return page
-    .evaluate(
-      ({ limit, offset }) => {
-        const cards: HTMLElement[] = [];
-        for (const el of Array.from(
-          document.querySelectorAll<HTMLElement>('div, article, li'),
-        )) {
-          const text = (el.innerText || '').trim();
-          if (text.length < 40 || text.length > 3000) {
-            continue;
-          }
-          if (!/\b\d+\s*-\s*\d+\s*Yrs?\b/i.test(text)) {
-            continue;
-          }
-          const hasNested = Array.from(
-            el.querySelectorAll<HTMLElement>('div, article, li'),
-          ).some((child) => {
-            const childText = (child.innerText || '').trim();
-            return (
-              childText.length >= 40 &&
-              childText.length < text.length &&
-              /\b\d+\s*-\s*\d+\s*Yrs?\b/i.test(childText)
-            );
-          });
-          if (hasNested) {
-            continue;
-          }
-          cards.push(el);
-        }
-
-        let selected = 0;
-        for (const card of cards.slice(offset, offset + limit)) {
-          const rect = card.getBoundingClientRect();
-          if (rect.width < 40 || rect.height < 40) {
-            continue;
-          }
-          const el = document.elementFromPoint(
-            rect.left + 14,
-            rect.top + 22,
-          ) as HTMLElement | null;
-          if (el) {
-            el.click();
-            selected += 1;
-            continue;
-          }
-          const checkbox =
-            card.querySelector<HTMLElement>('input[type="checkbox"]') ||
-            card.querySelector<HTMLElement>('[role="checkbox"]');
-          if (checkbox) {
-            checkbox.click();
-            selected += 1;
-          }
-        }
-        return selected;
-      },
-      { limit: count, offset: startIndex },
-    )
-    .catch(() => 0);
+  return matchedIndexes
+    .map((index) => listings[index])
+    .filter(Boolean) as Array<{ title: string; company?: string }>;
 }
 
 async function clickNaukriBulkApply(

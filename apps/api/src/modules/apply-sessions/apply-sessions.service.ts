@@ -779,10 +779,25 @@ export class ApplySessionsService {
         await this.sessionsRepository.save(sessionForBulk);
 
         if (bulk.applied) {
+          const matched = new Set(
+            (bulk.matchedListings ?? []).map(
+              (listing) =>
+                `${listing.company.trim().toLowerCase()}::${listing.title.trim().toLowerCase()}`,
+            ),
+          );
           for (const item of eligibleItems.slice(0, 5)) {
-            if (item.jobLead) {
+            const key = `${item.company.trim().toLowerCase()}::${item.title.trim().toLowerCase()}`;
+            if (matched.has(key) && item.jobLead) {
               await this.markItemSubmitted(sessionForBulk, item, item.jobLead);
+              continue;
             }
+            item.status = 'Skipped';
+            item.notes =
+              matched.size === 0
+                ? 'Bulk Apply clicked but no matched cards were attributed'
+                : 'Queued but not selected on Naukri recommended page (avoided unrelated card)';
+            await this.itemsRepository.save(item);
+            await this.bumpStat(sessionId, 'skipped');
           }
           this.progressHub.emit(sessionId, {
             type: 'status',
@@ -1073,6 +1088,25 @@ export class ApplySessionsService {
       externalId: listing.externalId,
     });
 
+    if (await this.wasAlreadyApplied(listing)) {
+      return {
+        eligible: false,
+        jobLead: jobLead as JobLeadEntity,
+        fitScore: undefined as number | undefined,
+        reason: `Already applied earlier: ${listing.company} - ${listing.title}`,
+      };
+    }
+
+    const softGate = this.passesRoleSkillGate(session, listing);
+    if (!softGate.eligible) {
+      return {
+        eligible: false,
+        jobLead: jobLead as JobLeadEntity,
+        fitScore: undefined as number | undefined,
+        reason: softGate.reason,
+      };
+    }
+
     if (session.criteria.relevanceMode === 'search_only') {
       return {
         eligible: true,
@@ -1108,6 +1142,120 @@ export class ApplySessionsService {
       fitScore: fitScore.score,
       reason: undefined as string | undefined,
     };
+  }
+
+  private async wasAlreadyApplied(listing: ApplyListingCandidate) {
+    const priorItem = await this.itemsRepository
+      .createQueryBuilder('item')
+      .where('item.status = :status', { status: 'Submitted' })
+      .andWhere(
+        '(item.externalUrl = :url OR (LOWER(item.company) = :company AND LOWER(item.title) = :title))',
+        {
+          url: listing.url,
+          company: listing.company.trim().toLowerCase(),
+          title: listing.title.trim().toLowerCase(),
+        },
+      )
+      .getOne();
+    if (priorItem) {
+      return true;
+    }
+
+    return this.applicationsService.hasExistingApplication({
+      company: listing.company,
+      role: listing.title,
+      jobLink: listing.url,
+    });
+  }
+
+  /**
+   * Lightweight gate so Naukri recommended / search_only cannot apply pure mismatches
+   * (e.g. React-only roles when profile targets Backend/Node).
+   */
+  private passesRoleSkillGate(
+    session: ApplySessionEntity,
+    listing: ApplyListingCandidate,
+  ): { eligible: boolean; reason?: string } {
+    const roles = [
+      ...(session.criteria.queries ?? []),
+      ...(session.criteria.query ? [session.criteria.query] : []),
+      ...(session.criteria.fitCriteria?.targetRoles ?? []),
+    ]
+      .map((value) => value.trim())
+      .filter(Boolean);
+
+    const skills = [
+      ...(session.criteria.fitCriteria?.requiredSkills ?? []),
+      ...(session.criteria.fitCriteria?.preferredSkills ?? []),
+    ]
+      .map((value) => value.trim())
+      .filter(Boolean);
+
+    if (roles.length === 0 && skills.length === 0) {
+      return { eligible: true };
+    }
+
+    const haystack = [
+      listing.title,
+      listing.company,
+      listing.description ?? '',
+    ]
+      .join(' ')
+      .toLowerCase();
+
+    const normalize = (value: string) =>
+      value.toLowerCase().replace(/[^a-z0-9+#.]/g, ' ');
+
+    const roleHit = roles.some((role) => {
+      const tokens = normalize(role)
+        .split(/\s+/)
+        .filter((token) => token.length > 2);
+      if (!tokens.length) {
+        return false;
+      }
+      // Require most role tokens (e.g. "Backend Engineer" → backend + engineer).
+      const hits = tokens.filter((token) => haystack.includes(token)).length;
+      return hits >= Math.min(2, tokens.length) || haystack.includes(normalize(role).trim());
+    });
+
+    const skillTokens = skills
+      .map((skill) => normalize(skill).trim())
+      .filter((skill) => skill.length >= 2);
+    const skillHits = skillTokens.filter((skill) => haystack.includes(skill));
+
+    // Frontend-only titles when user targets backend roles → reject.
+    const frontendOnly =
+      /\breact(\.js| js)?\b|\bangular\b|\bvue(\.js)?\b|\bfrontend\b|\bui developer\b|\bhtml\b.*\bcss\b/i.test(
+        listing.title,
+      ) &&
+      !/\bfull\s*stack\b|\bbackend\b|\bnode\b|\bnest\b|\bjava\b|\b\.net\b|\bpython\b/i.test(
+        listing.title,
+      );
+
+    const targetsBackend = roles.some((role) =>
+      /backend|node|nest|full\s*stack|software engineer|platform/i.test(role),
+    );
+
+    if (frontendOnly && targetsBackend && skillHits.length < 2) {
+      return {
+        eligible: false,
+        reason: `Skipped unrelated frontend role: ${listing.title}`,
+      };
+    }
+
+    if (roleHit || skillHits.length >= 2) {
+      return { eligible: true };
+    }
+
+    // Recommended feeds are noisy — require at least a weak signal.
+    if (session.criteria.naukriMode === 'recommended' || roles.length > 0) {
+      return {
+        eligible: false,
+        reason: `Skipped low relevance to your roles/skills: ${listing.title}`,
+      };
+    }
+
+    return { eligible: true };
   }
 
   private async createQueuedItem(

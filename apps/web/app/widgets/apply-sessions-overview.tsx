@@ -97,7 +97,7 @@ const defaultForm = {
   queries: "Backend Engineer",
   location: "Bengaluru",
   limit: "5",
-  relevanceMode: "search_only" as ApplyRelevanceMode,
+  relevanceMode: "fit_score" as ApplyRelevanceMode,
   minFitScore: "70",
   naukriMode: "recommended" as NaukriApplyMode,
   fullName: "",

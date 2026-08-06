@@ -48,6 +48,7 @@ export interface JobApplyAdapter {
   }): Promise<{
     applied: boolean;
     logs: ApplySessionLogEntry[];
+    matchedListings?: Array<{ title: string; company: string }>;
   }>;
   /** Naukri recommended dashboard: select card(s) + top Apply (no form Submit). */
   applyOnRecommendedPage?(context: {
