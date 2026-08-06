@@ -545,17 +545,17 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
     }
 
     await ensureNaukriRecommendedPage(context.page, logs);
+    await scrollNaukriRecommendedList(context.page);
 
-    const titles = eligible.map((listing) => listing.title);
-    const selected = await selectNaukriRecommendedCards(context.page, titles);
+    const selection = await selectNaukriRecommendedCards(context.page, eligible);
     logs.push(
       createApplyLog(
-        selected > 0 ? 'info' : 'warning',
-        `Naukri recommended: selected ${selected}/${titles.length} job cards`,
+        selection.selected > 0 ? 'info' : 'warning',
+        `Naukri recommended: selected ${selection.selected}/${eligible.length} cards via ${selection.method}`,
       ),
     );
 
-    if (selected === 0) {
+    if (selection.selected === 0) {
       logs.push(
         createApplyLog(
           'warning',
@@ -575,7 +575,7 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
       createApplyLog(
         bulkClicked ? 'info' : 'warning',
         bulkClicked
-          ? `Triggered Naukri bulk apply for ${selected} jobs`
+          ? `Triggered Naukri bulk apply for ${selection.selected} jobs`
           : 'Naukri bulk apply button was not clicked',
       ),
     );
@@ -592,12 +592,48 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
       [];
 
     await ensureNaukriRecommendedPage(context.page, logs);
+    await scrollNaukriRecommendedList(context.page);
 
-    for (const listing of context.listings.slice(0, 5)) {
-      const selected = await selectNaukriRecommendedCards(context.page, [
-        listing.title,
-      ]);
-      if (selected === 0) {
+    // Prefer one multi-select + Apply for all queued jobs (same as UI bulk).
+    const batch = context.listings.slice(0, 5);
+    const selection = await selectNaukriRecommendedCards(context.page, batch);
+    logs.push(
+      createApplyLog(
+        'info',
+        `Recommended sequential fallback: selected ${selection.selected}/${batch.length} via ${selection.method}`,
+      ),
+    );
+
+    if (selection.selected > 0) {
+      const clicked = await clickNaukriBulkApply(context.page, logs);
+      if (clicked) {
+        await context.page.waitForTimeout(2500).catch(() => undefined);
+        await dismissNaukriApplyChatIfNeeded(context.page, logs);
+        for (const listing of batch.slice(0, selection.selected)) {
+          results.push({
+            title: listing.title,
+            applied: true,
+            message: `Applied via recommended ${selection.method}`,
+          });
+        }
+        for (const listing of batch.slice(selection.selected)) {
+          results.push({
+            title: listing.title,
+            applied: false,
+            message: 'Not selected on recommended page',
+          });
+        }
+        return { results, logs };
+      }
+    }
+
+    // Last resort: click left of each title text individually.
+    for (const [index, listing] of batch.entries()) {
+      await ensureNaukriRecommendedPage(context.page, logs);
+      const one = await selectNaukriRecommendedCards(context.page, [listing], {
+        preferIndex: index,
+      });
+      if (one.selected === 0) {
         results.push({
           title: listing.title,
           applied: false,
@@ -618,7 +654,6 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
 
       await context.page.waitForTimeout(2000).catch(() => undefined);
       await dismissNaukriApplyChatIfNeeded(context.page, logs);
-
       results.push({
         title: listing.title,
         applied: true,
@@ -630,9 +665,6 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
           `Recommended apply clicked for ${listing.company} - ${listing.title}`,
         ),
       );
-
-      // Return to recommended list for the next job.
-      await ensureNaukriRecommendedPage(context.page, logs);
     }
 
     return { results, logs };
@@ -788,97 +820,288 @@ async function ensureNaukriRecommendedPage(
     .locator('[role="tab"], button, a')
     .filter({ hasText: /^Applies/i })
     .first();
-  if ((await appliesTab.count()) > 0 && (await appliesTab.isVisible().catch(() => false))) {
+  if (
+    (await appliesTab.count()) > 0 &&
+    (await appliesTab.isVisible().catch(() => false))
+  ) {
     await appliesTab.click({ timeout: 3000 }).catch(() => undefined);
     await page.waitForTimeout(1000).catch(() => undefined);
   }
 }
 
-async function selectNaukriRecommendedCards(page: Page, titles: string[]) {
-  return page
-    .evaluate((jobTitles) => {
-      const normalize = (value: string) =>
-        value.toLowerCase().replace(/\s+/g, ' ').trim();
-      const wanted = jobTitles.map(normalize).filter(Boolean);
-      if (!wanted.length) {
-        return 0;
+async function scrollNaukriRecommendedList(page: Page) {
+  for (let i = 0; i < 3; i += 1) {
+    await page.mouse.wheel(0, 900).catch(() => undefined);
+    await page.waitForTimeout(300).catch(() => undefined);
+  }
+  await page.evaluate(() => window.scrollTo(0, 0)).catch(() => undefined);
+  await page.waitForTimeout(400).catch(() => undefined);
+}
+
+async function selectNaukriRecommendedCards(
+  page: Page,
+  listings: Array<{ title: string; company?: string }>,
+  options: { preferIndex?: number } = {},
+): Promise<{ selected: number; method: string }> {
+  const limit = Math.min(Math.max(listings.length, 1), 5);
+
+  // 1) Click left of visible title text (checkbox sits left of title on Naukri UI).
+  const byTitle = await selectCardsByTitleClick(page, listings);
+  if (byTitle > 0) {
+    return { selected: byTitle, method: 'title-click' };
+  }
+
+  // 2) Match company + partial title inside card text, then click checkbox/left edge.
+  const byEvaluate = await selectCardsByEvaluateMatch(page, listings);
+  if (byEvaluate > 0) {
+    return { selected: byEvaluate, method: 'dom-match' };
+  }
+
+  // 3) Index fallback — select the Nth visible recommended card(s).
+  // API titles often differ slightly from DOM labels; first N cards are still valid applies.
+  const byIndex = await selectFirstNRecommendedCards(
+    page,
+    options.preferIndex != null ? 1 : limit,
+    options.preferIndex ?? 0,
+  );
+  if (byIndex > 0) {
+    return { selected: byIndex, method: 'first-n-cards' };
+  }
+
+  return { selected: 0, method: 'none' };
+}
+
+async function selectCardsByTitleClick(
+  page: Page,
+  listings: Array<{ title: string; company?: string }>,
+) {
+  let selected = 0;
+  for (const listing of listings.slice(0, 5)) {
+    const needles = titleNeedles(listing.title);
+    let clicked = false;
+    for (const needle of needles) {
+      const locator = page.getByText(needle, { exact: false }).first();
+      const visible = await locator.isVisible().catch(() => false);
+      if (!visible) {
+        continue;
       }
+      const box = await locator.boundingBox().catch(() => null);
+      if (!box) {
+        continue;
+      }
+      // Checkbox is a small square to the left of the job title.
+      await page.mouse.click(Math.max(8, box.x - 22), box.y + box.height / 2);
+      selected += 1;
+      clicked = true;
+      await page.waitForTimeout(200).catch(() => undefined);
+      break;
+    }
+    if (!clicked && listing.company) {
+      const companyLoc = page.getByText(listing.company, { exact: false }).first();
+      const visible = await companyLoc.isVisible().catch(() => false);
+      if (visible) {
+        const box = await companyLoc.boundingBox().catch(() => null);
+        if (box) {
+          await page.mouse.click(Math.max(8, box.x - 22), box.y - 18);
+          selected += 1;
+          await page.waitForTimeout(200).catch(() => undefined);
+        }
+      }
+    }
+  }
+  return selected;
+}
+
+function titleNeedles(title: string) {
+  const cleaned = title.replace(/\s+/g, ' ').trim();
+  const withoutParens = cleaned.replace(/\([^)]*\)/g, '').trim();
+  const firstChunk = withoutParens.split(/[-|•]/)[0]?.trim() || withoutParens;
+  return [
+    ...new Set(
+      [cleaned, withoutParens, firstChunk, firstChunk.slice(0, 28)].filter(
+        (value) => value && value.length >= 4,
+      ),
+    ),
+  ];
+}
+
+async function selectCardsByEvaluateMatch(
+  page: Page,
+  listings: Array<{ title: string; company?: string }>,
+) {
+  return page
+    .evaluate((jobs) => {
+      const normalize = (value: string) =>
+        value
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+
+      const wanted = jobs.map((job) => ({
+        title: normalize(job.title),
+        company: normalize(job.company || ''),
+        tokens: normalize(job.title)
+          .split(' ')
+          .filter((token) => token.length > 3)
+          .slice(0, 4),
+      }));
 
       const cards: HTMLElement[] = [];
       for (const el of Array.from(
         document.querySelectorAll<HTMLElement>('div, article, li'),
       )) {
         const text = (el.innerText || '').trim();
-        if (text.length < 60 || text.length > 2500) {
+        if (text.length < 40 || text.length > 3000) {
           continue;
         }
+        // Experience line is common; Hide/Save may be icons without text in some builds.
         if (!/\b\d+\s*-\s*\d+\s*Yrs?\b/i.test(text)) {
           continue;
         }
-        if (!/hide/i.test(text) || !/save/i.test(text)) {
-          continue;
-        }
-        const hasNestedCard = Array.from(
+        const hasNested = Array.from(
           el.querySelectorAll<HTMLElement>('div, article, li'),
         ).some((child) => {
           const childText = (child.innerText || '').trim();
           return (
-            childText.length >= 60 &&
-            /\b\d+\s*-\s*\d+\s*Yrs?\b/i.test(childText) &&
-            /hide/i.test(childText) &&
-            /save/i.test(childText)
+            childText.length >= 40 &&
+            childText.length < text.length &&
+            /\b\d+\s*-\s*\d+\s*Yrs?\b/i.test(childText)
           );
         });
-        if (hasNestedCard) {
+        if (hasNested) {
           continue;
         }
         cards.push(el);
       }
 
-      let selected = 0;
-      for (const card of cards) {
-        if (selected >= wanted.length) {
-          break;
+      const clickCard = (card: HTMLElement) => {
+        const rect = card.getBoundingClientRect();
+        const points = [
+          [rect.left + 14, rect.top + 22],
+          [rect.left + 18, rect.top + 28],
+          [rect.left + 22, rect.top + 18],
+        ] as const;
+        for (const [x, y] of points) {
+          const el = document.elementFromPoint(x, y) as HTMLElement | null;
+          if (!el) {
+            continue;
+          }
+          el.click();
+          return true;
         }
-        const cardText = normalize(card.innerText || '');
-        const matched = wanted.some(
-          (title) => cardText.includes(title) || title.includes(cardText.slice(0, 40)),
-        );
-        if (!matched) {
-          continue;
-        }
-
-        const explicit =
+        const checkbox =
           card.querySelector<HTMLElement>('input[type="checkbox"]') ||
           card.querySelector<HTMLElement>('[role="checkbox"]') ||
           card.querySelector<HTMLElement>('[class*="check" i]');
-
-        let target = explicit;
-        if (!target) {
-          const candidates = Array.from(card.querySelectorAll<HTMLElement>('*'));
-          target =
-            candidates.find((el) => {
-              const rect = el.getBoundingClientRect();
-              return (
-                rect.width >= 10 &&
-                rect.width <= 28 &&
-                rect.height >= 10 &&
-                rect.height <= 28 &&
-                rect.left < (card.getBoundingClientRect().left + 48)
-              );
-            }) || null;
+        if (checkbox) {
+          checkbox.click();
+          return true;
         }
+        return false;
+      };
 
-        if (!target) {
+      let selected = 0;
+      const used = new Set<HTMLElement>();
+      for (const job of wanted) {
+        if (selected >= 5) {
+          break;
+        }
+        const card = cards.find((candidate) => {
+          if (used.has(candidate)) {
+            return false;
+          }
+          const text = normalize(candidate.innerText || '');
+          if (job.title && text.includes(job.title)) {
+            return true;
+          }
+          if (job.company && text.includes(job.company) && job.tokens.length) {
+            const tokenHits = job.tokens.filter((token) => text.includes(token))
+              .length;
+            return tokenHits >= Math.min(2, job.tokens.length);
+          }
+          if (job.tokens.length >= 2) {
+            const tokenHits = job.tokens.filter((token) => text.includes(token))
+              .length;
+            return tokenHits >= 2;
+          }
+          return false;
+        });
+        if (!card) {
           continue;
         }
-
-        target.click();
-        selected += 1;
+        if (clickCard(card)) {
+          used.add(card);
+          selected += 1;
+        }
       }
-
       return selected;
-    }, titles)
+    }, listings)
+    .catch(() => 0);
+}
+
+async function selectFirstNRecommendedCards(
+  page: Page,
+  count: number,
+  startIndex = 0,
+) {
+  return page
+    .evaluate(
+      ({ limit, offset }) => {
+        const cards: HTMLElement[] = [];
+        for (const el of Array.from(
+          document.querySelectorAll<HTMLElement>('div, article, li'),
+        )) {
+          const text = (el.innerText || '').trim();
+          if (text.length < 40 || text.length > 3000) {
+            continue;
+          }
+          if (!/\b\d+\s*-\s*\d+\s*Yrs?\b/i.test(text)) {
+            continue;
+          }
+          const hasNested = Array.from(
+            el.querySelectorAll<HTMLElement>('div, article, li'),
+          ).some((child) => {
+            const childText = (child.innerText || '').trim();
+            return (
+              childText.length >= 40 &&
+              childText.length < text.length &&
+              /\b\d+\s*-\s*\d+\s*Yrs?\b/i.test(childText)
+            );
+          });
+          if (hasNested) {
+            continue;
+          }
+          cards.push(el);
+        }
+
+        let selected = 0;
+        for (const card of cards.slice(offset, offset + limit)) {
+          const rect = card.getBoundingClientRect();
+          if (rect.width < 40 || rect.height < 40) {
+            continue;
+          }
+          const el = document.elementFromPoint(
+            rect.left + 14,
+            rect.top + 22,
+          ) as HTMLElement | null;
+          if (el) {
+            el.click();
+            selected += 1;
+            continue;
+          }
+          const checkbox =
+            card.querySelector<HTMLElement>('input[type="checkbox"]') ||
+            card.querySelector<HTMLElement>('[role="checkbox"]');
+          if (checkbox) {
+            checkbox.click();
+            selected += 1;
+          }
+        }
+        return selected;
+      },
+      { limit: count, offset: startIndex },
+    )
     .catch(() => 0);
 }
 
@@ -886,34 +1109,52 @@ async function clickNaukriBulkApply(
   page: Page,
   logs: ReturnType<typeof createApplyLog>[],
 ) {
-  // Prefer the Apply control near "You can select up to 5 jobs".
-  const nearHelper = page
-    .locator('button, [role="button"], div, span, a')
-    .filter({ hasText: /^Apply$/i })
-    .first();
-
   const helper = page.getByText(/You can select up to 5 jobs/i).first();
   if ((await helper.count()) > 0) {
     const inHeader = helper
       .locator(
-        'xpath=ancestor::*[self::div or self::section][1]//button | ancestor::*[self::div or self::section][1]//*[@role="button"]',
+        'xpath=ancestor::*[self::div or self::section][position()<=3]//*[self::button or @role="button" or self::div or self::span or self::a]',
       )
-      .filter({ hasText: /^Apply$/i })
-      .first();
-    if ((await inHeader.count()) > 0) {
-      const visible = await inHeader.isVisible().catch(() => false);
-      if (visible) {
-        await inHeader.click({ timeout: 5000 }).catch(() => undefined);
-        logs.push(createApplyLog('info', 'Clicked Naukri bulk Apply (near helper text)'));
-        return true;
+      .filter({ hasText: /^Apply$/i });
+    const count = await inHeader.count();
+    for (let i = 0; i < count; i += 1) {
+      const candidate = inHeader.nth(i);
+      const visible = await candidate.isVisible().catch(() => false);
+      if (!visible) {
+        continue;
       }
+      await candidate.click({ timeout: 5000 }).catch(() => undefined);
+      logs.push(
+        createApplyLog('info', 'Clicked Naukri bulk Apply (near helper text)'),
+      );
+      return true;
     }
   }
 
-  if ((await nearHelper.count()) > 0) {
-    const visible = await nearHelper.isVisible().catch(() => false);
-    if (visible) {
-      await nearHelper.click({ timeout: 5000 }).catch(() => undefined);
+  // Top-right Apply on recommended header row.
+  const headerApply = page
+    .locator('button, [role="button"], div, span, a')
+    .filter({ hasText: /^Apply$/i });
+  const applyCount = await headerApply.count();
+  for (let i = 0; i < Math.min(applyCount, 8); i += 1) {
+    const candidate = headerApply.nth(i);
+    const visible = await candidate.isVisible().catch(() => false);
+    if (!visible) {
+      continue;
+    }
+    const box = await candidate.boundingBox().catch(() => null);
+    // Prefer controls in the upper portion of the page (bulk Apply), not deep in cards.
+    if (box && box.y < 220) {
+      await candidate.click({ timeout: 5000 }).catch(() => undefined);
+      logs.push(createApplyLog('info', 'Clicked Naukri Apply (header)'));
+      return true;
+    }
+  }
+
+  if (applyCount > 0) {
+    const fallback = headerApply.first();
+    if (await fallback.isVisible().catch(() => false)) {
+      await fallback.click({ timeout: 5000 }).catch(() => undefined);
       logs.push(createApplyLog('info', 'Clicked Naukri Apply'));
       return true;
     }
