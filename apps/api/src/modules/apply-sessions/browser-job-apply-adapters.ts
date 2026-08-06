@@ -544,46 +544,32 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
       return { applied: false, logs };
     }
 
-    const checkboxes = context.page.locator(
-      [
-        'input[type="checkbox"][id*="job" i]',
-        '.jobTuple input[type="checkbox"]',
-        '.srp-jobtuple-wrapper input[type="checkbox"]',
-        '[class*="jobTuple"] input[type="checkbox"]',
-        '[class*="tuple"] input[type="checkbox"]',
-        // Modern recommended dashboard: checkbox on each card (Applies tab).
-        'main input[type="checkbox"]',
-        '[class*="recommend"] input[type="checkbox"]',
-        '[class*="job"] input[type="checkbox"]',
-      ].join(', '),
+    await ensureNaukriRecommendedPage(context.page, logs);
+
+    const titles = eligible.map((listing) => listing.title);
+    const selected = await selectNaukriRecommendedCards(context.page, titles);
+    logs.push(
+      createApplyLog(
+        selected > 0 ? 'info' : 'warning',
+        `Naukri recommended: selected ${selected}/${titles.length} job cards`,
+      ),
     );
-    const checkboxCount = await checkboxes.count();
-    if (checkboxCount === 0) {
+
+    if (selected === 0) {
       logs.push(
         createApplyLog(
           'warning',
-          'Naukri bulk checkboxes not found; sequential apply will be used',
+          'Naukri bulk checkboxes/cards not selected; will try per-job recommended apply',
         ),
       );
       return { applied: false, logs };
     }
 
-    const selected = Math.min(checkboxCount, eligible.length);
-    for (let index = 0; index < selected; index += 1) {
-      await checkboxes.nth(index).check({ force: true }).catch(() => undefined);
+    const bulkClicked = await clickNaukriBulkApply(context.page, logs);
+    if (bulkClicked) {
+      await context.page.waitForTimeout(2500).catch(() => undefined);
+      await dismissNaukriApplyChatIfNeeded(context.page, logs);
     }
-
-    const bulkClicked = await this.clickFirstMatching(
-      context.page,
-      [
-        'button:has-text("Apply")',
-        'button:has-text("Apply to")',
-        '#bulkApplyButton',
-        '.bulk-apply',
-      ],
-      logs,
-      'Bulk Apply',
-    );
 
     logs.push(
       createApplyLog(
@@ -597,6 +583,61 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
     return { applied: bulkClicked, logs };
   }
 
+  async applyOnRecommendedPage(context: {
+    page: Page;
+    listings: ApplyListingCandidate[];
+  }) {
+    const logs: ReturnType<typeof createApplyLog>[] = [];
+    const results: Array<{ title: string; applied: boolean; message: string }> =
+      [];
+
+    await ensureNaukriRecommendedPage(context.page, logs);
+
+    for (const listing of context.listings.slice(0, 5)) {
+      const selected = await selectNaukriRecommendedCards(context.page, [
+        listing.title,
+      ]);
+      if (selected === 0) {
+        results.push({
+          title: listing.title,
+          applied: false,
+          message: `Could not find/select recommended card for "${listing.title}"`,
+        });
+        continue;
+      }
+
+      const clicked = await clickNaukriBulkApply(context.page, logs);
+      if (!clicked) {
+        results.push({
+          title: listing.title,
+          applied: false,
+          message: 'Naukri Apply button not found on recommended page',
+        });
+        continue;
+      }
+
+      await context.page.waitForTimeout(2000).catch(() => undefined);
+      await dismissNaukriApplyChatIfNeeded(context.page, logs);
+
+      results.push({
+        title: listing.title,
+        applied: true,
+        message: 'Clicked Apply on Naukri recommended page',
+      });
+      logs.push(
+        createApplyLog(
+          'info',
+          `Recommended apply clicked for ${listing.company} - ${listing.title}`,
+        ),
+      );
+
+      // Return to recommended list for the next job.
+      await ensureNaukriRecommendedPage(context.page, logs);
+    }
+
+    return { results, logs };
+  }
+
   protected async openApplyModal(
     page: Page,
     logs: ReturnType<typeof createApplyLog>[],
@@ -605,10 +646,13 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
       page,
       [
         'button:has-text("Apply")',
+        'button:has-text("Apply now")',
         'button:has-text("Apply on company site")',
         '#apply-button',
         '.apply-button',
         'button[id*="apply" i]',
+        '[class*="apply"] button',
+        'div[role="button"]:has-text("Apply")',
       ],
       logs,
       'Apply',
@@ -717,6 +761,193 @@ async function safeGoto(
     }
     logs.push(createApplyLog('error', `${label} navigation failed: ${message}`));
     throw error;
+  }
+}
+
+async function ensureNaukriRecommendedPage(
+  page: Page,
+  logs: ReturnType<typeof createApplyLog>[],
+) {
+  if (!page.url().includes('recommendedjobs')) {
+    await safeGoto(
+      page,
+      'https://www.naukri.com/mnjuser/recommendedjobs',
+      logs,
+      'Naukri recommended',
+    );
+    await page.waitForTimeout(2000).catch(() => undefined);
+  }
+
+  await page
+    .getByText(/Recommended jobs for you/i)
+    .first()
+    .waitFor({ state: 'visible', timeout: 10000 })
+    .catch(() => undefined);
+
+  const appliesTab = page
+    .locator('[role="tab"], button, a')
+    .filter({ hasText: /^Applies/i })
+    .first();
+  if ((await appliesTab.count()) > 0 && (await appliesTab.isVisible().catch(() => false))) {
+    await appliesTab.click({ timeout: 3000 }).catch(() => undefined);
+    await page.waitForTimeout(1000).catch(() => undefined);
+  }
+}
+
+async function selectNaukriRecommendedCards(page: Page, titles: string[]) {
+  return page
+    .evaluate((jobTitles) => {
+      const normalize = (value: string) =>
+        value.toLowerCase().replace(/\s+/g, ' ').trim();
+      const wanted = jobTitles.map(normalize).filter(Boolean);
+      if (!wanted.length) {
+        return 0;
+      }
+
+      const cards: HTMLElement[] = [];
+      for (const el of Array.from(
+        document.querySelectorAll<HTMLElement>('div, article, li'),
+      )) {
+        const text = (el.innerText || '').trim();
+        if (text.length < 60 || text.length > 2500) {
+          continue;
+        }
+        if (!/\b\d+\s*-\s*\d+\s*Yrs?\b/i.test(text)) {
+          continue;
+        }
+        if (!/hide/i.test(text) || !/save/i.test(text)) {
+          continue;
+        }
+        const hasNestedCard = Array.from(
+          el.querySelectorAll<HTMLElement>('div, article, li'),
+        ).some((child) => {
+          const childText = (child.innerText || '').trim();
+          return (
+            childText.length >= 60 &&
+            /\b\d+\s*-\s*\d+\s*Yrs?\b/i.test(childText) &&
+            /hide/i.test(childText) &&
+            /save/i.test(childText)
+          );
+        });
+        if (hasNestedCard) {
+          continue;
+        }
+        cards.push(el);
+      }
+
+      let selected = 0;
+      for (const card of cards) {
+        if (selected >= wanted.length) {
+          break;
+        }
+        const cardText = normalize(card.innerText || '');
+        const matched = wanted.some(
+          (title) => cardText.includes(title) || title.includes(cardText.slice(0, 40)),
+        );
+        if (!matched) {
+          continue;
+        }
+
+        const explicit =
+          card.querySelector<HTMLElement>('input[type="checkbox"]') ||
+          card.querySelector<HTMLElement>('[role="checkbox"]') ||
+          card.querySelector<HTMLElement>('[class*="check" i]');
+
+        let target = explicit;
+        if (!target) {
+          const candidates = Array.from(card.querySelectorAll<HTMLElement>('*'));
+          target =
+            candidates.find((el) => {
+              const rect = el.getBoundingClientRect();
+              return (
+                rect.width >= 10 &&
+                rect.width <= 28 &&
+                rect.height >= 10 &&
+                rect.height <= 28 &&
+                rect.left < (card.getBoundingClientRect().left + 48)
+              );
+            }) || null;
+        }
+
+        if (!target) {
+          continue;
+        }
+
+        target.click();
+        selected += 1;
+      }
+
+      return selected;
+    }, titles)
+    .catch(() => 0);
+}
+
+async function clickNaukriBulkApply(
+  page: Page,
+  logs: ReturnType<typeof createApplyLog>[],
+) {
+  // Prefer the Apply control near "You can select up to 5 jobs".
+  const nearHelper = page
+    .locator('button, [role="button"], div, span, a')
+    .filter({ hasText: /^Apply$/i })
+    .first();
+
+  const helper = page.getByText(/You can select up to 5 jobs/i).first();
+  if ((await helper.count()) > 0) {
+    const inHeader = helper
+      .locator(
+        'xpath=ancestor::*[self::div or self::section][1]//button | ancestor::*[self::div or self::section][1]//*[@role="button"]',
+      )
+      .filter({ hasText: /^Apply$/i })
+      .first();
+    if ((await inHeader.count()) > 0) {
+      const visible = await inHeader.isVisible().catch(() => false);
+      if (visible) {
+        await inHeader.click({ timeout: 5000 }).catch(() => undefined);
+        logs.push(createApplyLog('info', 'Clicked Naukri bulk Apply (near helper text)'));
+        return true;
+      }
+    }
+  }
+
+  if ((await nearHelper.count()) > 0) {
+    const visible = await nearHelper.isVisible().catch(() => false);
+    if (visible) {
+      await nearHelper.click({ timeout: 5000 }).catch(() => undefined);
+      logs.push(createApplyLog('info', 'Clicked Naukri Apply'));
+      return true;
+    }
+  }
+
+  return false;
+}
+
+async function dismissNaukriApplyChatIfNeeded(
+  page: Page,
+  logs: ReturnType<typeof createApplyLog>[],
+) {
+  // Chat-apply / confirmation flows sometimes need an extra Apply / Submit / Done.
+  const confirmSelectors = [
+    'button:has-text("Apply")',
+    'button:has-text("Submit")',
+    'button:has-text("Send")',
+    'button:has-text("Done")',
+    'button:has-text("Continue")',
+    'button:has-text("Confirm")',
+  ];
+  for (const selector of confirmSelectors) {
+    const locator = page.locator(selector).last();
+    if ((await locator.count()) === 0) {
+      continue;
+    }
+    const visible = await locator.isVisible().catch(() => false);
+    if (!visible) {
+      continue;
+    }
+    await locator.click({ timeout: 3000 }).catch(() => undefined);
+    logs.push(createApplyLog('info', `Clicked Naukri follow-up (${selector})`));
+    await page.waitForTimeout(800).catch(() => undefined);
+    break;
   }
 }
 

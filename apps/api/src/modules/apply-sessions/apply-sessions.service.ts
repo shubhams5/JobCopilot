@@ -792,6 +792,50 @@ export class ApplySessionsService {
           await this.completeIfDone(sessionId);
           return;
         }
+
+        // Recommended jobs use checkbox + top Apply — not form Submit.
+        // Do not fall through to Universal Form Engine for this mode.
+        if (adapter.applyOnRecommendedPage) {
+          sessionForBulk.logs = [
+            ...sessionForBulk.logs,
+            createApplyLog(
+              'info',
+              'Bulk apply unavailable; applying recommended jobs one-by-one via checkbox + Apply',
+            ),
+          ];
+          await this.sessionsRepository.save(sessionForBulk);
+
+          const sequential = await adapter.applyOnRecommendedPage({
+            page,
+            listings: eligibleItems.map((item) => ({
+              title: item.title,
+              company: item.company,
+              url: item.externalUrl,
+              easyApply: true,
+            })),
+          });
+          sessionForBulk.logs = [...sessionForBulk.logs, ...sequential.logs];
+          await this.sessionsRepository.save(sessionForBulk);
+
+          for (const item of eligibleItems) {
+            const result = sequential.results.find(
+              (entry) => entry.title === item.title,
+            );
+            if (result?.applied && item.jobLead) {
+              await this.markItemSubmitted(sessionForBulk, item, item.jobLead);
+              continue;
+            }
+            item.status = 'Failed';
+            item.notes =
+              result?.message ||
+              'Naukri recommended Apply failed (checkbox/Apply UI)';
+            await this.itemsRepository.save(item);
+            await this.bumpStat(sessionId, 'failed');
+          }
+
+          await this.completeIfDone(sessionId);
+          return;
+        }
       }
 
       const queuedItems = await this.itemsRepository.find({

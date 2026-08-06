@@ -68,6 +68,12 @@ export class FormFillerService {
       'button:has-text("Submit application")',
       'button:has-text("Send application")',
       'button:has-text("Apply")',
+      'button:has-text("Apply now")',
+      'button:has-text("Continue")',
+      'button:has-text("Next")',
+      'button:has-text("Review")',
+      'div[role="button"]:has-text("Apply")',
+      'div[role="button"]:has-text("Submit")',
     ];
 
     for (const selector of selectors) {
@@ -79,8 +85,13 @@ export class FormFillerService {
       if (!visible) {
         continue;
       }
-      await locator.click({ timeout: 5000 }).catch(() => undefined);
-      return true;
+      const clicked = await locator
+        .click({ timeout: 5000 })
+        .then(() => true)
+        .catch(() => false);
+      if (clicked) {
+        return true;
+      }
     }
 
     return false;
