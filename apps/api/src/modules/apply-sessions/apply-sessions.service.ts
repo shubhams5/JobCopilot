@@ -753,6 +753,19 @@ export class ApplySessionsService {
         eligibleItems.length > 0 &&
         !options.resume
       ) {
+        sessionForBulk.logs = [
+          ...sessionForBulk.logs,
+          createApplyLog(
+            'info',
+            `Attempting Naukri bulk apply for ${Math.min(eligibleItems.length, 5)} queued jobs`,
+          ),
+        ];
+        await this.sessionsRepository.save(sessionForBulk);
+        this.progressHub.emit(sessionId, {
+          type: 'log',
+          message: `Attempting Naukri bulk apply for ${Math.min(eligibleItems.length, 5)} queued jobs`,
+        });
+
         const bulk = await adapter.tryBulkApply({
           page,
           listings: eligibleItems.map((item) => ({

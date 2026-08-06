@@ -394,10 +394,22 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
         await context.page.waitForTimeout(350).catch(() => undefined);
       }
 
+      // Give XHR intercept a moment to settle after scroll.
+      await context.page.waitForTimeout(800).catch(() => undefined);
+
       const listings: ApplyListingCandidate[] = [];
 
-      if (useRecommended) {
-        await pushLog('info', 'Scraping recommended job cards (checkbox layout)');
+      // Prefer API payloads first — DOM card selectors match ~100+ false nodes and hang.
+      if (apiListings.length > 0) {
+        listings.push(...apiListings.slice(0, context.limit));
+        await pushLog(
+          'info',
+          `Naukri API intercept collected ${listings.length} listings (of ${apiListings.length} hits)`,
+        );
+      }
+
+      if (listings.length === 0 && useRecommended) {
+        await pushLog('info', 'Scraping recommended job cards');
         const fromRecommended = await scrapeNaukriRecommendedCards(
           context.page,
           context.limit,
@@ -409,52 +421,59 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
         );
       }
 
-      const cardSelector =
-        '.srp-jobtuple-wrapper, .jobTuple, article.jobTuple, .cust-job-tuple, .styles_job-tuple-wrapper__, [class*="jobTuple"], [class*="job-tuple"], [class*="JobCard"], [class*="jobCard"], article[data-job-id], div[data-job-id], li[data-job-id], .list .row, .job-list-item, [class*="tuple"]';
-
       if (listings.length === 0) {
+        const fromDom = await scrapeNaukriAnchorsFromDom(
+          context.page,
+          context.limit,
+        );
+        listings.push(...fromDom);
+        await pushLog(
+          'info',
+          `Naukri DOM evaluate collected ${fromDom.length} listings`,
+        );
+      }
+
+      // Narrow classic SRP selectors only — avoid broad [class*="tuple"] which matched 113 nodes.
+      if (listings.length === 0) {
+        const cardSelector =
+          '.srp-jobtuple-wrapper, .cust-job-tuple, article.jobTuple, .jobTuple';
         await context.page
           .locator(cardSelector)
           .first()
-          .waitFor({ state: 'visible', timeout: 8000 })
+          .waitFor({ state: 'visible', timeout: 5000 })
           .catch(() => undefined);
 
         const cards = context.page.locator(cardSelector);
         const count = await cards.count();
+        const maxScan = Math.min(count, Math.max(context.limit * 4, 20));
         await pushLog(
           'info',
-          `Naukri DOM after load: url=${context.page.url()} cardCount=${count} apiHits=${apiListings.length}`,
+          `Naukri SRP scan: url=${context.page.url()} cardCount=${count} scanning=${maxScan} apiHits=${apiListings.length}`,
         );
 
         for (
           let index = 0;
-          index < count && listings.length < context.limit;
+          index < maxScan && listings.length < context.limit;
           index += 1
         ) {
           const card = cards.nth(index);
           const title = (
             await card
-              .locator(
-                'a.title, .title a, .title, a[class*="title"], .jobTitle a, a[href*="job-listings"], a[href*="/job-detail"], a[href*="/job/"]',
-              )
+              .locator('a.title, .title a, a[href*="job-listings"]')
               .first()
               .innerText()
               .catch(() => '')
           ).trim();
           const company = (
             await card
-              .locator(
-                '.comp-name, .companyInfo a, .subTitle, a[class*="company"], [class*="comp-name"], [class*="companyName"]',
-              )
+              .locator('.comp-name, a.comp-name, .companyInfo a')
               .first()
               .innerText()
               .catch(() => '')
           ).trim();
           const href =
             (await card
-              .locator(
-                'a.title, a[href*="job-listings"], a[href*="/job-detail"], a[href*="/job/"], a[href*="job"]',
-              )
+              .locator('a.title, a[href*="job-listings"]')
               .first()
               .getAttribute('href')
               .catch(() => null)) ?? null;
@@ -472,24 +491,7 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
       } else {
         await pushLog(
           'info',
-          `Naukri DOM after load: url=${context.page.url()} recommendedCards=${listings.length} apiHits=${apiListings.length}`,
-        );
-      }
-
-      if (listings.length === 0) {
-        const fromDom = await scrapeNaukriAnchorsFromDom(context.page, context.limit);
-        listings.push(...fromDom);
-        await pushLog(
-          'info',
-          `Naukri DOM evaluate collected ${fromDom.length} listings`,
-        );
-      }
-
-      if (listings.length === 0 && apiListings.length > 0) {
-        listings.push(...apiListings.slice(0, context.limit));
-        await pushLog(
-          'info',
-          `Naukri API intercept collected ${listings.length} listings`,
+          `Naukri collection ready: url=${context.page.url()} listings=${listings.length} apiHits=${apiListings.length}`,
         );
       }
 
@@ -721,16 +723,8 @@ async function safeGoto(
 async function scrapeNaukriRecommendedCards(page: Page, limit: number) {
   const raw = await page
     .evaluate(() => {
-      const skipText =
-        /hide|save|apply|days ago|yrs|not disclosed|preferred|preferences|recommended jobs|you can select|search jobs/i;
-
-      const checkboxes = Array.from(
-        document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
-      ).filter((input) => {
-        const rect = input.getBoundingClientRect();
-        return rect.width > 0 && rect.height > 0 && rect.top > 80;
-      });
-
+      const skipLine =
+        /^(hide|save|apply|days ago|not disclosed|preferred|preferences|recommended jobs|you can select|search jobs|\d+(\.\d+)?\s+\d+\s*reviews?)$/i;
       const results: Array<{
         title: string;
         company: string;
@@ -738,96 +732,104 @@ async function scrapeNaukriRecommendedCards(page: Page, limit: number) {
         externalId?: string;
       }> = [];
 
-      for (const checkbox of checkboxes) {
-        let card: HTMLElement | null = checkbox.parentElement;
-        for (let depth = 0; depth < 8 && card; depth += 1) {
-          const text = (card.innerText || '').trim();
-          if (text.length > 40 && /yrs|not disclosed|ago|hide|save/i.test(text)) {
-            break;
-          }
-          card = card.parentElement;
-        }
-        if (!card) {
+      // Modern Naukri often uses custom checkboxes, not input[type=checkbox].
+      // Job cards consistently contain experience ("Yrs") plus Hide/Save actions.
+      const all = Array.from(document.querySelectorAll<HTMLElement>('div, article, li'));
+      const cards: HTMLElement[] = [];
+      for (const el of all) {
+        const text = (el.innerText || '').trim();
+        if (text.length < 60 || text.length > 2500) {
           continue;
         }
-
-        const link =
-          card.querySelector<HTMLAnchorElement>(
-            'a[href*="job-listings"], a[href*="/job-detail"], a[href*="/job/"], a[href*="jid="], a[href*="jobId"]',
-          ) ||
-          Array.from(card.querySelectorAll<HTMLAnchorElement>('a[href]')).find(
-            (anchor) => {
-              const href = anchor.getAttribute('href') || '';
-              const label = (anchor.innerText || '').trim();
-              return (
-                label.length >= 3 &&
-                !skipText.test(label) &&
-                !/naukri\.com\/?(mnjuser)?\/?$|logout|login|register/i.test(href)
-              );
-            },
-          );
-
-        const heading =
-          card.querySelector('h2, h3, [class*="title" i], [class*="Title"]') ||
-          link;
-
-        const title = (
-          (heading?.textContent || link?.innerText || '').replace(/\s+/g, ' ').trim()
-        );
-        if (!title || title.length < 3 || skipText.test(title)) {
+        if (!/\b\d+\s*-\s*\d+\s*Yrs?\b/i.test(text)) {
           continue;
         }
+        if (!/hide/i.test(text) || !/save/i.test(text)) {
+          continue;
+        }
+        // Prefer the innermost matching card.
+        if (el.querySelector('div, article, li') &&
+          Array.from(el.querySelectorAll('div, article, li')).some((child) => {
+            const childText = (child as HTMLElement).innerText || '';
+            return (
+              /\b\d+\s*-\s*\d+\s*Yrs?\b/i.test(childText) &&
+              /hide/i.test(childText) &&
+              /save/i.test(childText) &&
+              childText.length >= 60
+            );
+          })
+        ) {
+          continue;
+        }
+        cards.push(el);
+      }
 
-        // Company is usually the next substantial line under the title.
+      for (const card of cards) {
         const lines = (card.innerText || '')
           .split('\n')
           .map((line) => line.replace(/\s+/g, ' ').trim())
           .filter(Boolean);
-        const titleIndex = lines.findIndex(
-          (line) => line === title || line.startsWith(title),
-        );
+
+        const title =
+          lines.find(
+            (line) =>
+              line.length >= 4 &&
+              line.length <= 120 &&
+              !skipLine.test(line) &&
+              !/\bYrs?\b/i.test(line) &&
+              !/reviews?/i.test(line) &&
+              !/,/.test(line) && // locations often comma-separated
+              !/₹|lacs?|lakhs?|pa\b/i.test(line),
+          ) || '';
+        if (!title) {
+          continue;
+        }
+
+        const titleIndex = lines.indexOf(title);
         let company = 'Unknown company';
-        if (titleIndex >= 0) {
-          for (let i = titleIndex + 1; i < Math.min(titleIndex + 4, lines.length); i += 1) {
-            const candidate = lines[i];
-            if (
-              !candidate ||
-              skipText.test(candidate) ||
-              /^\d+(\.\d+)?$/.test(candidate) ||
-              candidate.length < 2
-            ) {
-              continue;
-            }
-            // Strip trailing rating fragments like "3.7  23465 Reviews"
-            company = candidate
-              .replace(/\d+(\.\d+)?\s+\d+\s*Reviews?/i, '')
-              .replace(/\d+(\.\d+)?$/, '')
-              .trim();
-            if (company) {
-              break;
-            }
+        for (let i = titleIndex + 1; i < Math.min(titleIndex + 5, lines.length); i += 1) {
+          const candidate = lines[i];
+          if (!candidate || skipLine.test(candidate) || /\bYrs?\b/i.test(candidate)) {
+            continue;
+          }
+          company = candidate
+            .replace(/\d+(\.\d+)?\s+\d+\s*Reviews?/i, '')
+            .replace(/\d+(\.\d+)?$/, '')
+            .trim();
+          if (company) {
+            break;
           }
         }
 
-        const href = link?.getAttribute('href') || '';
-        const idAttr =
-          checkbox.getAttribute('id') ||
-          checkbox.getAttribute('value') ||
-          checkbox.getAttribute('name') ||
-          card.getAttribute('data-job-id') ||
-          '';
+        const link =
+          card.querySelector<HTMLAnchorElement>(
+            'a[href*="job-listings"], a[href*="/job-detail"], a[href*="/job/"], a[href*="jid="]',
+          ) ||
+          Array.from(card.querySelectorAll<HTMLAnchorElement>('a[href]')).find((anchor) => {
+            const label = (anchor.innerText || '').trim();
+            return label === title || label.startsWith(title.slice(0, 12));
+          });
 
-        results.push({
-          title,
-          company: company || 'Unknown company',
-          href,
-          externalId: idAttr || undefined,
-        });
+        const href = link?.getAttribute('href') || '';
+        const externalId =
+          card.getAttribute('data-job-id') ||
+          card.getAttribute('data-id') ||
+          undefined;
+
+        results.push({ title, company: company || 'Unknown company', href, externalId });
       }
 
       return results;
     })
-    .catch(() => [] as Array<{ title: string; company: string; href: string; externalId?: string }>);
+    .catch(
+      () =>
+        [] as Array<{
+          title: string;
+          company: string;
+          href: string;
+          externalId?: string;
+        }>,
+    );
 
   const listings: ApplyListingCandidate[] = [];
   for (const item of raw) {
@@ -845,10 +847,14 @@ async function scrapeNaukriRecommendedCards(page: Page, limit: number) {
       }
     }
     if (!url) {
-      // Keep a stable page-local URL so bulk apply can still select by title later.
       url = `https://www.naukri.com/mnjuser/recommendedjobs#${encodeURIComponent(item.title)}`;
     }
-    if (listings.some((listing) => listing.title === item.title && listing.company === item.company)) {
+    if (
+      listings.some(
+        (listing) =>
+          listing.title === item.title && listing.company === item.company,
+      )
+    ) {
       continue;
     }
     listings.push({
