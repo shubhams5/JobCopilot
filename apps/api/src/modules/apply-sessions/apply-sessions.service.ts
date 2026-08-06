@@ -536,7 +536,24 @@ export class ApplySessionsService {
       ];
       await this.sessionsRepository.save(session);
 
+      const onLog = async (entry: ReturnType<typeof createApplyLog>) => {
+        const current = await this.sessionsRepository.findOne({
+          where: { id: sessionId },
+        });
+        if (!current) {
+          return;
+        }
+        current.logs = [...current.logs, entry];
+        await this.sessionsRepository.save(current);
+        this.progressHub.emit(sessionId, {
+          type: 'log',
+          message: entry.message,
+          payload: { level: entry.level },
+        });
+      };
+
       if (!options.resume) {
+        await onLog(createApplyLog('info', 'Starting listing collection'));
         const mode = session.criteria.mode ?? 'discovery';
         const queries = session.criteria.queries?.length
           ? session.criteria.queries
@@ -546,7 +563,6 @@ export class ApplySessionsService {
 
         const collectedListings: ApplyListingCandidate[] = [];
         const seenUrls = new Set<string>();
-        const collectionLogs: ApplySessionEntity['logs'] = [];
 
         if (mode === 'direct') {
           const collected = await adapter.collectListings({
@@ -556,8 +572,8 @@ export class ApplySessionsService {
             limit: session.criteria.limit,
             naukriMode: session.criteria.naukriMode,
             jobUrl: session.criteria.jobUrl,
+            onLog,
           });
-          collectionLogs.push(...collected.logs);
           for (const listing of collected.listings) {
             collectedListings.push({
               ...listing,
@@ -581,8 +597,9 @@ export class ApplySessionsService {
             location: session.criteria.location,
             limit: session.criteria.limit,
             naukriMode: 'recommended',
+            onLog,
           });
-          collectionLogs.push(...collected.logs);
+          // Live logger already persisted adapter logs; avoid duplicating in final save.
           for (const listing of collected.listings) {
             if (seenUrls.has(listing.url)) {
               continue;
@@ -594,7 +611,7 @@ export class ApplySessionsService {
           if (collectedListings.length === 0) {
             const searchQueries =
               queries.length > 0 ? queries : ['software engineer'];
-            collectionLogs.push(
+            await onLog(
               createApplyLog(
                 'warning',
                 'Naukri recommended returned 0 jobs; falling back to search mode',
@@ -604,19 +621,17 @@ export class ApplySessionsService {
               if (collectedListings.length >= session.criteria.limit) {
                 break;
               }
+              await onLog(createApplyLog('info', `Search query: ${query}`));
               const collectedSearch = await adapter.collectListings({
                 page,
                 query,
                 location: session.criteria.location,
                 limit: session.criteria.limit,
                 naukriMode: 'search',
-                // Recommended path already warmed the session.
+                // Recommended path already opened the browser session.
                 skipSessionWarmup: true,
+                onLog,
               });
-              collectionLogs.push(
-                createApplyLog('info', `Search query: ${query}`),
-                ...collectedSearch.logs,
-              );
               for (const listing of collectedSearch.listings) {
                 if (seenUrls.has(listing.url)) {
                   continue;
@@ -628,6 +643,7 @@ export class ApplySessionsService {
           }
         } else {
           for (const [index, query] of queries.entries()) {
+            await onLog(createApplyLog('info', `Search query: ${query}`));
             const collected = await adapter.collectListings({
               page,
               query,
@@ -635,11 +651,8 @@ export class ApplySessionsService {
               limit: session.criteria.limit,
               naukriMode: session.criteria.naukriMode,
               skipSessionWarmup: index > 0,
+              onLog,
             });
-            collectionLogs.push(
-              createApplyLog('info', `Search query: ${query}`),
-              ...collected.logs,
-            );
             for (const listing of collected.listings) {
               if (seenUrls.has(listing.url)) {
                 continue;
@@ -651,12 +664,12 @@ export class ApplySessionsService {
         }
 
         const listings = collectedListings.slice(0, session.criteria.limit);
-        session.logs = [...session.logs, ...collectionLogs];
-        session.stats = {
-          ...session.stats,
+        const latest = await this.requireSession(sessionId);
+        latest.stats = {
+          ...latest.stats,
           discovered: listings.length,
         };
-        await this.sessionsRepository.save(session);
+        await this.sessionsRepository.save(latest);
 
         this.progressHub.emit(sessionId, {
           type: 'log',

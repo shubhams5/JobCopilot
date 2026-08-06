@@ -284,232 +284,231 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
 
   async collectListings(context: CollectListingsContext) {
     const logs: ReturnType<typeof createApplyLog>[] = [];
+    const pushLog = async (
+      level: 'info' | 'warning' | 'error',
+      message: string,
+    ) => {
+      const entry = createApplyLog(level, message);
+      logs.push(entry);
+      await context.onLog?.(entry);
+    };
+
     const useRecommended = context.naukriMode === 'recommended';
     const searchUrl = useRecommended
       ? 'https://www.naukri.com/mnjuser/recommendedjobs'
       : buildNaukriSearchUrl(context.query ?? 'software', context.location);
 
-    // Capture XHR payloads — recommended SPA often never exposes classic SRP cards.
+    // Capture XHR payloads — keep this non-blocking so it cannot stall navigation.
     const apiListings: ApplyListingCandidate[] = [];
-    const onResponse = async (response: Response) => {
-      try {
-        const url = response.url().toLowerCase();
-        if (!url.includes('naukri.com')) {
-          return;
-        }
-        if (
-          !url.includes('recommend') &&
-          !url.includes('jobapi') &&
-          !url.includes('job-listing') &&
-          !url.includes('/job/') &&
-          !url.includes('cluster')
-        ) {
-          return;
-        }
-        const contentType = response.headers()['content-type'] ?? '';
-        if (!contentType.includes('json')) {
-          return;
-        }
-        const json = (await response.json().catch(() => null)) as unknown;
-        if (!json) {
-          return;
-        }
-        for (const listing of extractListingsFromUnknownJson(json)) {
-          if (apiListings.some((existing) => existing.url === listing.url)) {
-            continue;
+    const onResponse = (response: Response) => {
+      void (async () => {
+        try {
+          const url = response.url().toLowerCase();
+          if (!url.includes('naukri.com')) {
+            return;
           }
-          apiListings.push(listing);
+          if (
+            !url.includes('recommend') &&
+            !url.includes('jobapi') &&
+            !url.includes('suggestedjob')
+          ) {
+            return;
+          }
+          const contentType = response.headers()['content-type'] ?? '';
+          if (!contentType.includes('json')) {
+            return;
+          }
+          const json = (await Promise.race([
+            response.json().catch(() => null),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
+          ])) as unknown;
+          if (!json) {
+            return;
+          }
+          for (const listing of extractListingsFromUnknownJson(json)) {
+            if (apiListings.some((existing) => existing.url === listing.url)) {
+              continue;
+            }
+            apiListings.push(listing);
+          }
+        } catch {
+          // Ignore non-JSON / aborted responses.
         }
-      } catch {
-        // Ignore non-JSON / aborted responses.
-      }
+      })();
     };
     context.page.on('response', onResponse);
 
-    if (!context.skipSessionWarmup) {
-      logs.push(createApplyLog('info', `Warming Naukri session`));
-      await safeGoto(
-        context.page,
-        'https://www.naukri.com/mnjuser/homepage',
-        logs,
-        'Naukri homepage',
-      );
-      await context.page.waitForTimeout(1000).catch(() => undefined);
-      await this.dismissCommonOverlays(context.page);
+    try {
+      // Recommended: go straight to the dashboard. Homepage warm-up often hangs
+      // on Naukri SPA traffic and produced "Running with no logs".
+      if (!context.skipSessionWarmup && !useRecommended) {
+        await pushLog('info', 'Warming Naukri session (homepage)');
+        await safeGoto(
+          context.page,
+          'https://www.naukri.com/mnjuser/homepage',
+          logs,
+          'Naukri homepage',
+        );
+        await context.page.waitForTimeout(800).catch(() => undefined);
+        await this.dismissCommonOverlays(context.page);
 
-      if (await this.isLoggedOut(context.page)) {
-        context.page.off('response', onResponse);
-        logs.push(
-          createApplyLog(
+        if (await this.isLoggedOut(context.page)) {
+          await pushLog(
             'error',
             `Naukri login required (url=${context.page.url()}). Re-export APPLY_SESSIONS_NAUKRI_STORAGE_STATE_PATH while logged in.`,
-          ),
-        );
-        return { listings: [], logs };
-      }
-    }
-
-    logs.push(createApplyLog('info', `Opening Naukri page: ${searchUrl}`));
-    await safeGoto(context.page, searchUrl, logs, 'Naukri listings');
-    await context.page
-      .waitForLoadState('networkidle', { timeout: getNetworkIdleTimeoutMs() })
-      .catch(() => undefined);
-
-    // Recommended SPA hydrates slowly; give it time + scroll.
-    await context.page.waitForTimeout(useRecommended ? 3500 : 1500).catch(() => undefined);
-    await this.dismissCommonOverlays(context.page);
-
-    if (useRecommended) {
-      // Wait for the modern recommended dashboard (NOT classic SRP).
-      await context.page
-        .getByText(/Recommended jobs for you/i)
-        .first()
-        .waitFor({ state: 'visible', timeout: 15000 })
-        .catch(() => undefined);
-
-      // Tabs are Applies / Profile / Preferences / You might like.
-      // Do NOT click header "Jobs" — that navigates away from recommendedjobs.
-      const appliesTab = context.page
-        .locator('[role="tab"], button, a, div')
-        .filter({ hasText: /^Applies/i })
-        .first();
-      if ((await appliesTab.count()) > 0) {
-        const visible = await appliesTab.isVisible().catch(() => false);
-        if (visible) {
-          await appliesTab.click({ timeout: 3000 }).catch(() => undefined);
-          logs.push(createApplyLog('info', 'Clicked Applies tab'));
-          await context.page.waitForTimeout(2000).catch(() => undefined);
+          );
+          return { listings: [], logs };
         }
       }
-    }
 
-    for (let i = 0; i < 5; i += 1) {
-      await context.page.mouse.wheel(0, 1000).catch(() => undefined);
-      await context.page.waitForTimeout(500).catch(() => undefined);
-    }
+      await pushLog('info', `Opening Naukri page: ${searchUrl}`);
+      await safeGoto(context.page, searchUrl, logs, 'Naukri listings');
+      // Do not wait for networkidle — Naukri recommended keeps polling forever.
+      await context.page.waitForTimeout(useRecommended ? 2500 : 1000).catch(() => undefined);
+      await this.dismissCommonOverlays(context.page);
+      await pushLog('info', `Loaded url=${context.page.url()}`);
 
-    const listings: ApplyListingCandidate[] = [];
+      if (useRecommended) {
+        await context.page
+          .getByText(/Recommended jobs for you/i)
+          .first()
+          .waitFor({ state: 'visible', timeout: 12000 })
+          .catch(() => undefined);
 
-    if (useRecommended) {
-      const fromRecommended = await scrapeNaukriRecommendedCards(
-        context.page,
-        context.limit,
-      );
-      listings.push(...fromRecommended);
-      logs.push(
-        createApplyLog(
+        const appliesTab = context.page
+          .locator('[role="tab"], button, a')
+          .filter({ hasText: /^Applies/i })
+          .first();
+        if ((await appliesTab.count()) > 0) {
+          const visible = await appliesTab.isVisible().catch(() => false);
+          if (visible) {
+            await appliesTab.click({ timeout: 3000 }).catch(() => undefined);
+            await pushLog('info', 'Clicked Applies tab');
+            await context.page.waitForTimeout(1500).catch(() => undefined);
+          }
+        }
+      }
+
+      for (let i = 0; i < 4; i += 1) {
+        await context.page.mouse.wheel(0, 1000).catch(() => undefined);
+        await context.page.waitForTimeout(350).catch(() => undefined);
+      }
+
+      const listings: ApplyListingCandidate[] = [];
+
+      if (useRecommended) {
+        await pushLog('info', 'Scraping recommended job cards (checkbox layout)');
+        const fromRecommended = await scrapeNaukriRecommendedCards(
+          context.page,
+          context.limit,
+        );
+        listings.push(...fromRecommended);
+        await pushLog(
           'info',
           `Naukri recommended card scrape collected ${fromRecommended.length} listings`,
-        ),
-      );
-    }
+        );
+      }
 
-    const cardSelector =
-      '.srp-jobtuple-wrapper, .jobTuple, article.jobTuple, .cust-job-tuple, .styles_job-tuple-wrapper__, [class*="jobTuple"], [class*="job-tuple"], [class*="JobCard"], [class*="jobCard"], article[data-job-id], div[data-job-id], li[data-job-id], .list .row, .job-list-item, [class*="tuple"]';
+      const cardSelector =
+        '.srp-jobtuple-wrapper, .jobTuple, article.jobTuple, .cust-job-tuple, .styles_job-tuple-wrapper__, [class*="jobTuple"], [class*="job-tuple"], [class*="JobCard"], [class*="jobCard"], article[data-job-id], div[data-job-id], li[data-job-id], .list .row, .job-list-item, [class*="tuple"]';
 
-    if (listings.length === 0) {
-      await context.page
-        .locator(cardSelector)
-        .first()
-        .waitFor({ state: 'visible', timeout: 8000 })
-        .catch(() => undefined);
+      if (listings.length === 0) {
+        await context.page
+          .locator(cardSelector)
+          .first()
+          .waitFor({ state: 'visible', timeout: 8000 })
+          .catch(() => undefined);
 
-      const cards = context.page.locator(cardSelector);
-      const count = await cards.count();
-      logs.push(
-        createApplyLog(
+        const cards = context.page.locator(cardSelector);
+        const count = await cards.count();
+        await pushLog(
           'info',
           `Naukri DOM after load: url=${context.page.url()} cardCount=${count} apiHits=${apiListings.length}`,
-        ),
-      );
+        );
 
-      for (let index = 0; index < count && listings.length < context.limit; index += 1) {
-        const card = cards.nth(index);
-        const title = (
-          await card
-            .locator(
-              'a.title, .title a, .title, a[class*="title"], .jobTitle a, a[href*="job-listings"], a[href*="/job-detail"], a[href*="/job/"]',
-            )
-            .first()
-            .innerText()
-            .catch(() => '')
-        ).trim();
-        const company = (
-          await card
-            .locator(
-              '.comp-name, .companyInfo a, .subTitle, a[class*="company"], [class*="comp-name"], [class*="companyName"]',
-            )
-            .first()
-            .innerText()
-            .catch(() => '')
-        ).trim();
-        const href =
-          (await card
-            .locator(
-              'a.title, a[href*="job-listings"], a[href*="/job-detail"], a[href*="/job/"], a[href*="job"]',
-            )
-            .first()
-            .getAttribute('href')
-            .catch(() => null)) ?? null;
-        if (!title || !href) {
-          continue;
+        for (
+          let index = 0;
+          index < count && listings.length < context.limit;
+          index += 1
+        ) {
+          const card = cards.nth(index);
+          const title = (
+            await card
+              .locator(
+                'a.title, .title a, .title, a[class*="title"], .jobTitle a, a[href*="job-listings"], a[href*="/job-detail"], a[href*="/job/"]',
+              )
+              .first()
+              .innerText()
+              .catch(() => '')
+          ).trim();
+          const company = (
+            await card
+              .locator(
+                '.comp-name, .companyInfo a, .subTitle, a[class*="company"], [class*="comp-name"], [class*="companyName"]',
+              )
+              .first()
+              .innerText()
+              .catch(() => '')
+          ).trim();
+          const href =
+            (await card
+              .locator(
+                'a.title, a[href*="job-listings"], a[href*="/job-detail"], a[href*="/job/"], a[href*="job"]',
+              )
+              .first()
+              .getAttribute('href')
+              .catch(() => null)) ?? null;
+          if (!title || !href) {
+            continue;
+          }
+          listings.push({
+            title,
+            company: company || 'Unknown company',
+            url: href.startsWith('http') ? href : `https://www.naukri.com${href}`,
+            easyApply: true,
+            description: `${title} at ${company || 'Unknown company'}`,
+          });
         }
-        listings.push({
-          title,
-          company: company || 'Unknown company',
-          url: href.startsWith('http') ? href : `https://www.naukri.com${href}`,
-          easyApply: true,
-          description: `${title} at ${company || 'Unknown company'}`,
-        });
-      }
-    } else {
-      logs.push(
-        createApplyLog(
+      } else {
+        await pushLog(
           'info',
           `Naukri DOM after load: url=${context.page.url()} recommendedCards=${listings.length} apiHits=${apiListings.length}`,
-        ),
-      );
-    }
+        );
+      }
 
-    if (listings.length === 0) {
-      const fromDom = await scrapeNaukriAnchorsFromDom(context.page, context.limit);
-      listings.push(...fromDom);
-      logs.push(
-        createApplyLog(
+      if (listings.length === 0) {
+        const fromDom = await scrapeNaukriAnchorsFromDom(context.page, context.limit);
+        listings.push(...fromDom);
+        await pushLog(
           'info',
           `Naukri DOM evaluate collected ${fromDom.length} listings`,
-        ),
-      );
-    }
+        );
+      }
 
-    if (listings.length === 0 && apiListings.length > 0) {
-      listings.push(...apiListings.slice(0, context.limit));
-      logs.push(
-        createApplyLog(
+      if (listings.length === 0 && apiListings.length > 0) {
+        listings.push(...apiListings.slice(0, context.limit));
+        await pushLog(
           'info',
           `Naukri API intercept collected ${listings.length} listings`,
-        ),
-      );
-    }
+        );
+      }
 
-    if (listings.length === 0) {
-      const screenshotPath = await captureDiagnosticScreenshot(
-        context.page,
-        'naukri-empty',
-      );
-      logs.push(
-        createApplyLog(
+      if (listings.length === 0) {
+        const screenshotPath = await captureDiagnosticScreenshot(
+          context.page,
+          'naukri-empty',
+        );
+        await pushLog(
           'warning',
-          `Naukri found 0 listings. Check screenshot ${screenshotPath ?? '(unavailable)'}. If the Playwright window shows jobs but logs say 0, selectors need another update — paste session logs.`,
-        ),
-      );
-    }
+          `Naukri found 0 listings. Check screenshot ${screenshotPath ?? '(unavailable)'}.`,
+        );
+      }
 
-    context.page.off('response', onResponse);
-    logs.push(
-      createApplyLog('info', `Collected ${listings.length} Naukri listings`),
-    );
-    return { listings: listings.slice(0, context.limit), logs };
+      await pushLog('info', `Collected ${listings.length} Naukri listings`);
+      return { listings: listings.slice(0, context.limit), logs };
+    } finally {
+      context.page.off('response', onResponse);
+    }
   }
 
   private async isLoggedOut(page: Page) {

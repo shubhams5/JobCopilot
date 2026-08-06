@@ -24,6 +24,8 @@ export class ApplyBrowserContextService {
         '--disable-dev-shm-usage',
         '--no-default-browser-check',
       ],
+      // Prevent Playwright from keeping the Node process alive forever if Chrome hangs.
+      timeout: Number(process.env.APPLY_SESSIONS_BROWSER_LAUNCH_TIMEOUT_MS ?? 30000),
     };
 
     if (channel && process.env.APPLY_SESSIONS_USE_CHROMIUM !== 'true') {

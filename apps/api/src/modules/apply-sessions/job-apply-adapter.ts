@@ -24,6 +24,8 @@ export type CollectListingsContext = {
   jobUrl?: string;
   /** Skip homepage/feed warm-up (use after the first collect in a multi-query run). */
   skipSessionWarmup?: boolean;
+  /** Persist/stream a log line immediately (do not wait until collect finishes). */
+  onLog?: (entry: ApplySessionLogEntry) => void | Promise<void>;
 };
 
 export type OpenApplyUiContext = {
