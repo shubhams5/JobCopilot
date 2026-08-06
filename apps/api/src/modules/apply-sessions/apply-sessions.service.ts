@@ -573,15 +573,14 @@ export class ApplySessionsService {
                 session.criteria.jobDescription?.trim() || listing.description,
             });
           }
-        } else if (
-          session.criteria.naukriMode === 'recommended' &&
-          !queries.length
-        ) {
+        } else if (session.criteria.naukriMode === 'recommended') {
+          // Recommended is query-agnostic — hit it once. Never reopen it per query
+          // (that was crashing the browser: "Target page ... has been closed").
           const collected = await adapter.collectListings({
             page,
             location: session.criteria.location,
             limit: session.criteria.limit,
-            naukriMode: session.criteria.naukriMode,
+            naukriMode: 'recommended',
           });
           collectionLogs.push(...collected.logs);
           for (const listing of collected.listings) {
@@ -591,14 +590,51 @@ export class ApplySessionsService {
             seenUrls.add(listing.url);
             collectedListings.push(listing);
           }
+
+          if (collectedListings.length === 0) {
+            const searchQueries =
+              queries.length > 0 ? queries : ['software engineer'];
+            collectionLogs.push(
+              createApplyLog(
+                'warning',
+                'Naukri recommended returned 0 jobs; falling back to search mode',
+              ),
+            );
+            for (const query of searchQueries) {
+              if (collectedListings.length >= session.criteria.limit) {
+                break;
+              }
+              const collectedSearch = await adapter.collectListings({
+                page,
+                query,
+                location: session.criteria.location,
+                limit: session.criteria.limit,
+                naukriMode: 'search',
+                // Recommended path already warmed the session.
+                skipSessionWarmup: true,
+              });
+              collectionLogs.push(
+                createApplyLog('info', `Search query: ${query}`),
+                ...collectedSearch.logs,
+              );
+              for (const listing of collectedSearch.listings) {
+                if (seenUrls.has(listing.url)) {
+                  continue;
+                }
+                seenUrls.add(listing.url);
+                collectedListings.push(listing);
+              }
+            }
+          }
         } else {
-          for (const query of queries) {
+          for (const [index, query] of queries.entries()) {
             const collected = await adapter.collectListings({
               page,
               query,
               location: session.criteria.location,
               limit: session.criteria.limit,
               naukriMode: session.criteria.naukriMode,
+              skipSessionWarmup: index > 0,
             });
             collectionLogs.push(
               createApplyLog('info', `Search query: ${query}`),
@@ -639,13 +675,14 @@ export class ApplySessionsService {
             .catch(() => undefined);
         }
 
-        const loginIssue = await detectLoginWall(page, session.source);
-        if (loginIssue) {
-          await this.failSession(sessionId, loginIssue);
-          return;
-        }
-
+        // If we already scraped listings, do not treat leftover login modals as logout.
         if (listings.length === 0) {
+          const loginIssue = await detectLoginWall(page, session.source);
+          if (loginIssue) {
+            await this.failSession(sessionId, loginIssue);
+            return;
+          }
+
           await this.failSession(
             sessionId,
             mode === 'direct'
@@ -1396,7 +1433,12 @@ function normalizeStringList(values?: string[] | null) {
 }
 
 function readErrorMessage(error: unknown) {
-  return error instanceof Error ? error.message : 'Unknown apply session error';
+  const message =
+    error instanceof Error ? error.message : 'Unknown apply session error';
+  if (/has been closed|Target closed|Browser has been closed/i.test(message)) {
+    return `${message} — Do not close the Playwright window while the session is Running.`;
+  }
+  return message;
 }
 
 function normalizeQueries(
@@ -1426,42 +1468,38 @@ async function detectLoginWall(
   source: ApplySessionEntity['source'],
 ): Promise<string | null> {
   const url = page.url().toLowerCase();
-  const passwordCount = await page
-    .locator('input[type="password"]')
-    .count()
-    .catch(() => 0);
-  const listingCount = await page
-    .locator(
-      source === 'naukri'
-        ? '.srp-jobtuple-wrapper, .jobTuple, article.jobTuple, .cust-job-tuple'
-        : '.jobs-search-results__list-item, .job-card-container, li.jobs-search-results__list-item',
-    )
-    .count()
-    .catch(() => 0);
 
   if (source === 'naukri') {
     const onLoginPage =
       url.includes('/nlogin') ||
-      url.includes('/login') ||
       url.includes('mnjuser/login') ||
-      url.includes('register');
-    if (onLoginPage || (passwordCount > 0 && listingCount === 0)) {
+      (url.includes('/login') && !url.includes('recommended') && !url.includes('job'));
+    if (onLoginPage) {
       return 'Naukri appears to require login. Re-export APPLY_SESSIONS_NAUKRI_STORAGE_STATE_PATH with playwright codegen while logged in. Session marked Failed — not Completed.';
     }
   }
 
   if (source === 'linkedin') {
+    // URL-only: LinkedIn jobs pages often keep hidden password fields / join modals
+    // in the DOM even when logged in (that caused false "logged out" after discovering jobs).
     const onLoginPage =
-      url.includes('/login') ||
       url.includes('/uas/login') ||
+      url.includes('/login') ||
       url.includes('authwall') ||
-      url.includes('/checkpoint');
-    if (onLoginPage || (passwordCount > 0 && listingCount === 0)) {
+      url.includes('/checkpoint/lg/') ||
+      url.includes('/checkpoint/challenges');
+    const onJobsOrFeed =
+      url.includes('/jobs') || url.includes('/feed') || url.includes('/in/');
+    if (onLoginPage && !onJobsOrFeed) {
       return 'LinkedIn session invalid or logged out (automation often triggers this). Re-run codegen login into APPLY_SESSIONS_LINKEDIN_STORAGE_STATE_PATH, keep HEADLESS=false, use system Chrome. Do not reuse a storage-state after LinkedIn forced logout. Session marked Failed — not Completed.';
     }
   }
 
   if (source !== 'linkedin' && source !== 'naukri') {
+    const passwordCount = await page
+      .locator('input[type="password"]')
+      .count()
+      .catch(() => 0);
     const fieldCount = await page
       .locator('input:not([type="hidden"]), textarea, select')
       .count()

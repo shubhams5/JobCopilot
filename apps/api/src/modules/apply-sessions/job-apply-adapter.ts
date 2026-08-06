@@ -22,6 +22,8 @@ export type CollectListingsContext = {
   limit: number;
   naukriMode?: NaukriApplyMode;
   jobUrl?: string;
+  /** Skip homepage/feed warm-up (use after the first collect in a multi-query run). */
+  skipSessionWarmup?: boolean;
 };
 
 export type OpenApplyUiContext = {

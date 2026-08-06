@@ -94,22 +94,26 @@ export class LinkedInApplyAdapter extends BrowserJobApplyAdapter {
   async collectListings(context: CollectListingsContext) {
     const logs = [createApplyLog('info', 'Warming LinkedIn session')];
 
-    // Landing on /feed first reduces authwall / immediate session kill vs jumping to jobs.
-    await context.page.goto('https://www.linkedin.com/feed/', {
-      waitUntil: 'domcontentloaded',
-      timeout: getNavigationTimeoutMs(),
-    });
-    await context.page.waitForTimeout(1500).catch(() => undefined);
-    await this.dismissCommonOverlays(context.page);
-
-    if (await this.isLoggedOut(context.page)) {
-      logs.push(
-        createApplyLog(
-          'error',
-          `LinkedIn session invalid after storage-state load (url=${context.page.url()}). Re-export storage-state with codegen while logged in, use system Chrome (default), and avoid running headless.`,
-        ),
+    if (!context.skipSessionWarmup) {
+      // Landing on /feed first reduces authwall / immediate session kill vs jumping to jobs.
+      await safeGoto(
+        context.page,
+        'https://www.linkedin.com/feed/',
+        logs,
+        'LinkedIn feed',
       );
-      return { listings: [], logs };
+      await context.page.waitForTimeout(1500).catch(() => undefined);
+      await this.dismissCommonOverlays(context.page);
+
+      if (await this.isLoggedOut(context.page)) {
+        logs.push(
+          createApplyLog(
+            'error',
+            `LinkedIn session invalid after storage-state load (url=${context.page.url()}). Re-export storage-state with codegen while logged in, use system Chrome (default), and avoid running headless.`,
+          ),
+        );
+        return { listings: [], logs };
+      }
     }
 
     logs.push(createApplyLog('info', 'Opening LinkedIn jobs search'));
@@ -122,10 +126,7 @@ export class LinkedInApplyAdapter extends BrowserJobApplyAdapter {
     }
 
     const searchUrl = `https://www.linkedin.com/jobs/search/?${params.toString()}`;
-    await context.page.goto(searchUrl, {
-      waitUntil: 'domcontentloaded',
-      timeout: getNavigationTimeoutMs(),
-    });
+    await safeGoto(context.page, searchUrl, logs, 'LinkedIn jobs search');
     await context.page
       .waitForLoadState('networkidle', { timeout: getNetworkIdleTimeoutMs() })
       .catch(() => undefined);
@@ -238,20 +239,19 @@ export class LinkedInApplyAdapter extends BrowserJobApplyAdapter {
   private async isLoggedOut(page: Page) {
     const url = page.url().toLowerCase();
     if (
-      url.includes('/login') ||
       url.includes('/uas/login') ||
+      url.includes('/login') ||
       url.includes('authwall') ||
-      url.includes('/checkpoint') ||
+      url.includes('/checkpoint/lg/') ||
+      url.includes('/checkpoint/challenges') ||
       url.includes('/signup')
     ) {
-      return true;
+      // Jobs/feed URLs can contain "login" fragments in query params; require path signals.
+      const onJobsOrFeed =
+        url.includes('/jobs') || url.includes('/feed') || url.includes('/in/');
+      return !onJobsOrFeed;
     }
-    const passwordVisible = await page
-      .locator('input[type="password"]')
-      .first()
-      .isVisible()
-      .catch(() => false);
-    return passwordVisible;
+    return false;
   }
 
   protected async openApplyModal(
@@ -326,30 +326,31 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
     };
     context.page.on('response', onResponse);
 
-    logs.push(createApplyLog('info', `Warming Naukri session`));
-    await context.page.goto('https://www.naukri.com/mnjuser/homepage', {
-      waitUntil: 'domcontentloaded',
-      timeout: getNavigationTimeoutMs(),
-    });
-    await context.page.waitForTimeout(1000).catch(() => undefined);
-    await this.dismissCommonOverlays(context.page);
-
-    if (await this.isLoggedOut(context.page)) {
-      context.page.off('response', onResponse);
-      logs.push(
-        createApplyLog(
-          'error',
-          `Naukri login required (url=${context.page.url()}). Re-export APPLY_SESSIONS_NAUKRI_STORAGE_STATE_PATH while logged in.`,
-        ),
+    if (!context.skipSessionWarmup) {
+      logs.push(createApplyLog('info', `Warming Naukri session`));
+      await safeGoto(
+        context.page,
+        'https://www.naukri.com/mnjuser/homepage',
+        logs,
+        'Naukri homepage',
       );
-      return { listings: [], logs };
+      await context.page.waitForTimeout(1000).catch(() => undefined);
+      await this.dismissCommonOverlays(context.page);
+
+      if (await this.isLoggedOut(context.page)) {
+        context.page.off('response', onResponse);
+        logs.push(
+          createApplyLog(
+            'error',
+            `Naukri login required (url=${context.page.url()}). Re-export APPLY_SESSIONS_NAUKRI_STORAGE_STATE_PATH while logged in.`,
+          ),
+        );
+        return { listings: [], logs };
+      }
     }
 
     logs.push(createApplyLog('info', `Opening Naukri page: ${searchUrl}`));
-    await context.page.goto(searchUrl, {
-      waitUntil: 'domcontentloaded',
-      timeout: getNavigationTimeoutMs(),
-    });
+    await safeGoto(context.page, searchUrl, logs, 'Naukri listings');
     await context.page
       .waitForLoadState('networkidle', { timeout: getNetworkIdleTimeoutMs() })
       .catch(() => undefined);
@@ -358,20 +359,28 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
     await context.page.waitForTimeout(useRecommended ? 3500 : 1500).catch(() => undefined);
     await this.dismissCommonOverlays(context.page);
 
-    // Recommended page often has tabs (e.g. "Jobs", "Companies"). Prefer Jobs.
     if (useRecommended) {
-      await this.clickFirstMatching(
-        context.page,
-        [
-          'a:has-text("Jobs")',
-          'button:has-text("Jobs")',
-          '[role="tab"]:has-text("Jobs")',
-          'a:has-text("Recommended")',
-        ],
-        logs,
-        'Recommended Jobs tab',
-      );
-      await context.page.waitForTimeout(1500).catch(() => undefined);
+      // Wait for the modern recommended dashboard (NOT classic SRP).
+      await context.page
+        .getByText(/Recommended jobs for you/i)
+        .first()
+        .waitFor({ state: 'visible', timeout: 15000 })
+        .catch(() => undefined);
+
+      // Tabs are Applies / Profile / Preferences / You might like.
+      // Do NOT click header "Jobs" — that navigates away from recommendedjobs.
+      const appliesTab = context.page
+        .locator('[role="tab"], button, a, div')
+        .filter({ hasText: /^Applies/i })
+        .first();
+      if ((await appliesTab.count()) > 0) {
+        const visible = await appliesTab.isVisible().catch(() => false);
+        if (visible) {
+          await appliesTab.click({ timeout: 3000 }).catch(() => undefined);
+          logs.push(createApplyLog('info', 'Clicked Applies tab'));
+          await context.page.waitForTimeout(2000).catch(() => undefined);
+        }
+      }
     }
 
     for (let i = 0; i < 5; i += 1) {
@@ -379,63 +388,87 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
       await context.page.waitForTimeout(500).catch(() => undefined);
     }
 
+    const listings: ApplyListingCandidate[] = [];
+
+    if (useRecommended) {
+      const fromRecommended = await scrapeNaukriRecommendedCards(
+        context.page,
+        context.limit,
+      );
+      listings.push(...fromRecommended);
+      logs.push(
+        createApplyLog(
+          'info',
+          `Naukri recommended card scrape collected ${fromRecommended.length} listings`,
+        ),
+      );
+    }
+
     const cardSelector =
       '.srp-jobtuple-wrapper, .jobTuple, article.jobTuple, .cust-job-tuple, .styles_job-tuple-wrapper__, [class*="jobTuple"], [class*="job-tuple"], [class*="JobCard"], [class*="jobCard"], article[data-job-id], div[data-job-id], li[data-job-id], .list .row, .job-list-item, [class*="tuple"]';
 
-    await context.page
-      .locator(cardSelector)
-      .first()
-      .waitFor({ state: 'visible', timeout: 15000 })
-      .catch(() => undefined);
+    if (listings.length === 0) {
+      await context.page
+        .locator(cardSelector)
+        .first()
+        .waitFor({ state: 'visible', timeout: 8000 })
+        .catch(() => undefined);
 
-    const listings: ApplyListingCandidate[] = [];
-    const cards = context.page.locator(cardSelector);
-    const count = await cards.count();
-    logs.push(
-      createApplyLog(
-        'info',
-        `Naukri DOM after load: url=${context.page.url()} cardCount=${count} apiHits=${apiListings.length}`,
-      ),
-    );
+      const cards = context.page.locator(cardSelector);
+      const count = await cards.count();
+      logs.push(
+        createApplyLog(
+          'info',
+          `Naukri DOM after load: url=${context.page.url()} cardCount=${count} apiHits=${apiListings.length}`,
+        ),
+      );
 
-    for (let index = 0; index < count && listings.length < context.limit; index += 1) {
-      const card = cards.nth(index);
-      const title = (
-        await card
-          .locator(
-            'a.title, .title a, .title, a[class*="title"], .jobTitle a, a[href*="job-listings"], a[href*="/job-detail"], a[href*="/job/"]',
-          )
-          .first()
-          .innerText()
-          .catch(() => '')
-      ).trim();
-      const company = (
-        await card
-          .locator(
-            '.comp-name, .companyInfo a, .subTitle, a[class*="company"], [class*="comp-name"], [class*="companyName"]',
-          )
-          .first()
-          .innerText()
-          .catch(() => '')
-      ).trim();
-      const href =
-        (await card
-          .locator(
-            'a.title, a[href*="job-listings"], a[href*="/job-detail"], a[href*="/job/"], a[href*="job"]',
-          )
-          .first()
-          .getAttribute('href')
-          .catch(() => null)) ?? null;
-      if (!title || !href) {
-        continue;
+      for (let index = 0; index < count && listings.length < context.limit; index += 1) {
+        const card = cards.nth(index);
+        const title = (
+          await card
+            .locator(
+              'a.title, .title a, .title, a[class*="title"], .jobTitle a, a[href*="job-listings"], a[href*="/job-detail"], a[href*="/job/"]',
+            )
+            .first()
+            .innerText()
+            .catch(() => '')
+        ).trim();
+        const company = (
+          await card
+            .locator(
+              '.comp-name, .companyInfo a, .subTitle, a[class*="company"], [class*="comp-name"], [class*="companyName"]',
+            )
+            .first()
+            .innerText()
+            .catch(() => '')
+        ).trim();
+        const href =
+          (await card
+            .locator(
+              'a.title, a[href*="job-listings"], a[href*="/job-detail"], a[href*="/job/"], a[href*="job"]',
+            )
+            .first()
+            .getAttribute('href')
+            .catch(() => null)) ?? null;
+        if (!title || !href) {
+          continue;
+        }
+        listings.push({
+          title,
+          company: company || 'Unknown company',
+          url: href.startsWith('http') ? href : `https://www.naukri.com${href}`,
+          easyApply: true,
+          description: `${title} at ${company || 'Unknown company'}`,
+        });
       }
-      listings.push({
-        title,
-        company: company || 'Unknown company',
-        url: href.startsWith('http') ? href : `https://www.naukri.com${href}`,
-        easyApply: true,
-        description: `${title} at ${company || 'Unknown company'}`,
-      });
+    } else {
+      logs.push(
+        createApplyLog(
+          'info',
+          `Naukri DOM after load: url=${context.page.url()} recommendedCards=${listings.length} apiHits=${apiListings.length}`,
+        ),
+      );
     }
 
     if (listings.length === 0) {
@@ -460,22 +493,6 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
     }
 
     if (listings.length === 0) {
-      // Last resort: classic search URL even when recommended was requested.
-      if (useRecommended) {
-        logs.push(
-          createApplyLog(
-            'warning',
-            'Recommended page returned 0 jobs; falling back to Naukri search URL',
-          ),
-        );
-        context.page.off('response', onResponse);
-        return this.collectListings({
-          ...context,
-          query: context.query?.trim() || 'software engineer',
-          naukriMode: 'search',
-        });
-      }
-
       const screenshotPath = await captureDiagnosticScreenshot(
         context.page,
         'naukri-empty',
@@ -500,10 +517,13 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
     if (
       url.includes('/nlogin') ||
       url.includes('mnjuser/login') ||
-      url.includes('/login') ||
-      url.includes('register')
+      (url.includes('/login') && !url.includes('recommended') && !url.includes('mnjuser'))
     ) {
       return true;
+    }
+    // Recommended dashboard can include modal password fields; URL is authoritative.
+    if (url.includes('recommendedjobs') || url.includes('mnjuser')) {
+      return false;
     }
     const passwordVisible = await page
       .locator('input[type="password"]')
@@ -524,7 +544,17 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
     }
 
     const checkboxes = context.page.locator(
-      'input[type="checkbox"][id*="job" i], .jobTuple input[type="checkbox"], .srp-jobtuple-wrapper input[type="checkbox"], [class*="jobTuple"] input[type="checkbox"], [class*="tuple"] input[type="checkbox"]',
+      [
+        'input[type="checkbox"][id*="job" i]',
+        '.jobTuple input[type="checkbox"]',
+        '.srp-jobtuple-wrapper input[type="checkbox"]',
+        '[class*="jobTuple"] input[type="checkbox"]',
+        '[class*="tuple"] input[type="checkbox"]',
+        // Modern recommended dashboard: checkbox on each card (Applies tab).
+        'main input[type="checkbox"]',
+        '[class*="recommend"] input[type="checkbox"]',
+        '[class*="job"] input[type="checkbox"]',
+      ].join(', '),
     );
     const checkboxCount = await checkboxes.count();
     if (checkboxCount === 0) {
@@ -664,6 +694,174 @@ function getNavigationTimeoutMs() {
 
 function getNetworkIdleTimeoutMs() {
   return Number(process.env.APPLY_SESSIONS_NETWORK_IDLE_TIMEOUT_MS ?? 8000);
+}
+
+async function safeGoto(
+  page: Page,
+  url: string,
+  logs: ReturnType<typeof createApplyLog>[],
+  label: string,
+) {
+  try {
+    await page.goto(url, {
+      waitUntil: 'domcontentloaded',
+      timeout: getNavigationTimeoutMs(),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (/has been closed|Target closed|Browser has been closed/i.test(message)) {
+      throw new Error(
+        `${label}: browser/page was closed during navigation. Do not close the Playwright window while a session is Running. If Chrome crashed, set APPLY_SESSIONS_USE_CHROMIUM=true and retry.`,
+      );
+    }
+    logs.push(createApplyLog('error', `${label} navigation failed: ${message}`));
+    throw error;
+  }
+}
+
+async function scrapeNaukriRecommendedCards(page: Page, limit: number) {
+  const raw = await page
+    .evaluate(() => {
+      const skipText =
+        /hide|save|apply|days ago|yrs|not disclosed|preferred|preferences|recommended jobs|you can select|search jobs/i;
+
+      const checkboxes = Array.from(
+        document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
+      ).filter((input) => {
+        const rect = input.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0 && rect.top > 80;
+      });
+
+      const results: Array<{
+        title: string;
+        company: string;
+        href: string;
+        externalId?: string;
+      }> = [];
+
+      for (const checkbox of checkboxes) {
+        let card: HTMLElement | null = checkbox.parentElement;
+        for (let depth = 0; depth < 8 && card; depth += 1) {
+          const text = (card.innerText || '').trim();
+          if (text.length > 40 && /yrs|not disclosed|ago|hide|save/i.test(text)) {
+            break;
+          }
+          card = card.parentElement;
+        }
+        if (!card) {
+          continue;
+        }
+
+        const link =
+          card.querySelector<HTMLAnchorElement>(
+            'a[href*="job-listings"], a[href*="/job-detail"], a[href*="/job/"], a[href*="jid="], a[href*="jobId"]',
+          ) ||
+          Array.from(card.querySelectorAll<HTMLAnchorElement>('a[href]')).find(
+            (anchor) => {
+              const href = anchor.getAttribute('href') || '';
+              const label = (anchor.innerText || '').trim();
+              return (
+                label.length >= 3 &&
+                !skipText.test(label) &&
+                !/naukri\.com\/?(mnjuser)?\/?$|logout|login|register/i.test(href)
+              );
+            },
+          );
+
+        const heading =
+          card.querySelector('h2, h3, [class*="title" i], [class*="Title"]') ||
+          link;
+
+        const title = (
+          (heading?.textContent || link?.innerText || '').replace(/\s+/g, ' ').trim()
+        );
+        if (!title || title.length < 3 || skipText.test(title)) {
+          continue;
+        }
+
+        // Company is usually the next substantial line under the title.
+        const lines = (card.innerText || '')
+          .split('\n')
+          .map((line) => line.replace(/\s+/g, ' ').trim())
+          .filter(Boolean);
+        const titleIndex = lines.findIndex(
+          (line) => line === title || line.startsWith(title),
+        );
+        let company = 'Unknown company';
+        if (titleIndex >= 0) {
+          for (let i = titleIndex + 1; i < Math.min(titleIndex + 4, lines.length); i += 1) {
+            const candidate = lines[i];
+            if (
+              !candidate ||
+              skipText.test(candidate) ||
+              /^\d+(\.\d+)?$/.test(candidate) ||
+              candidate.length < 2
+            ) {
+              continue;
+            }
+            // Strip trailing rating fragments like "3.7  23465 Reviews"
+            company = candidate
+              .replace(/\d+(\.\d+)?\s+\d+\s*Reviews?/i, '')
+              .replace(/\d+(\.\d+)?$/, '')
+              .trim();
+            if (company) {
+              break;
+            }
+          }
+        }
+
+        const href = link?.getAttribute('href') || '';
+        const idAttr =
+          checkbox.getAttribute('id') ||
+          checkbox.getAttribute('value') ||
+          checkbox.getAttribute('name') ||
+          card.getAttribute('data-job-id') ||
+          '';
+
+        results.push({
+          title,
+          company: company || 'Unknown company',
+          href,
+          externalId: idAttr || undefined,
+        });
+      }
+
+      return results;
+    })
+    .catch(() => [] as Array<{ title: string; company: string; href: string; externalId?: string }>);
+
+  const listings: ApplyListingCandidate[] = [];
+  for (const item of raw) {
+    if (listings.length >= limit) {
+      break;
+    }
+    let url = item.href?.trim() || '';
+    if (url && !url.startsWith('http')) {
+      url = `https://www.naukri.com${url.startsWith('/') ? '' : '/'}${url}`;
+    }
+    if (!url && item.externalId) {
+      const digits = item.externalId.replace(/\D+/g, '');
+      if (digits) {
+        url = `https://www.naukri.com/job-listings-${digits}`;
+      }
+    }
+    if (!url) {
+      // Keep a stable page-local URL so bulk apply can still select by title later.
+      url = `https://www.naukri.com/mnjuser/recommendedjobs#${encodeURIComponent(item.title)}`;
+    }
+    if (listings.some((listing) => listing.title === item.title && listing.company === item.company)) {
+      continue;
+    }
+    listings.push({
+      title: item.title,
+      company: item.company,
+      url,
+      externalId: item.externalId,
+      easyApply: true,
+      description: `${item.title} at ${item.company}`,
+    });
+  }
+  return listings;
 }
 
 async function scrapeNaukriAnchorsFromDom(page: Page, limit: number) {
