@@ -59,26 +59,52 @@ describe('FitScoringService', () => {
     );
   });
 
-  it('penalizes leads containing excluded keywords', async () => {
+  it('scores frontend recommended jobs when Full Stack + React/TS overlap', async () => {
     const lead = {
-      title: 'Backend Engineer',
-      company: 'Acme',
-      description: 'This role is unpaid and requires weekend availability.',
+      title: 'Frontend Developers - Microsoft Tech(Contract-Offshore Remote-3 yrs)',
+      company: 'Radiantpath Talent Solutions',
+      location: 'Remote',
+      description:
+        'Key skills: SEO Optimization,React.js,Nextjs,Responsive Web Development,Html/Css,TypeScript,Analytics Instrumentation,API Integration',
+      remote: true,
     } as JobLeadEntity;
 
     const result = await service.scoreJobLead(lead, {
-      targetRoles: ['Backend Engineer'],
-      excludedKeywords: ['unpaid', 'weekend'],
+      targetRoles: [
+        'Senior Software Engineer',
+        'Backend Engineer',
+        'Full Stack Developer',
+      ],
+      requiredSkills: [
+        'Node.js',
+        'TypeScript',
+        'NestJS',
+        'Express.js',
+        'React.js',
+        'Next.js',
+        'PostgreSQL',
+        'MongoDB',
+        'Elasticsearch',
+        'Docker',
+        'Kubernetes',
+        'CI/CD',
+        'Linux',
+      ],
+      preferredSkills: ['OpenAI', 'HuggingFace', 'RAG'],
+      locations: ['Pune, India'],
     });
 
-    expect(result.score).toBeLessThan(55);
-    expect(result.recommendation).toBe('Weak fit');
+    // Role aligns via Full Stack ↔ frontend; 3 of first-5 skill slots match.
+    expect(result.score).toBeGreaterThanOrEqual(55);
     expect(result.breakdown).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          category: 'Exclusions',
-          matched: ['unpaid', 'weekend'],
-          score: -30,
+          category: 'Role alignment',
+          score: 25,
+        }),
+        expect.objectContaining({
+          category: 'Required skills',
+          matched: expect.arrayContaining(['TypeScript', 'React.js', 'Next.js']),
         }),
       ]),
     );

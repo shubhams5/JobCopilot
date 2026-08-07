@@ -145,7 +145,16 @@ export class FitScoringService {
       engineer: ['developer', 'dev', 'programmer'],
       developer: ['engineer', 'dev', 'programmer'],
       backend: ['back-end', 'back end', 'server', 'api', 'node'],
-      fullstack: ['full-stack', 'full stack'],
+      full: ['frontend', 'front-end', 'front end', 'full-stack', 'full stack', 'react'],
+      fullstack: [
+        'full-stack',
+        'full stack',
+        'frontend',
+        'front-end',
+        'front end',
+        'react',
+      ],
+      stack: ['frontend', 'front-end', 'front end', 'full-stack', 'full stack'],
     };
     const expandedTitle = ` ${titleText} `;
     const synonymHits = roleTokens.filter((token) => {
@@ -173,7 +182,10 @@ export class FitScoringService {
     }
 
     const matched = this.findMatches(searchableText, requiredSkills);
-    const score = Math.round((matched.length / requiredSkills.length) * 30);
+    // Cap denominator so long skill lists (backend+frontend+devops) do not
+    // bury real overlap like React.js + TypeScript + Next.js on a JD.
+    const denominator = Math.min(requiredSkills.length, 5);
+    const score = Math.round(Math.min(1, matched.length / denominator) * 30);
 
     return {
       category: 'Required skills',
@@ -298,7 +310,21 @@ export class FitScoringService {
   }
 
   private findMatches(searchableText: string, terms: string[]) {
-    return terms.filter((term) => searchableText.includes(term.toLowerCase()));
+    const haystack = this.normalizeMatchText(searchableText);
+    return terms.filter((term) =>
+      haystack.includes(this.normalizeMatchText(term)),
+    );
+  }
+
+  private normalizeMatchText(value: string) {
+    return value
+      .toLowerCase()
+      .replace(/node\.?\s*js/g, 'nodejs')
+      .replace(/react\.?\s*js/g, 'reactjs')
+      .replace(/next\.?\s*js/g, 'nextjs')
+      .replace(/[^a-z0-9+#]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
   }
 
   private getRecommendation(score: number): FitScoreRecommendation {

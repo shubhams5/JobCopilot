@@ -1227,12 +1227,46 @@ export class ApplySessionsService {
       };
     }
 
+    // Title may be frontend-only while tagsAndSkills still overlap the profile
+    // (e.g. React.js + TypeScript + Next.js). Let clear skill overlap through.
+    const requiredSkillHits = this.countRequiredSkillHits(
+      listing,
+      criteria.requiredSkills ?? [],
+    );
+    if (
+      requiredSkillHits >= 2 &&
+      !this.isWrongStackTitle(listing.title, criteria.requiredSkills ?? [])
+    ) {
+      item.fitScore = fitScore.score;
+      return {
+        eligible: true,
+        jobLead: jobLead as JobLeadEntity,
+        fitScore: fitScore.score,
+        reason: undefined as string | undefined,
+      };
+    }
+
     return {
       eligible: false,
       jobLead: jobLead as JobLeadEntity,
       fitScore: fitScore.score,
       reason: `Fit score ${fitScore.score} below minimum ${session.criteria.minFitScore}`,
     };
+  }
+
+  private countRequiredSkillHits(
+    listing: ApplyListingCandidate,
+    requiredSkills: string[],
+  ) {
+    if (requiredSkills.length === 0) {
+      return 0;
+    }
+    const haystack = this.normalizeSkillText(
+      [listing.title, listing.company, listing.description ?? ''].join(' '),
+    );
+    return requiredSkills.filter((skill) =>
+      haystack.includes(this.normalizeSkillText(skill)),
+    ).length;
   }
 
   private isThinJobDescription(listing: ApplyListingCandidate) {
@@ -1272,7 +1306,10 @@ export class ApplySessionsService {
           return /back-?end|node|nest|api/.test(titleText);
         }
         if (token === 'fullstack' || token === 'full') {
-          return /full\s*-?\s*stack/.test(titleText);
+          return /full\s*-?\s*stack|frontend|front-?end|react/.test(titleText);
+        }
+        if (token === 'stack') {
+          return /full\s*-?\s*stack|frontend|front-?end/.test(titleText);
         }
         return false;
       });
@@ -1328,8 +1365,8 @@ export class ApplySessionsService {
   }
 
   /**
-   * Lightweight gate so Naukri recommended / search_only cannot apply pure mismatches
-   * (e.g. React-only roles when profile targets Backend/Node).
+   * Lightweight gate so Naukri recommended / search_only cannot apply pure mismatches.
+   * Does NOT hard-reject frontend titles when the profile lists React/Next/frontend skills.
    */
   private passesRoleSkillGate(
     session: ApplySessionEntity,
@@ -1355,6 +1392,16 @@ export class ApplySessionsService {
     }
 
     const title = listing.title;
+    const profileHasFrontend = skills.some((skill) =>
+      /react|next\.?js|angular|vue|frontend|html|css/i.test(skill),
+    );
+
+    const haystack = this.normalizeSkillText(
+      [listing.title, listing.company, listing.description ?? ''].join(' '),
+    );
+    const skillHits = skills.filter((skill) =>
+      haystack.includes(this.normalizeSkillText(skill)),
+    );
 
     // Hard rejects — clear mismatches for a Node/TS backend-leaning profile.
     if (
@@ -1367,7 +1414,7 @@ export class ApplySessionsService {
       };
     }
 
-    const frontendOnly =
+    const frontendOnlyTitle =
       /\breact(\.js| js)?\b|\bangular\b|\bvue(\.js)?\b|\bfrontend\b|\bui\/ux\b|\bui developer\b/i.test(
         title,
       ) &&
@@ -1375,7 +1422,13 @@ export class ApplySessionsService {
         title,
       );
 
-    if (frontendOnly) {
+    // Only skip frontend titles with zero skill overlap and no frontend in profile.
+    // TCS "React JS Developer" / "Frontend Developers…" with React+TS tags must pass.
+    if (
+      frontendOnlyTitle &&
+      !profileHasFrontend &&
+      skillHits.length === 0
+    ) {
       return {
         eligible: false,
         reason: `Skipped unrelated frontend role: ${title}`,
@@ -1387,20 +1440,13 @@ export class ApplySessionsService {
       return { eligible: true };
     }
 
-    const haystack = [
-      listing.title,
-      listing.company,
-      listing.description ?? '',
-    ]
-      .join(' ')
-      .toLowerCase();
-
-    const skillTokens = skills
-      .map((skill) => skill.toLowerCase().replace(/[^a-z0-9+#.]/g, ' ').trim())
-      .filter((skill) => skill.length >= 2);
-    const skillHits = skillTokens.filter((skill) => haystack.includes(skill));
-
+    // Skill overlap from tagsAndSkills / JD (e.g. React.js + TypeScript on a frontend title).
     if (skillHits.length >= 2) {
+      return { eligible: true };
+    }
+
+    // Frontend title + profile has frontend skills + at least one skill hit → let fit_score decide.
+    if (frontendOnlyTitle && (profileHasFrontend || skillHits.length >= 1)) {
       return { eligible: true };
     }
 
@@ -1417,6 +1463,17 @@ export class ApplySessionsService {
     }
 
     return { eligible: true };
+  }
+
+  private normalizeSkillText(value: string) {
+    return value
+      .toLowerCase()
+      .replace(/node\.?\s*js/g, 'nodejs')
+      .replace(/react\.?\s*js/g, 'reactjs')
+      .replace(/next\.?\s*js/g, 'nextjs')
+      .replace(/[^a-z0-9+#]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
   }
 
   private async createQueuedItem(
