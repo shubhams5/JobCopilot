@@ -98,6 +98,7 @@ export class ApplySessionsService {
     this.validateCreateDto(dto, mode, queries, Boolean(fitCriteria));
 
     if (
+      dto.executionMode !== 'extension' &&
       (dto.source === 'linkedin' || dto.source === 'naukri') &&
       !this.browserContextService.resolveStorageStatePath(dto.source)
     ) {
@@ -146,6 +147,7 @@ export class ApplySessionsService {
         relevanceMode,
         minFitScore: dto.minFitScore ?? 70,
         naukriMode: dto.naukriMode ?? 'search',
+        executionMode: dto.executionMode ?? 'playwright',
         fitCriteria,
         requireCoverLetter,
         jobTitle: dto.jobTitle,
@@ -174,6 +176,19 @@ export class ApplySessionsService {
       status: 'Pending',
       message: 'Apply session created',
     });
+
+    if ((dto.executionMode ?? 'playwright') === 'extension') {
+      saved.status = 'Running';
+      saved.logs = [
+        ...saved.logs,
+        createApplyLog(
+          'info',
+          'Extension execution mode — waiting for in-browser assist (no Playwright)',
+        ),
+      ];
+      await this.sessionsRepository.save(saved);
+      return this.findOne(saved.id);
+    }
 
     void this.runSession(saved.id).catch(async (error) => {
       await this.failSession(saved.id, readErrorMessage(error));
@@ -515,6 +530,18 @@ export class ApplySessionsService {
     try {
       const session = await this.requireSession(sessionId);
       if (session.status === 'Cancelled') {
+        return;
+      }
+
+      if (session.criteria.executionMode === 'extension') {
+        session.logs = [
+          ...session.logs,
+          createApplyLog(
+            'info',
+            'Skipping Playwright — session uses extension execution mode',
+          ),
+        ];
+        await this.sessionsRepository.save(session);
         return;
       }
 

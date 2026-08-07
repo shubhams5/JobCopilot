@@ -227,6 +227,26 @@ Naukri only allows selecting **5 jobs per Apply click**. Sessions with `limit > 
 
 **Relevance vs Naukri Mode:** Relevance (`fit_score` / `search_only`) only controls filtering after discovery. **Naukri Mode** chooses the page: `recommended` opens Recommended jobs; `search` runs keyword search from Search Queries.
 
+#### Browser extension API
+
+Set `JOBCOPILOT_EXTENSION_TOKEN` (required for `/extension/*`). Clients send `Authorization: Bearer <token>`.
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| `GET` | `/extension/health` | Token + connectivity check |
+| `POST` | `/extension/analyze` | JD analyze + fit |
+| `POST` | `/extension/fit-score` | Fit score vs Candidate Memory |
+| `POST` | `/extension/summarize` | Short job summary |
+| `POST` | `/extension/map-fields` | Map `NormalizedField[]` → answers |
+| `POST` | `/extension/assist-sessions` | Create `executionMode: extension` session |
+| `POST` | `/extension/assist-sessions/:id/fields` | Ingest detected fields + suggestions |
+| `GET` | `/extension/assist-sessions/:id` | Assist progress |
+| `POST` | `/extension/assist-sessions/:id/confirm-fill` | User confirmed answers (no ATS submit) |
+| `POST` | `/extension/save-job` | Create job lead |
+| `POST` | `/extension/track` | Create application |
+
+See [`apps/extension/README.md`](../extension/README.md).
+
 #### Naukri search tips
 
 Search builds live SEO URLs (`…-jobs-in-pune?k=…&l=pune&experience=N`) and waits for `jobapi/v3/search`. Experience years come from Candidate Memory `totalExperienceMonths` (e.g. 72 months → `experience=5`).

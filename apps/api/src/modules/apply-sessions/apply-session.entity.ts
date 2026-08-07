@@ -34,6 +34,8 @@ export type ApplyRelevanceMode = 'fit_score' | 'search_only';
 
 export type NaukriApplyMode = 'search' | 'recommended';
 
+export type ApplyExecutionMode = 'playwright' | 'extension';
+
 export type ApplySessionCriteria = {
   mode?: ApplySessionMode;
   jobUrl?: string;
@@ -49,6 +51,8 @@ export type ApplySessionCriteria = {
   jobTitle?: string;
   companyName?: string;
   jobDescription?: string;
+  /** playwright = dashboard automation; extension = in-browser assist */
+  executionMode?: ApplyExecutionMode;
 };
 
 export type ApplySessionStats = {

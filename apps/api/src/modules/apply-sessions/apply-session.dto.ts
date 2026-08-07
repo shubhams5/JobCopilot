@@ -137,6 +137,10 @@ export class CreateApplySessionDto {
   naukriMode?: NaukriApplyMode;
 
   @IsOptional()
+  @IsIn(['playwright', 'extension'])
+  executionMode?: 'playwright' | 'extension';
+
+  @IsOptional()
   @ValidateNested()
   @Type(() => FitScoreCriteriaDto)
   fitCriteria?: FitScoreCriteriaDto;

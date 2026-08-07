@@ -37,6 +37,11 @@ import { ResumeSelectorService } from './resume-selector.service';
     ApplyProgressHub,
     ApplyBrowserContextService,
   ],
-  exports: [ApplySessionsService],
+  exports: [
+    ApplySessionsService,
+    AiFieldMapperService,
+    CoverLetterService,
+    ApplyProgressHub,
+  ],
 })
 export class ApplySessionsModule {}

@@ -5,7 +5,11 @@
       "persistent": true
     },
     "build": {
-      "outputs": ["dist/**", ".next/**"]
+      "outputs": ["dist/**", ".next/**", ".output/**"]
+    },
+    "zip": {
+      "dependsOn": ["build"],
+      "outputs": [".output/**"]
     }
   }
 }

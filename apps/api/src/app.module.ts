@@ -14,6 +14,7 @@ import { ApplySessionsModule } from './modules/apply-sessions/apply-sessions.mod
 import { CandidateProfileModule } from './modules/candidate-profile/candidate-profile.module';
 import { CandidateMemoryModule } from './modules/candidate-memory/candidate-memory.module';
 import { JdAnalysisModule } from './modules/jd-analysis/jd-analysis.module';
+import { ExtensionModule } from './modules/extension/extension.module';
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { JdAnalysisModule } from './modules/jd-analysis/jd-analysis.module';
     CandidateProfileModule,
     CandidateMemoryModule,
     JdAnalysisModule,
+    ExtensionModule,
   ],
 })
 export class AppModule {}
