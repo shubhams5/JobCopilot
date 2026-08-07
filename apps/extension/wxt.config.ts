@@ -41,5 +41,11 @@ export default defineConfig({
         '128': 'icons/icon-128.png',
       },
     },
+    web_accessible_resources: [
+      {
+        resources: ['icons/*'],
+        matches: ['<all_urls>'],
+      },
+    ],
   },
 });

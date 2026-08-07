@@ -1,4 +1,11 @@
-import { useCallback, useMemo, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+} from 'react';
 import { apiRequest } from '../shared/api-client';
 import type {
   ApplyFieldAnswer,
@@ -8,8 +15,12 @@ import type {
   NormalizedField,
   ProgressStep,
 } from '../shared/types';
-import { detectFormFields, fillFormFields } from '../form/detect-fill';
-import { mapSiteToApplySource } from '../sites/detect';
+import {
+  detectFormFieldsWithRetry,
+  fillFormFields,
+  installClickShield,
+} from '../form/detect-fill';
+import { extractJobPageMeta, mapSiteToApplySource } from '../sites/detect';
 
 type Props = {
   job: JobPageMeta;
@@ -19,6 +30,14 @@ function confidenceFor(source: ApplyFieldAnswer['source']): number {
   if (source === 'memory' || source === 'lexicon') return 0.92;
   if (source === 'user') return 1;
   return 0.65;
+}
+
+function iconUrl(file: string) {
+  try {
+    return browser.runtime.getURL(`icons/${file}`);
+  } catch {
+    return '';
+  }
 }
 
 function ProgressList({ steps }: { steps: ProgressStep[] }) {
@@ -40,7 +59,9 @@ function ProgressList({ steps }: { steps: ProgressStep[] }) {
   );
 }
 
-export function JobCopilotWidget({ job }: Props) {
+export function JobCopilotWidget({ job: initialJob }: Props) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [job, setJob] = useState(initialJob);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -51,67 +72,90 @@ export function JobCopilotWidget({ job }: Props) {
   const [coverLetter, setCoverLetter] = useState('');
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [reviewMode, setReviewMode] = useState(false);
+  const logo = useMemo(() => iconUrl('icon-48.png'), []);
 
-  const updateStep = useCallback((id: string, status: ProgressStep['status'], label?: string) => {
-    setSteps((current) => {
-      const existing = current.find((s) => s.id === id);
-      if (!existing) {
-        return [...current, { id, label: label || id, status }];
-      }
-      return current.map((s) =>
-        s.id === id ? { ...s, status, label: label || s.label } : s,
-      );
-    });
+  useEffect(() => {
+    if (rootRef.current) {
+      installClickShield(rootRef.current);
+    }
   }, []);
 
-  const run = useCallback(
-    async (label: string, fn: () => Promise<string>) => {
-      setBusy(label);
-      setError(null);
-      setResult(null);
-      try {
-        const message = await fn();
-        setResult(message);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
-      } finally {
-        setBusy(null);
-      }
+  const refreshJob = useCallback(() => {
+    const latest = extractJobPageMeta();
+    if (latest) {
+      setJob(latest);
+      return latest;
+    }
+    return job;
+  }, [job]);
+
+  const updateStep = useCallback(
+    (id: string, status: ProgressStep['status'], label?: string) => {
+      setSteps((current) => {
+        const existing = current.find((s) => s.id === id);
+        if (!existing) {
+          return [...current, { id, label: label || id, status }];
+        }
+        return current.map((s) =>
+          s.id === id ? { ...s, status, label: label || s.label } : s,
+        );
+      });
     },
     [],
   );
 
-  const analyze = () =>
-    run('analyze', async () => {
+  const run = useCallback(async (label: string, fn: () => Promise<string>) => {
+    setBusy(label);
+    setError(null);
+    setResult(null);
+    try {
+      const message = await fn();
+      setResult(message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const analyze = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const current = refreshJob();
+    void run('analyze', async () => {
       const data = await apiRequest<{
         fitScore?: number;
         recommendation?: string;
         summary?: string;
-        missingSkills?: string[];
-        strengths?: string[];
       }>('/extension/analyze', {
         body: {
-          jobTitle: job.title,
-          companyName: job.company,
-          jobDescription: job.description || `${job.title} at ${job.company}`,
-          source: job.sourceLabel,
+          jobTitle: current.title,
+          companyName: current.company,
+          jobDescription:
+            current.description || `${current.title} at ${current.company}`,
+          source: current.sourceLabel,
         },
       });
       return `Fit ${data.fitScore ?? '—'} · ${data.recommendation ?? 'Analyzed'}\n${data.summary ?? ''}`;
     });
+  };
 
-  const fitScore = () =>
-    run('fit', async () => {
+  const fitScore = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const current = refreshJob();
+    void run('fit', async () => {
       const data = await apiRequest<{
         fitScore?: number;
         recommendation?: string;
         missingSkills?: string[];
       }>('/extension/fit-score', {
         body: {
-          jobTitle: job.title,
-          companyName: job.company,
-          jobDescription: job.description || `${job.title} at ${job.company}`,
-          source: job.sourceLabel,
+          jobTitle: current.title,
+          companyName: current.company,
+          jobDescription:
+            current.description || `${current.title} at ${current.company}`,
+          source: current.sourceLabel,
         },
       });
       const missing = data.missingSkills?.length
@@ -119,53 +163,74 @@ export function JobCopilotWidget({ job }: Props) {
         : '';
       return `Fit score ${data.fitScore ?? '—'} · ${data.recommendation ?? ''}${missing}`;
     });
+  };
 
-  const summarize = () =>
-    run('summary', async () => {
+  const summarize = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const current = refreshJob();
+    void run('summary', async () => {
       const data = await apiRequest<{ summary: string }>('/extension/summarize', {
         body: {
-          description: job.description || `${job.title} at ${job.company}`,
+          description:
+            current.description || `${current.title} at ${current.company}`,
         },
       });
       return data.summary;
     });
+  };
 
-  const saveJob = () =>
-    run('save', async () => {
+  const saveJob = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const current = refreshJob();
+    void run('save', async () => {
       const data = await apiRequest<{ id: string }>('/extension/save-job', {
         body: {
-          title: job.title,
-          company: job.company,
-          url: job.url,
-          location: job.location,
-          description: job.description,
-          site: job.site,
+          title: current.title,
+          company: current.company,
+          url: current.url,
+          location: current.location,
+          description: current.description,
+          site: current.site,
         },
       });
       return `Saved job lead ${data.id}`;
     });
+  };
 
-  const track = () =>
-    run('track', async () => {
+  const track = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const current = refreshJob();
+    void run('track', async () => {
       const data = await apiRequest<{ id: string }>('/extension/track', {
         body: {
-          company: job.company,
-          role: job.title,
-          jobLink: job.url,
+          company: current.company,
+          role: current.title,
+          jobLink: current.url,
           status: 'Applied',
           notes: 'Tracked from JobCopilot extension',
         },
       });
       return `Application tracked (${data.id})`;
     });
+  };
 
-  const assistApply = () =>
-    run('assist', async () => {
+  const assistApply = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const current = refreshJob();
+    void run('assist', async () => {
       setReviewMode(false);
       setSteps([
         { id: 'session', label: 'Assist session started', status: 'pending' },
         { id: 'detect', label: 'Detect application form', status: 'pending' },
-        { id: 'map', label: 'Map answers from Candidate Memory / AI', status: 'pending' },
+        {
+          id: 'map',
+          label: 'Map answers from Candidate Memory / AI',
+          status: 'pending',
+        },
         { id: 'review', label: 'Waiting for review…', status: 'waiting' },
       ]);
 
@@ -173,28 +238,31 @@ export function JobCopilotWidget({ job }: Props) {
         '/extension/assist-sessions',
         {
           body: {
-            source: mapSiteToApplySource(job.site),
-            jobUrl: job.url,
-            jobTitle: job.title,
-            companyName: job.company,
-            jobDescription: job.description,
+            source: mapSiteToApplySource(current.site),
+            jobUrl: current.url,
+            jobTitle: current.title,
+            companyName: current.company,
+            jobDescription: current.description,
           },
         },
       );
       setSessionId(session.id);
       updateStep('session', 'done', 'Assist session started');
 
-      const detected = detectFormFields();
+      // Wait for Naukri apply drawer / chat questionnaire inputs.
+      const detected = await detectFormFieldsWithRetry(6, 450);
       setFields(detected);
       updateStep(
         'detect',
         detected.length ? 'done' : 'error',
         detected.length
           ? `Detected ${detected.length} fields`
-          : 'No form fields found on this page',
+          : 'No form fields found — open the apply/questions drawer first',
       );
       if (!detected.length) {
-        throw new Error('No application form fields detected on this page.');
+        throw new Error(
+          'No application form fields detected. Open the Naukri questions panel, then click Assist Apply again. JobCopilot never clicks Apply/Submit.',
+        );
       }
 
       const mapped = await apiRequest<MapFieldsResult>(
@@ -211,11 +279,14 @@ export function JobCopilotWidget({ job }: Props) {
       updateStep('map', 'done', 'Suggestions ready');
       updateStep('review', 'waiting', 'Waiting for review…');
       setReviewMode(true);
-      return `Mapped ${withConfidence.length} answers. Review before filling.`;
+      return `Mapped ${withConfidence.length} answers. Review before filling — nothing is submitted.`;
     });
+  };
 
-  const confirmFill = () =>
-    run('fill', async () => {
+  const confirmFill = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    void run('fill', async () => {
       if (!sessionId) throw new Error('No assist session');
       updateStep('review', 'done', 'Review confirmed');
       updateStep('fill', 'pending', 'Filling fields…');
@@ -264,132 +335,143 @@ export function JobCopilotWidget({ job }: Props) {
       } else {
         updateStep('resume', 'done', 'Resume selected / not required');
       }
-      updateStep('submit', 'waiting', 'Never auto-submit — review & submit yourself');
+      updateStep(
+        'submit',
+        'waiting',
+        'Never auto-submit — click Apply on Naukri yourself',
+      );
       return `Filled ${filled.length} fields. Submit the form yourself when ready.`;
     });
-
-  const panel = useMemo(
-    () => (
-      <div className="jc-panel">
-        <header className="jc-header">
-          <div>
-            <p className="jc-eyebrow">JobCopilot</p>
-            <h2>{job.title}</h2>
-            <p className="jc-sub">
-              {job.company}
-              {job.location ? ` · ${job.location}` : ''} · {job.site}
-            </p>
-          </div>
-          <button type="button" className="jc-icon-btn" onClick={() => setOpen(false)}>
-            ×
-          </button>
-        </header>
-
-        <div className="jc-actions">
-          <button type="button" disabled={!!busy} onClick={analyze}>
-            Analyze Job
-          </button>
-          <button type="button" disabled={!!busy} onClick={fitScore}>
-            Fit Score
-          </button>
-          <button type="button" disabled={!!busy} onClick={summarize}>
-            Generate Summary
-          </button>
-          <button type="button" disabled={!!busy} onClick={assistApply}>
-            Assist Apply
-          </button>
-          <button type="button" disabled={!!busy} onClick={saveJob}>
-            Save Job
-          </button>
-          <button type="button" disabled={!!busy} onClick={track}>
-            Track Application
-          </button>
-        </div>
-
-        {steps.length > 0 ? <ProgressList steps={steps} /> : null}
-
-        {reviewMode ? (
-          <div className="jc-review">
-            <h3>Review before fill</h3>
-            <p className="jc-hint">
-              Edit suggestions, then confirm. JobCopilot never clicks Submit.
-            </p>
-            {answers.map((answer, index) => (
-              <label key={answer.fieldId} className="jc-field">
-                <span>
-                  {answer.label}{' '}
-                  <em>
-                    {answer.source} · {Math.round((answer.confidence ?? 0.5) * 100)}%
-                  </em>
-                </span>
-                <input
-                  value={answer.value}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    setAnswers((current) =>
-                      current.map((row, i) =>
-                        i === index
-                          ? { ...row, value, source: 'user', confidence: 1 }
-                          : row,
-                      ),
-                    );
-                  }}
-                />
-              </label>
-            ))}
-            <label className="jc-field">
-              <span>Cover letter</span>
-              <textarea
-                rows={4}
-                value={coverLetter}
-                onChange={(event) => setCoverLetter(event.target.value)}
-              />
-            </label>
-            <button
-              type="button"
-              className="jc-primary"
-              disabled={!!busy}
-              onClick={confirmFill}
-            >
-              Confirm & fill fields
-            </button>
-          </div>
-        ) : null}
-
-        {busy ? <p className="jc-status">Working: {busy}…</p> : null}
-        {error ? <p className="jc-error">{error}</p> : null}
-        {result ? <pre className="jc-result">{result}</pre> : null}
-      </div>
-    ),
-    [
-      answers,
-      assistApply,
-      analyze,
-      busy,
-      confirmFill,
-      coverLetter,
-      error,
-      fitScore,
-      job,
-      result,
-      reviewMode,
-      saveJob,
-      steps,
-      summarize,
-      track,
-    ],
-  );
+  };
 
   return (
-    <div className="jc-root" data-jobcopilot-widget="true">
-      {open ? panel : null}
+    <div
+      ref={rootRef}
+      className="jc-root"
+      data-jobcopilot-widget="true"
+      onClick={(event) => event.stopPropagation()}
+      onMouseDown={(event) => event.stopPropagation()}
+    >
+      {open ? (
+        <div className="jc-panel">
+          <header className="jc-header">
+            <div className="jc-brand">
+              {logo ? (
+                <img className="jc-logo" src={logo} alt="" width={36} height={36} />
+              ) : null}
+              <div>
+                <p className="jc-eyebrow">JobCopilot</p>
+                <h2>{job.title}</h2>
+                <p className="jc-sub">
+                  {job.company}
+                  {job.location ? ` · ${job.location}` : ''} · {job.site}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="jc-icon-btn"
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                setOpen(false);
+              }}
+            >
+              ×
+            </button>
+          </header>
+
+          <div className="jc-actions">
+            <button type="button" disabled={!!busy} onClick={analyze}>
+              Analyze Job
+            </button>
+            <button type="button" disabled={!!busy} onClick={fitScore}>
+              Fit Score
+            </button>
+            <button type="button" disabled={!!busy} onClick={summarize}>
+              Generate Summary
+            </button>
+            <button type="button" disabled={!!busy} onClick={assistApply}>
+              Assist Apply
+            </button>
+            <button type="button" disabled={!!busy} onClick={saveJob}>
+              Save Job
+            </button>
+            <button type="button" disabled={!!busy} onClick={track}>
+              Track Application
+            </button>
+          </div>
+
+          {steps.length > 0 ? <ProgressList steps={steps} /> : null}
+
+          {reviewMode ? (
+            <div className="jc-review">
+              <h3>Review before fill</h3>
+              <p className="jc-hint">
+                Edit suggestions, then confirm. JobCopilot never clicks Apply /
+                Submit.
+              </p>
+              {answers.map((answer, index) => (
+                <label key={answer.fieldId} className="jc-field">
+                  <span>
+                    {answer.label}{' '}
+                    <em>
+                      {answer.source} ·{' '}
+                      {Math.round((answer.confidence ?? 0.5) * 100)}%
+                    </em>
+                  </span>
+                  <input
+                    value={answer.value}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      setAnswers((current) =>
+                        current.map((row, i) =>
+                          i === index
+                            ? { ...row, value, source: 'user', confidence: 1 }
+                            : row,
+                        ),
+                      );
+                    }}
+                  />
+                </label>
+              ))}
+              <label className="jc-field">
+                <span>Cover letter</span>
+                <textarea
+                  rows={4}
+                  value={coverLetter}
+                  onChange={(event) => setCoverLetter(event.target.value)}
+                />
+              </label>
+              <button
+                type="button"
+                className="jc-primary"
+                disabled={!!busy || answers.length === 0}
+                onClick={confirmFill}
+              >
+                Confirm & fill fields
+              </button>
+            </div>
+          ) : null}
+
+          {busy ? <p className="jc-status">Working: {busy}…</p> : null}
+          {error ? <p className="jc-error">{error}</p> : null}
+          {result ? <pre className="jc-result">{result}</pre> : null}
+        </div>
+      ) : null}
+
       <button
         type="button"
         className="jc-fab"
         title="JobCopilot"
-        onClick={() => setOpen((value) => !value)}
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          refreshJob();
+          setOpen((value) => !value);
+        }}
       >
-        JC
+        {logo ? <img src={logo} alt="JobCopilot" width={28} height={28} /> : 'JC'}
       </button>
     </div>
   );

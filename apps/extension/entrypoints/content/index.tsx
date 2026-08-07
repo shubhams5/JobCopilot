@@ -18,20 +18,31 @@ export default defineContentScript({
   ],
   runAt: 'document_idle',
   main() {
-    if (document.getElementById('jobcopilot-root')) {
-      return;
-    }
-    if (!shouldInjectWidget()) {
-      return;
-    }
-    const job = extractJobPageMeta();
-    if (!job) {
-      return;
-    }
+    const mount = () => {
+      if (document.getElementById('jobcopilot-root')) {
+        return;
+      }
+      if (!shouldInjectWidget()) {
+        return;
+      }
+      const job = extractJobPageMeta();
+      if (!job) {
+        return;
+      }
 
-    const host = document.createElement('div');
-    host.id = 'jobcopilot-root';
-    document.documentElement.appendChild(host);
-    ReactDOM.createRoot(host).render(<JobCopilotWidget job={job} />);
+      const host = document.createElement('div');
+      host.id = 'jobcopilot-root';
+      document.documentElement.appendChild(host);
+      ReactDOM.createRoot(host).render(<JobCopilotWidget job={job} />);
+    };
+
+    mount();
+    // Naukri SPA navigations / apply drawer: remount if root removed.
+    const observer = new MutationObserver(() => {
+      if (!document.getElementById('jobcopilot-root') && shouldInjectWidget()) {
+        mount();
+      }
+    });
+    observer.observe(document.documentElement, { childList: true, subtree: true });
   },
 });

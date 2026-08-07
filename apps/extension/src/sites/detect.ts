@@ -77,18 +77,36 @@ function extractLinkedIn(): Partial<JobPageMeta> {
 }
 
 function extractNaukri(): Partial<JobPageMeta> {
+  const title =
+    textOf('.jd-header-title') ||
+    textOf('h1.jd-header-title') ||
+    textOf('[class*="job-title"]') ||
+    textOf('[class*="JobTitle"]') ||
+    textOf('h1') ||
+    // Listing page with apply drawer open — title often in left column header
+    textOf('.styles_jd-header-title__') ||
+    textOf('header h1') ||
+    document.title.replace(/\s*[|\-–].*naukri.*/i, '').trim();
+
   return {
-    title: textOf('h1') || textOf('.jd-header-title') || document.title,
+    title,
     company:
+      textOf('.jd-header-comp-name a') ||
       textOf('.jd-header-comp-name') ||
       textOf('a.comp-name') ||
-      textOf('[class*="company"]') ||
+      textOf('[class*="company-name" i]') ||
+      textOf('[class*="comp-name" i]') ||
       '',
-    location: textOf('.loc') || textOf('[class*="location"]') || '',
+    location:
+      textOf('.locWdth') ||
+      textOf('.loc') ||
+      textOf('[class*="location" i]') ||
+      '',
     description:
       textOf('.job-desc') ||
       textOf('.dang-inner-html') ||
       textOf('#jobDescription') ||
+      textOf('[class*="job-description" i]') ||
       '',
   };
 }
@@ -177,7 +195,11 @@ export function extractJobPageMeta(): JobPageMeta | null {
       break;
   }
 
-  const title = (partial.title || document.title || 'Untitled role').trim();
+  const rawTitle = (partial.title || document.title || '').trim();
+  const title =
+    !rawTitle || /^untitled/i.test(rawTitle) || rawTitle === 'Naukri.com'
+      ? document.title.replace(/\s*[|\-–].*$/, '').trim() || 'Untitled role'
+      : rawTitle;
   const company = (partial.company || url.hostname.replace(/^www\./, '')).trim();
   const description = (partial.description || '').trim();
 
