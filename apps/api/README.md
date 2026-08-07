@@ -223,6 +223,10 @@ If Recommended opens but the session finds 0 jobs, check session logs for `cardC
 
 Recommended discovery cycles **Applies / Profile / Preferences / You might like**. Logs should show per-tab lines like `Recommended tab Profile: apiDelta=…`. Apply switches back to the tab that owns each queued card (`naukriCluster=…` on the item).
 
+Naukri only allows selecting **5 jobs per Apply click**. Sessions with `limit > 5` apply in batches of 5 until the queue is exhausted.
+
+**Relevance vs Naukri Mode:** Relevance (`fit_score` / `search_only`) only controls filtering after discovery. **Naukri Mode** chooses the page: `recommended` opens Recommended jobs; `search` runs keyword search from Search Queries.
+
 #### Naukri search tips
 
 Search builds live SEO URLs (`…-jobs-in-pune?k=…&l=pune&experience=N`) and waits for `jobapi/v3/search`. Experience years come from Candidate Memory `totalExperienceMonths` (e.g. 72 months → `experience=5`).

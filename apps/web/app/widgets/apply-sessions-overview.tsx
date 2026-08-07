@@ -498,6 +498,9 @@ export default function ApplySessionsOverview() {
                     ))}
                   </SelectContent>
                 </Select>
+                <div className="text-xs text-muted-foreground">
+                  Filters which discovered jobs to queue — not which Naukri page to open. &quot;Search results only&quot; skips the fit-score cutoff; use Naukri Mode below to choose Recommended vs keyword search.
+                </div>
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="apply-limit">Limit</Label>
@@ -576,11 +579,14 @@ export default function ApplySessionsOverview() {
                     <SelectContent>
                       {NAUKRI_APPLY_MODES.map((mode) => (
                         <SelectItem key={mode} value={mode}>
-                          {mode}
+                          {mode === "recommended" ? "recommended (Recommended jobs page)" : "search (keyword search results)"}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
+                  <div className="text-xs text-muted-foreground">
+                    Where to discover jobs. <strong>recommended</strong> opens Recommended tabs; <strong>search</strong> runs your Search Queries on Naukri SRP.
+                  </div>
                 </div>
               ) : null}
             </div>

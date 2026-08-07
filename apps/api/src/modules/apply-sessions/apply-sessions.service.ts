@@ -834,114 +834,121 @@ export class ApplySessionsService {
         eligibleItems.length > 0 &&
         !options.resume
       ) {
+        // Naukri UI allows selecting at most 5 jobs per Apply click — batch the full queue.
+        const batchSize = 5;
         sessionForBulk.logs = [
           ...sessionForBulk.logs,
           createApplyLog(
             'info',
-            `Attempting Naukri bulk apply for ${Math.min(eligibleItems.length, 5)} queued jobs`,
+            `Attempting Naukri recommended apply for ${eligibleItems.length} queued jobs in batches of ${batchSize}`,
           ),
         ];
         await this.sessionsRepository.save(sessionForBulk);
         this.progressHub.emit(sessionId, {
           type: 'log',
-          message: `Attempting Naukri bulk apply for ${Math.min(eligibleItems.length, 5)} queued jobs`,
+          message: `Attempting Naukri recommended apply for ${eligibleItems.length} queued jobs in batches of ${batchSize}`,
         });
 
-        const bulk = await adapter.tryBulkApply({
-          page,
-          listings: eligibleItems.map((item) => {
-            const clusterId = parseNaukriClusterFromNotes(item.notes);
-            return {
-              title: item.title,
-              company: item.company,
-              url: item.externalUrl,
-              easyApply: true,
-              clusterId,
-              clusterName: clusterNameFromId(clusterId),
-            };
-          }),
-        });
-        sessionForBulk.logs = [...sessionForBulk.logs, ...bulk.logs];
-        await this.sessionsRepository.save(sessionForBulk);
+        const toListing = (item: ApplySessionItemEntity) => {
+          const clusterId = parseNaukriClusterFromNotes(item.notes);
+          return {
+            title: item.title,
+            company: item.company,
+            url: item.externalUrl,
+            easyApply: true as const,
+            clusterId,
+            clusterName: clusterNameFromId(clusterId),
+          };
+        };
 
-        if (bulk.applied) {
-          const matched = new Set(
-            (bulk.matchedListings ?? []).map(
-              (listing) =>
-                `${listing.company.trim().toLowerCase()}::${listing.title.trim().toLowerCase()}`,
+        for (
+          let offset = 0;
+          offset < eligibleItems.length;
+          offset += batchSize
+        ) {
+          const batch = eligibleItems.slice(offset, offset + batchSize);
+          const batchNumber = Math.floor(offset / batchSize) + 1;
+          const totalBatches = Math.ceil(eligibleItems.length / batchSize);
+
+          await onLog(
+            createApplyLog(
+              'info',
+              `Naukri recommended batch ${batchNumber}/${totalBatches} (${batch.length} jobs)`,
             ),
           );
-          for (const item of eligibleItems.slice(0, 5)) {
+
+          // Clear prior selection state between batches when possible.
+          await page.keyboard.press('Escape').catch(() => undefined);
+          await page.waitForTimeout(500).catch(() => undefined);
+
+          let matched = new Set<string>();
+          const bulk = await adapter.tryBulkApply({
+            page,
+            listings: batch.map(toListing),
+          });
+          sessionForBulk.logs = [
+            ...(await this.requireSession(sessionId)).logs,
+            ...bulk.logs,
+          ];
+          await this.sessionsRepository.save(sessionForBulk);
+
+          if (bulk.applied) {
+            matched = new Set(
+              (bulk.matchedListings ?? []).map(
+                (listing) =>
+                  `${listing.company.trim().toLowerCase()}::${listing.title.trim().toLowerCase()}`,
+              ),
+            );
+          } else if (adapter.applyOnRecommendedPage) {
+            const sequential = await adapter.applyOnRecommendedPage({
+              page,
+              listings: batch.map(toListing),
+            });
+            sessionForBulk.logs = [
+              ...(await this.requireSession(sessionId)).logs,
+              ...sequential.logs,
+            ];
+            await this.sessionsRepository.save(sessionForBulk);
+            matched = new Set(
+              sequential.results
+                .filter((entry) => entry.applied)
+                .map((entry) => {
+                  const item = batch.find((row) => row.title === entry.title);
+                  if (!item) {
+                    return '';
+                  }
+                  return `${item.company.trim().toLowerCase()}::${item.title.trim().toLowerCase()}`;
+                })
+                .filter(Boolean),
+            );
+          }
+
+          for (const item of batch) {
             const key = `${item.company.trim().toLowerCase()}::${item.title.trim().toLowerCase()}`;
             if (matched.has(key) && item.jobLead) {
               await this.markItemSubmitted(sessionForBulk, item, item.jobLead);
               continue;
             }
-            item.status = 'Skipped';
-            item.notes =
-              matched.size === 0
-                ? 'Bulk Apply clicked but no matched cards were attributed'
-                : 'Queued but not selected on Naukri recommended page (avoided unrelated card)';
-            await this.itemsRepository.save(item);
-            await this.bumpStat(sessionId, 'skipped');
-          }
-          this.progressHub.emit(sessionId, {
-            type: 'status',
-            status: 'Submitted',
-            message: 'Naukri bulk apply completed',
-          });
-          await this.completeIfDone(sessionId);
-          return;
-        }
-
-        // Recommended jobs use checkbox + top Apply — not form Submit.
-        // Do not fall through to Universal Form Engine for this mode.
-        if (adapter.applyOnRecommendedPage) {
-          sessionForBulk.logs = [
-            ...sessionForBulk.logs,
-            createApplyLog(
-              'info',
-              'Bulk apply unavailable; applying recommended jobs one-by-one via checkbox + Apply',
-            ),
-          ];
-          await this.sessionsRepository.save(sessionForBulk);
-
-          const sequential = await adapter.applyOnRecommendedPage({
-            page,
-            listings: eligibleItems.map((item) => {
-              const clusterId = parseNaukriClusterFromNotes(item.notes);
-              return {
-                title: item.title,
-                company: item.company,
-                url: item.externalUrl,
-                easyApply: true,
-                clusterId,
-                clusterName: clusterNameFromId(clusterId),
-              };
-            }),
-          });
-          sessionForBulk.logs = [...sessionForBulk.logs, ...sequential.logs];
-          await this.sessionsRepository.save(sessionForBulk);
-
-          for (const item of eligibleItems) {
-            const result = sequential.results.find(
-              (entry) => entry.title === item.title,
-            );
-            if (result?.applied && item.jobLead) {
-              await this.markItemSubmitted(sessionForBulk, item, item.jobLead);
-              continue;
-            }
             item.status = 'Failed';
             item.notes =
-              result?.message ||
-              'Naukri recommended Apply failed (checkbox/Apply UI)';
+              matched.size === 0
+                ? 'Naukri recommended Apply failed (checkbox/Apply UI)'
+                : 'Queued but not selected on Naukri recommended page (avoided unrelated card)';
             await this.itemsRepository.save(item);
             await this.bumpStat(sessionId, 'failed');
           }
 
-          await this.completeIfDone(sessionId);
-          return;
+          // Brief pause so Naukri can settle before the next 5-select Apply.
+          await page.waitForTimeout(1500).catch(() => undefined);
         }
+
+        this.progressHub.emit(sessionId, {
+          type: 'status',
+          status: 'Submitted',
+          message: 'Naukri recommended apply batches completed',
+        });
+        await this.completeIfDone(sessionId);
+        return;
       }
 
       const queuedItems = await this.itemsRepository.find({
