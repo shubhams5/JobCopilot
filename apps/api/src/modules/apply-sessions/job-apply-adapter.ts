@@ -13,12 +13,18 @@ export type ApplyListingCandidate = {
   description?: string;
   location?: string;
   easyApply: boolean;
+  /** Naukri recommended cluster: apply | profile | preference | similar_jobs */
+  clusterId?: string;
+  /** UI tab label, e.g. Applies / Profile */
+  clusterName?: string;
 };
 
 export type CollectListingsContext = {
   page: Page;
   query?: string;
   location?: string;
+  /** Years of experience for Naukri search `experience=` filter. */
+  experienceYears?: number;
   /** Max jobs to eventually apply in this session. */
   limit: number;
   /**

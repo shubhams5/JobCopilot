@@ -12,6 +12,11 @@ import {
   isNaukriRecommendedJobsPayload,
   parseNaukriRecommendedJobsPayload,
 } from './naukri-recommended.parser';
+import { buildNaukriSearchUrl } from './naukri-search-url';
+import {
+  NAUKRI_RECOMMENDED_CLUSTERS,
+  clusterNameFromId,
+} from './naukri-recommended-tabs';
 
 abstract class BrowserJobApplyAdapter implements JobApplyAdapter {
   abstract readonly source: ApplySessionSource;
@@ -300,10 +305,52 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
     const useRecommended = context.naukriMode === 'recommended';
     const searchUrl = useRecommended
       ? 'https://www.naukri.com/mnjuser/recommendedjobs'
-      : buildNaukriSearchUrl(context.query ?? 'software', context.location);
+      : buildNaukriSearchUrl(
+          context.query ?? 'software',
+          context.location,
+          context.experienceYears,
+        );
 
     // Capture XHR payloads — keep this non-blocking so it cannot stall navigation.
     const apiListings: ApplyListingCandidate[] = [];
+    const mergeApiListings = (
+      parsed: ApplyListingCandidate[],
+      cluster?: { clusterId: string; clusterName: string },
+    ) => {
+      for (const listing of parsed) {
+        const tagged: ApplyListingCandidate = cluster
+          ? {
+              ...listing,
+              clusterId: listing.clusterId ?? cluster.clusterId,
+              clusterName: listing.clusterName ?? cluster.clusterName,
+            }
+          : listing;
+        const existingIndex = apiListings.findIndex(
+          (existing) =>
+            existing.url === tagged.url ||
+            (existing.externalId &&
+              tagged.externalId &&
+              existing.externalId === tagged.externalId),
+        );
+        if (existingIndex >= 0) {
+          const existing = apiListings[existingIndex];
+          const richerDesc =
+            (tagged.description?.length ?? 0) >
+            (existing.description?.length ?? 0)
+              ? tagged.description
+              : existing.description;
+          apiListings[existingIndex] = {
+            ...existing,
+            description: richerDesc,
+            clusterId: existing.clusterId ?? tagged.clusterId,
+            clusterName: existing.clusterName ?? tagged.clusterName,
+          };
+          continue;
+        }
+        apiListings.push(tagged);
+      }
+    };
+
     const onResponse = (response: Response) => {
       void (async () => {
         try {
@@ -326,7 +373,9 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
           }
           const json = (await Promise.race([
             response.json().catch(() => null),
-            new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000)),
+            new Promise<null>((resolve) =>
+              setTimeout(() => resolve(null), 2000),
+            ),
           ])) as unknown;
           if (!json) {
             return;
@@ -336,20 +385,7 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
             ? parseNaukriRecommendedJobsPayload(json)
             : extractListingsFromUnknownJson(json);
 
-          for (const listing of parsed) {
-            if (
-              apiListings.some(
-                (existing) =>
-                  existing.url === listing.url ||
-                  (existing.externalId &&
-                    listing.externalId &&
-                    existing.externalId === listing.externalId),
-              )
-            ) {
-              continue;
-            }
-            apiListings.push(listing);
-          }
+          mergeApiListings(parsed);
         } catch {
           // Ignore non-JSON / aborted responses.
         }
@@ -381,54 +417,114 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
       }
 
       await pushLog('info', `Opening Naukri page: ${searchUrl}`);
-      await safeGoto(context.page, searchUrl, logs, 'Naukri listings');
-      // Do not wait for networkidle — Naukri recommended keeps polling forever.
-      await context.page.waitForTimeout(useRecommended ? 2500 : 1000).catch(() => undefined);
-      await this.dismissCommonOverlays(context.page);
-      await pushLog('info', `Loaded url=${context.page.url()}`);
 
-      if (useRecommended) {
+      if (!useRecommended) {
+        const searchResponsePromise = context.page
+          .waitForResponse(
+            (response) => {
+              const url = response.url().toLowerCase();
+              return (
+                url.includes('jobapi/v3/search') &&
+                response.ok() &&
+                url.includes('naukri.com')
+              );
+            },
+            { timeout: 12000 },
+          )
+          .catch(() => null);
+
+        await safeGoto(context.page, searchUrl, logs, 'Naukri listings');
+        const searchResponse = await searchResponsePromise;
+        await context.page.waitForTimeout(800).catch(() => undefined);
+        await this.dismissCommonOverlays(context.page);
+        await pushLog('info', `Loaded url=${context.page.url()}`);
+        if (searchResponse) {
+          await pushLog(
+            'info',
+            `Search API response received (${searchResponse.url().slice(0, 120)})`,
+          );
+        } else {
+          await pushLog(
+            'warning',
+            'Timed out waiting for jobapi/v3/search; relying on intercept/DOM fallbacks',
+          );
+        }
+      } else {
+        await safeGoto(context.page, searchUrl, logs, 'Naukri listings');
+        await context.page.waitForTimeout(2500).catch(() => undefined);
+        await this.dismissCommonOverlays(context.page);
+        await pushLog('info', `Loaded url=${context.page.url()}`);
+
         await context.page
           .getByText(/Recommended jobs for you/i)
           .first()
           .waitFor({ state: 'visible', timeout: 12000 })
           .catch(() => undefined);
 
-        // Cycle tabs so API intercept picks up more than the first Applies page.
-        const tabNames = ['Applies', 'Profile', 'Preferences', 'You might like'];
-        for (const tabName of tabNames) {
-          const tab = context.page
-            .locator('[role="tab"], button, a')
-            .filter({ hasText: new RegExp(`^${tabName}`, 'i') })
-            .first();
-          if ((await tab.count()) === 0) {
+        for (const cluster of NAUKRI_RECOMMENDED_CLUSTERS) {
+          const beforeCount = apiListings.length;
+          const opened = await openNaukriRecommendedTab(
+            context.page,
+            cluster.tabName,
+            logs,
+          );
+          if (!opened) {
+            await pushLog(
+              'warning',
+              `Could not open Naukri recommended tab: ${cluster.tabName}`,
+            );
             continue;
           }
-          const visible = await tab.isVisible().catch(() => false);
-          if (!visible) {
-            continue;
+
+          // First tab often already loaded via initial jrecom; later tabs need a new hit.
+          if (cluster.clusterId !== 'apply' || apiListings.length === 0) {
+            await context.page
+              .waitForResponse(
+                (response) => {
+                  const url = response.url().toLowerCase();
+                  return (
+                    (url.includes('jrecom') || url.includes('recommend')) &&
+                    response.ok()
+                  );
+                },
+                { timeout: 8000 },
+              )
+              .catch(() => null);
           }
-          await tab.click({ timeout: 3000 }).catch(() => undefined);
-          await pushLog('info', `Opened Naukri recommended tab: ${tabName}`);
-          await context.page.waitForTimeout(1200).catch(() => undefined);
+
+          await context.page.waitForTimeout(600).catch(() => undefined);
           for (let i = 0; i < 2; i += 1) {
             await context.page.mouse.wheel(0, 1000).catch(() => undefined);
             await context.page.waitForTimeout(300).catch(() => undefined);
           }
-        }
 
-        // Return to Applies for bulk checkbox apply UX.
-        const appliesTab = context.page
-          .locator('[role="tab"], button, a')
-          .filter({ hasText: /^Applies/i })
-          .first();
-        if ((await appliesTab.count()) > 0) {
-          const visible = await appliesTab.isVisible().catch(() => false);
-          if (visible) {
-            await appliesTab.click({ timeout: 3000 }).catch(() => undefined);
-            await pushLog('info', 'Clicked Applies tab');
-            await context.page.waitForTimeout(1000).catch(() => undefined);
+          // Tag newly intercepted listings; Applies also tags any still-untagged
+          // listings from the initial page load.
+          const tagFrom =
+            cluster.clusterId === 'apply' ? 0 : beforeCount;
+          for (let i = tagFrom; i < apiListings.length; i += 1) {
+            if (!apiListings[i].clusterId) {
+              apiListings[i] = {
+                ...apiListings[i],
+                clusterId: cluster.clusterId,
+                clusterName: cluster.tabName,
+              };
+            }
           }
+
+          const fromDom = await scrapeNaukriRecommendedCards(context.page, 80, {
+            clusterId: cluster.clusterId,
+            clusterName: cluster.tabName,
+          });
+          mergeApiListings(fromDom, {
+            clusterId: cluster.clusterId,
+            clusterName: cluster.tabName,
+          });
+
+          await pushLog(
+            'info',
+            `Recommended tab ${cluster.tabName}: apiDelta=${apiListings.length - beforeCount} domCards=${fromDom.length} pool=${apiListings.length}`,
+          );
         }
       }
 
@@ -444,20 +540,58 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
         context.discoverLimit ??
         Math.min(Math.max(context.limit * 10, 50), 80);
 
+      // Search pagination: one more page if pool is still thin.
+      if (!useRecommended && apiListings.length < discoverLimit) {
+        const nextClicked = await clickNaukriSearchNextPage(context.page);
+        if (nextClicked) {
+          await pushLog('info', 'Clicked Naukri search next page');
+          await context.page
+            .waitForResponse(
+              (response) => {
+                const url = response.url().toLowerCase();
+                return url.includes('jobapi/v3/search') && response.ok();
+              },
+              { timeout: 10000 },
+            )
+            .catch(() => null);
+          await waitForListingCountStable(() => apiListings.length, context.page);
+        }
+      }
+
+      if (!useRecommended) {
+        await pushLog(
+          'info',
+          `Search API listings=${apiListings.length} (discoverLimit=${discoverLimit})`,
+        );
+      }
+
       const listings: ApplyListingCandidate[] = [];
       const pushUnique = (candidates: ApplyListingCandidate[]) => {
         for (const listing of candidates) {
           if (listings.length >= discoverLimit) {
             break;
           }
-          if (
-            listings.some(
-              (existing) =>
-                existing.url === listing.url ||
-                (existing.title === listing.title &&
-                  existing.company === listing.company),
-            )
-          ) {
+          const existingIndex = listings.findIndex(
+            (existing) =>
+              existing.url === listing.url ||
+              (existing.title === listing.title &&
+                existing.company === listing.company) ||
+              (existing.externalId &&
+                listing.externalId &&
+                existing.externalId === listing.externalId),
+          );
+          if (existingIndex >= 0) {
+            const existing = listings[existingIndex];
+            listings[existingIndex] = {
+              ...existing,
+              description:
+                (listing.description?.length ?? 0) >
+                (existing.description?.length ?? 0)
+                  ? listing.description
+                  : existing.description,
+              clusterId: existing.clusterId ?? listing.clusterId,
+              clusterName: existing.clusterName ?? listing.clusterName,
+            };
             continue;
           }
           listings.push(listing);
@@ -470,20 +604,6 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
         await pushLog(
           'info',
           `Naukri API intercept collected ${listings.length} unique listings so far (rawHits=${apiListings.length}, discoverLimit=${discoverLimit}, applyLimit=${context.limit})`,
-        );
-      }
-
-      if (useRecommended) {
-        await pushLog('info', 'Merging recommended DOM cards into candidate pool');
-        const fromRecommended = await scrapeNaukriRecommendedCards(
-          context.page,
-          discoverLimit,
-        );
-        const before = listings.length;
-        pushUnique(fromRecommended);
-        await pushLog(
-          'info',
-          `Naukri DOM merge added ${listings.length - before} listings (domCards=${fromRecommended.length})`,
         );
       }
 
@@ -576,7 +696,10 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
         );
       }
 
-      await pushLog('info', `Collected ${listings.length} Naukri listings into pool`);
+      await pushLog(
+        'info',
+        `Collected ${listings.length} Naukri listings into pool`,
+      );
       return { listings, logs };
     } finally {
       context.page.off('response', onResponse);
@@ -614,49 +737,73 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
       return { applied: false, logs, matchedListings: [] };
     }
 
-    await ensureNaukriRecommendedPage(context.page, logs);
-    await scrollNaukriRecommendedList(context.page);
+    const groups = groupListingsByCluster(eligible);
+    const allMatched: Array<{ title: string; company: string }> = [];
+    let anyApplied = false;
 
-    const selection = await selectNaukriRecommendedCards(context.page, eligible);
-    logs.push(
-      createApplyLog(
-        selection.selected > 0 ? 'info' : 'warning',
-        `Naukri recommended: selected ${selection.selected}/${eligible.length} cards via ${selection.method}`,
-      ),
-    );
+    for (const group of groups) {
+      const tabName =
+        group.clusterName ??
+        clusterNameFromId(group.clusterId) ??
+        'Applies';
+      await ensureNaukriRecommendedPage(context.page, logs, tabName);
+      await scrollNaukriRecommendedList(context.page);
 
-    if (selection.selected === 0) {
+      const selection = await selectNaukriRecommendedCards(
+        context.page,
+        group.listings,
+      );
+      logs.push(
+        createApplyLog(
+          selection.selected > 0 ? 'info' : 'warning',
+          `Naukri recommended [${tabName}]: selected ${selection.selected}/${group.listings.length} cards via ${selection.method}`,
+        ),
+      );
+
+      if (selection.selected === 0) {
+        continue;
+      }
+
+      const bulkClicked = await clickNaukriBulkApply(context.page, logs);
+      if (bulkClicked) {
+        anyApplied = true;
+        await context.page.waitForTimeout(2500).catch(() => undefined);
+        await dismissNaukriApplyChatIfNeeded(context.page, logs);
+        for (const item of selection.matched) {
+          allMatched.push({
+            title: item.title,
+            company: item.company || 'Unknown company',
+          });
+        }
+        logs.push(
+          createApplyLog(
+            'info',
+            `Triggered Naukri bulk apply for ${selection.selected} jobs on ${tabName}`,
+          ),
+        );
+      } else {
+        logs.push(
+          createApplyLog(
+            'warning',
+            `Naukri bulk apply button was not clicked on ${tabName}`,
+          ),
+        );
+      }
+    }
+
+    if (!anyApplied) {
       logs.push(
         createApplyLog(
           'warning',
           'Naukri bulk checkboxes/cards not selected; will try per-job recommended apply',
         ),
       );
-      return { applied: false, logs, matchedListings: [] };
     }
-
-    const bulkClicked = await clickNaukriBulkApply(context.page, logs);
-    if (bulkClicked) {
-      await context.page.waitForTimeout(2500).catch(() => undefined);
-      await dismissNaukriApplyChatIfNeeded(context.page, logs);
-    }
-
-    logs.push(
-      createApplyLog(
-        bulkClicked ? 'info' : 'warning',
-        bulkClicked
-          ? `Triggered Naukri bulk apply for ${selection.selected} jobs`
-          : 'Naukri bulk apply button was not clicked',
-      ),
-    );
 
     return {
-      applied: bulkClicked,
+      applied: anyApplied,
       logs,
-      matchedListings: selection.matched.map((item) => ({
-        title: item.title,
-        company: item.company || 'Unknown company',
-      })),
+      matchedListings: allMatched,
     };
   }
 
@@ -668,49 +815,61 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
     const results: Array<{ title: string; applied: boolean; message: string }> =
       [];
 
-    await ensureNaukriRecommendedPage(context.page, logs);
-    await scrollNaukriRecommendedList(context.page);
-
     const batch = context.listings.slice(0, 5);
-    const selection = await selectNaukriRecommendedCards(context.page, batch);
-    logs.push(
-      createApplyLog(
-        'info',
-        `Recommended sequential fallback: selected ${selection.selected}/${batch.length} via ${selection.method}`,
-      ),
-    );
+    const groups = groupListingsByCluster(batch);
 
-    if (selection.selected > 0) {
-      const clicked = await clickNaukriBulkApply(context.page, logs);
-      if (clicked) {
-        await context.page.waitForTimeout(2500).catch(() => undefined);
-        await dismissNaukriApplyChatIfNeeded(context.page, logs);
-        const matchedKeys = new Set(
-          selection.matched.map(
-            (item) => `${normalizeKey(item.company)}::${normalizeKey(item.title)}`,
-          ),
-        );
-        for (const listing of batch) {
-          const key = `${normalizeKey(listing.company)}::${normalizeKey(listing.title)}`;
-          const applied = matchedKeys.has(key);
-          results.push({
-            title: listing.title,
-            applied,
-            message: applied
-              ? `Applied via recommended ${selection.method}`
-              : 'Not selected on recommended page (title/company mismatch)',
-          });
+    for (const group of groups) {
+      const tabName =
+        group.clusterName ??
+        clusterNameFromId(group.clusterId) ??
+        'Applies';
+      await ensureNaukriRecommendedPage(context.page, logs, tabName);
+      await scrollNaukriRecommendedList(context.page);
+
+      const selection = await selectNaukriRecommendedCards(
+        context.page,
+        group.listings,
+      );
+      logs.push(
+        createApplyLog(
+          'info',
+          `Recommended sequential fallback [${tabName}]: selected ${selection.selected}/${group.listings.length} via ${selection.method}`,
+        ),
+      );
+
+      if (selection.selected > 0) {
+        const clicked = await clickNaukriBulkApply(context.page, logs);
+        if (clicked) {
+          await context.page.waitForTimeout(2500).catch(() => undefined);
+          await dismissNaukriApplyChatIfNeeded(context.page, logs);
+          const matchedKeys = new Set(
+            selection.matched.map(
+              (item) =>
+                `${normalizeKey(item.company)}::${normalizeKey(item.title)}`,
+            ),
+          );
+          for (const listing of group.listings) {
+            const key = `${normalizeKey(listing.company)}::${normalizeKey(listing.title)}`;
+            const applied = matchedKeys.has(key);
+            results.push({
+              title: listing.title,
+              applied,
+              message: applied
+                ? `Applied via recommended ${selection.method} on ${tabName}`
+                : `Not selected on recommended ${tabName} (title/company mismatch)`,
+            });
+          }
+          continue;
         }
-        return { results, logs };
       }
-    }
 
-    for (const listing of batch) {
-      results.push({
-        title: listing.title,
-        applied: false,
-        message: `Could not find/select recommended card for "${listing.title}"`,
-      });
+      for (const listing of group.listings) {
+        results.push({
+          title: listing.title,
+          applied: false,
+          message: `Could not find/select recommended card for "${listing.title}" on ${tabName}`,
+        });
+      }
     }
 
     return { results, logs };
@@ -797,26 +956,84 @@ export function getJobApplyAdapter(source: ApplySessionSource): JobApplyAdapter 
   return new CustomPortalAdapter(source);
 }
 
-function buildNaukriSearchUrl(query: string, location?: string) {
-  const slug = toSlug(query);
-  const locationSlug = location ? `-${toSlug(location)}` : '';
-  return `https://www.naukri.com/${slug}-jobs${locationSlug}`;
-}
-
-function toSlug(value: string) {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-}
-
 function getNavigationTimeoutMs() {
   return Number(process.env.APPLY_SESSIONS_NAVIGATION_TIMEOUT_MS ?? 30000);
 }
 
 function getNetworkIdleTimeoutMs() {
   return Number(process.env.APPLY_SESSIONS_NETWORK_IDLE_TIMEOUT_MS ?? 8000);
+}
+
+function groupListingsByCluster(listings: ApplyListingCandidate[]) {
+  const groups = new Map<
+    string,
+    {
+      clusterId?: string;
+      clusterName?: string;
+      listings: ApplyListingCandidate[];
+    }
+  >();
+  for (const listing of listings) {
+    const key = listing.clusterId ?? 'apply';
+    const existing = groups.get(key);
+    if (existing) {
+      existing.listings.push(listing);
+      continue;
+    }
+    groups.set(key, {
+      clusterId: listing.clusterId ?? 'apply',
+      clusterName: listing.clusterName ?? clusterNameFromId(listing.clusterId),
+      listings: [listing],
+    });
+  }
+  return Array.from(groups.values());
+}
+
+async function openNaukriRecommendedTab(
+  page: Page,
+  tabName: string,
+  logs: ReturnType<typeof createApplyLog>[],
+): Promise<boolean> {
+  const pattern = new RegExp(`^${tabName}\\b`, 'i');
+  const candidates = [
+    page.getByRole('tab', { name: pattern }),
+    page.locator('[role="tab"]').filter({ hasText: pattern }),
+    page.locator('button, a, div, span, li').filter({ hasText: pattern }),
+  ];
+
+  for (const locator of candidates) {
+    const tab = locator.first();
+    if ((await tab.count().catch(() => 0)) === 0) {
+      continue;
+    }
+    const visible = await tab.isVisible().catch(() => false);
+    if (!visible) {
+      continue;
+    }
+    await tab.click({ timeout: 3000 }).catch(() => undefined);
+    await page.waitForTimeout(400).catch(() => undefined);
+    logs.push(createApplyLog('info', `Opened Naukri recommended tab: ${tabName}`));
+    return true;
+  }
+  return false;
+}
+
+async function clickNaukriSearchNextPage(page: Page): Promise<boolean> {
+  const next = page
+    .locator(
+      'a[title="Next"], a.styles_btn-secondary__2AsIP:has-text("Next"), button:has-text("Next"), a:has-text("Next")',
+    )
+    .first();
+  if ((await next.count().catch(() => 0)) === 0) {
+    return false;
+  }
+  const visible = await next.isVisible().catch(() => false);
+  if (!visible) {
+    return false;
+  }
+  await next.click({ timeout: 3000 }).catch(() => undefined);
+  await page.waitForTimeout(800).catch(() => undefined);
+  return true;
 }
 
 async function safeGoto(
@@ -866,6 +1083,7 @@ async function waitForListingCountStable(
 async function ensureNaukriRecommendedPage(
   page: Page,
   logs: ReturnType<typeof createApplyLog>[],
+  tabName = 'Applies',
 ) {
   if (!page.url().includes('recommendedjobs')) {
     await safeGoto(
@@ -883,16 +1101,16 @@ async function ensureNaukriRecommendedPage(
     .waitFor({ state: 'visible', timeout: 10000 })
     .catch(() => undefined);
 
-  const appliesTab = page
-    .locator('[role="tab"], button, a')
-    .filter({ hasText: /^Applies/i })
-    .first();
-  if (
-    (await appliesTab.count()) > 0 &&
-    (await appliesTab.isVisible().catch(() => false))
-  ) {
-    await appliesTab.click({ timeout: 3000 }).catch(() => undefined);
-    await page.waitForTimeout(1000).catch(() => undefined);
+  const opened = await openNaukriRecommendedTab(page, tabName, logs);
+  if (!opened) {
+    logs.push(
+      createApplyLog(
+        'warning',
+        `Could not open recommended tab "${tabName}"; staying on current tab`,
+      ),
+    );
+  } else {
+    await page.waitForTimeout(800).catch(() => undefined);
   }
 }
 
@@ -1209,7 +1427,11 @@ async function dismissNaukriApplyChatIfNeeded(
   }
 }
 
-async function scrapeNaukriRecommendedCards(page: Page, limit: number) {
+async function scrapeNaukriRecommendedCards(
+  page: Page,
+  limit: number,
+  cluster?: { clusterId: string; clusterName: string },
+) {
   const raw = await page
     .evaluate(() => {
       const skipLine =
@@ -1223,7 +1445,9 @@ async function scrapeNaukriRecommendedCards(page: Page, limit: number) {
 
       // Modern Naukri often uses custom checkboxes, not input[type=checkbox].
       // Job cards consistently contain experience ("Yrs") plus Hide/Save actions.
-      const all = Array.from(document.querySelectorAll<HTMLElement>('div, article, li'));
+      const all = Array.from(
+        document.querySelectorAll<HTMLElement>('div, article, li'),
+      );
       const cards: HTMLElement[] = [];
       for (const el of all) {
         const text = (el.innerText || '').trim();
@@ -1237,7 +1461,8 @@ async function scrapeNaukriRecommendedCards(page: Page, limit: number) {
           continue;
         }
         // Prefer the innermost matching card.
-        if (el.querySelector('div, article, li') &&
+        if (
+          el.querySelector('div, article, li') &&
           Array.from(el.querySelectorAll('div, article, li')).some((child) => {
             const childText = (child as HTMLElement).innerText || '';
             return (
@@ -1276,9 +1501,17 @@ async function scrapeNaukriRecommendedCards(page: Page, limit: number) {
 
         const titleIndex = lines.indexOf(title);
         let company = 'Unknown company';
-        for (let i = titleIndex + 1; i < Math.min(titleIndex + 5, lines.length); i += 1) {
+        for (
+          let i = titleIndex + 1;
+          i < Math.min(titleIndex + 5, lines.length);
+          i += 1
+        ) {
           const candidate = lines[i];
-          if (!candidate || skipLine.test(candidate) || /\bYrs?\b/i.test(candidate)) {
+          if (
+            !candidate ||
+            skipLine.test(candidate) ||
+            /\bYrs?\b/i.test(candidate)
+          ) {
             continue;
           }
           company = candidate
@@ -1294,7 +1527,9 @@ async function scrapeNaukriRecommendedCards(page: Page, limit: number) {
           card.querySelector<HTMLAnchorElement>(
             'a[href*="job-listings"], a[href*="/job-detail"], a[href*="/job/"], a[href*="jid="]',
           ) ||
-          Array.from(card.querySelectorAll<HTMLAnchorElement>('a[href]')).find((anchor) => {
+          Array.from(
+            card.querySelectorAll<HTMLAnchorElement>('a[href]'),
+          ).find((anchor) => {
             const label = (anchor.innerText || '').trim();
             return label === title || label.startsWith(title.slice(0, 12));
           });
@@ -1305,7 +1540,12 @@ async function scrapeNaukriRecommendedCards(page: Page, limit: number) {
           card.getAttribute('data-id') ||
           undefined;
 
-        results.push({ title, company: company || 'Unknown company', href, externalId });
+        results.push({
+          title,
+          company: company || 'Unknown company',
+          href,
+          externalId,
+        });
       }
 
       return results;
@@ -1353,6 +1593,8 @@ async function scrapeNaukriRecommendedCards(page: Page, limit: number) {
       externalId: item.externalId,
       easyApply: true,
       description: `${item.title} at ${item.company}`,
+      clusterId: cluster?.clusterId,
+      clusterName: cluster?.clusterName,
     });
   }
   return listings;

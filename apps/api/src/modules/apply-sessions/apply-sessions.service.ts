@@ -41,6 +41,11 @@ import { ApplyBrowserContextService } from './form-engine/browser-context';
 import { FormDetectorService } from './form-engine/form-detector.service';
 import { FormFillerService } from './form-engine/form-filler.service';
 import { ApplyListingCandidate, createApplyLog } from './job-apply-adapter';
+import {
+  clusterNameFromId,
+  formatNaukriClusterNote,
+  parseNaukriClusterFromNotes,
+} from './naukri-recommended-tabs';
 import { ResumeSelectorService } from './resume-selector.service';
 
 @Injectable()
@@ -561,6 +566,16 @@ export class ApplySessionsService {
             ? [session.criteria.query]
             : [];
 
+        const experienceYears = await this.resolveExperienceYears();
+        if (experienceYears != null) {
+          await onLog(
+            createApplyLog(
+              'info',
+              `Using experienceYears=${experienceYears} for Naukri search filters`,
+            ),
+          );
+        }
+
         const collectedListings: ApplyListingCandidate[] = [];
         const seenUrls = new Set<string>();
 
@@ -569,6 +584,7 @@ export class ApplySessionsService {
             page,
             query: session.criteria.jobTitle ?? session.criteria.query,
             location: session.criteria.location,
+            experienceYears,
             limit: session.criteria.limit,
             naukriMode: session.criteria.naukriMode,
             jobUrl: session.criteria.jobUrl,
@@ -596,6 +612,7 @@ export class ApplySessionsService {
           const collected = await adapter.collectListings({
             page,
             location: session.criteria.location,
+            experienceYears,
             limit: session.criteria.limit,
             discoverLimit,
             naukriMode: 'recommended',
@@ -634,6 +651,7 @@ export class ApplySessionsService {
                 page,
                 query,
                 location: session.criteria.location,
+                experienceYears,
                 limit: session.criteria.limit,
                 naukriMode: 'search',
                 // Recommended path already opened the browser session.
@@ -656,6 +674,7 @@ export class ApplySessionsService {
               page,
               query,
               location: session.criteria.location,
+              experienceYears,
               limit: session.criteria.limit,
               naukriMode: session.criteria.naukriMode,
               skipSessionWarmup: index > 0,
@@ -830,12 +849,17 @@ export class ApplySessionsService {
 
         const bulk = await adapter.tryBulkApply({
           page,
-          listings: eligibleItems.map((item) => ({
-            title: item.title,
-            company: item.company,
-            url: item.externalUrl,
-            easyApply: true,
-          })),
+          listings: eligibleItems.map((item) => {
+            const clusterId = parseNaukriClusterFromNotes(item.notes);
+            return {
+              title: item.title,
+              company: item.company,
+              url: item.externalUrl,
+              easyApply: true,
+              clusterId,
+              clusterName: clusterNameFromId(clusterId),
+            };
+          }),
         });
         sessionForBulk.logs = [...sessionForBulk.logs, ...bulk.logs];
         await this.sessionsRepository.save(sessionForBulk);
@@ -884,12 +908,17 @@ export class ApplySessionsService {
 
           const sequential = await adapter.applyOnRecommendedPage({
             page,
-            listings: eligibleItems.map((item) => ({
-              title: item.title,
-              company: item.company,
-              url: item.externalUrl,
-              easyApply: true,
-            })),
+            listings: eligibleItems.map((item) => {
+              const clusterId = parseNaukriClusterFromNotes(item.notes);
+              return {
+                title: item.title,
+                company: item.company,
+                url: item.externalUrl,
+                easyApply: true,
+                clusterId,
+                clusterName: clusterNameFromId(clusterId),
+              };
+            }),
           });
           sessionForBulk.logs = [...sessionForBulk.logs, ...sequential.logs];
           await this.sessionsRepository.save(sessionForBulk);
@@ -1493,8 +1522,24 @@ export class ApplySessionsService {
       browserLog: [],
       resume: session.resume ?? null,
       coverLetter: session.coverLetter ?? null,
+      notes: listing.clusterId
+        ? formatNaukriClusterNote(listing.clusterId)
+        : undefined,
     });
     return this.itemsRepository.save(item);
+  }
+
+  private async resolveExperienceYears(): Promise<number | undefined> {
+    try {
+      const candidate = await this.candidateMemoryService.getCandidate();
+      const months = candidate.totalExperienceMonths;
+      if (typeof months === 'number' && months > 0) {
+        return Math.max(0, Math.round(months / 12));
+      }
+    } catch {
+      // Profile optional for search filters.
+    }
+    return undefined;
   }
 
   private async markItemSubmitted(

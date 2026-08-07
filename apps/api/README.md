@@ -221,6 +221,17 @@ LinkedIn aggressively invalidates automation cookies. If the first run briefly s
 
 If Recommended opens but the session finds 0 jobs, check session logs for `cardCount` / `apiHits` and any screenshot under `automation-artifacts/apply-sessions`. Try **search** mode with a query as a control. The engine also falls back from recommended → search automatically when recommended returns empty.
 
+Recommended discovery cycles **Applies / Profile / Preferences / You might like**. Logs should show per-tab lines like `Recommended tab Profile: apiDelta=…`. Apply switches back to the tab that owns each queued card (`naukriCluster=…` on the item).
+
+#### Naukri search tips
+
+Search builds live SEO URLs (`…-jobs-in-pune?k=…&l=pune&experience=N`) and waits for `jobapi/v3/search`. Experience years come from Candidate Memory `totalExperienceMonths` (e.g. 72 months → `experience=5`).
+
+Smoke checks after restarting the API from this repo:
+
+1. **Search:** `naukriMode=search`, one query (role or skills), location Pune → logs include `Search API listings=` / `jobapi/v3/search` and a non-empty pool.
+2. **Recommended:** logs open all four tabs with deltas; Profile/Preferences jobs can queue and apply without “title/company mismatch” caused by Applies-only selection.
+
 ### Modes and endpoints
 
 | Mode        | Use                                                             |
