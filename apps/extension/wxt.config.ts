@@ -2,6 +2,13 @@ import { defineConfig } from 'wxt';
 
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
+  // Avoid colliding with Next.js (3000) and the Nest API (3001).
+  dev: {
+    server: {
+      port: 3002,
+      strictPort: true,
+    },
+  },
   manifest: {
     name: 'JobCopilot',
     description:
@@ -10,6 +17,7 @@ export default defineConfig({
     permissions: ['storage', 'activeTab', 'scripting', 'tabs'],
     host_permissions: [
       'http://localhost:3001/*',
+      'http://127.0.0.1:3001/*',
       'https://www.linkedin.com/*',
       'https://www.naukri.com/*',
       'https://www.indeed.com/*',

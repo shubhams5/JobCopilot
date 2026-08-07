@@ -1,5 +1,8 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { apiRequest } from '../../src/shared/api-client';
+import {
+  apiRequest,
+  ExtensionApiError,
+} from '../../src/shared/api-client';
 import { getSettings, saveSettings } from '../../src/shared/settings';
 import type { ExtensionSettings } from '../../src/shared/types';
 
@@ -29,13 +32,44 @@ export function App() {
     setHealth('Checking…');
     try {
       await saveSettings(settings);
-      const data = await apiRequest<{ ok: boolean; message?: string }>(
-        '/extension/health',
-        { method: 'GET' },
-      );
-      setHealth(data.message || (data.ok ? 'Connected' : 'Unexpected response'));
+      const base = settings.apiBaseUrl.trim().replace(/\/$/, '');
+      const data = await apiRequest<{
+        ok: boolean;
+        message?: string;
+        tokenConfigured?: boolean;
+        hint?: string;
+      }>('/extension/health', { method: 'GET', requireAuth: false });
+
+      const parts = [
+        data.message || (data.ok ? 'Connected' : 'Unexpected response'),
+        `URL: ${base}/extension/health`,
+      ];
+      if (data.tokenConfigured === false) {
+        parts.push(
+          'API has no JOBCOPILOT_EXTENSION_TOKEN yet — set it and restart the API.',
+        );
+      } else if (!settings.extensionToken.trim()) {
+        parts.push('Add the same token in this popup before using widget actions.');
+      } else {
+        parts.push('Token field is set.');
+      }
+      if (data.hint) {
+        parts.push(data.hint);
+      }
+      setHealth(parts.join(' · '));
     } catch (error) {
-      setHealth(error instanceof Error ? error.message : String(error));
+      const status =
+        error instanceof ExtensionApiError ? error.status : undefined;
+      const base = settings.apiBaseUrl.trim().replace(/\/$/, '');
+      if (status === 404) {
+        setHealth(
+          `404 at ${base}/extension/health — that server does not have the extension routes. Restart the API from D:\\Projects\\JobCopilot (port 3001), not the Next.js web app (3000) and not an old D:\\JobCopilot build.`,
+        );
+        return;
+      }
+      setHealth(
+        `${error instanceof Error ? error.message : String(error)} · tried ${base}/extension/health`,
+      );
     }
   }
 
