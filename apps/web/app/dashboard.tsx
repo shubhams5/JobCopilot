@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -252,8 +253,23 @@ export default function Dashboard() {
 
   return (
     <div className="min-h-screen bg-background p-8 relative">
-      <div className="flex justify-between items-start mb-6">
-        <h1 className="text-4xl font-extrabold text-foreground">Job Application Dashboard</h1>
+      <div className="mb-6 flex items-start justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <Image
+            src="/brand/logo.png"
+            alt="JobCopilot"
+            width={48}
+            height={48}
+            className="size-12 rounded-xl shadow-sm"
+            priority
+          />
+          <div>
+            <p className="text-sm font-medium text-muted-foreground">JobCopilot</p>
+            <h1 className="text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl">
+              Job Application Dashboard
+            </h1>
+          </div>
+        </div>
         <div className="absolute top-8 right-8">
           <ModeToggle />
         </div>

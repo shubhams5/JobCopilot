@@ -25,3 +25,4 @@ This is a minimal Chrome-compatible extension for capturing the current job post
 
 - This is a starter extension, not the final browser workflow.
 - The field extraction logic is intentionally simple and based on the current tab title.
+- Toolbar icons live in `icons/` (`icon-16.png`, `icon-48.png`, `icon-128.png`) and are wired in `manifest.json`.
