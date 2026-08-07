@@ -280,12 +280,22 @@ export function fillFormFields(
   return { filled, skippedFiles };
 }
 
-/** Block host-page Apply/Submit that might sit under our FAB (click-through). */
-export function installClickShield(root: HTMLElement) {
+/**
+ * Stop widget clicks from bubbling to the host page (e.g. Naukri Apply under the FAB).
+ * Must be attached to a host element *outside* the React root, in the *bubble* phase —
+ * otherwise React never receives the click and the panel won't open.
+ */
+export function installHostClickShield(host: HTMLElement) {
   const stop = (event: Event) => {
     event.stopPropagation();
   };
-  for (const type of ['click', 'mousedown', 'mouseup', 'pointerdown', 'pointerup'] as const) {
-    root.addEventListener(type, stop, true);
+  for (const type of [
+    'click',
+    'mousedown',
+    'mouseup',
+    'pointerdown',
+    'pointerup',
+  ] as const) {
+    host.addEventListener(type, stop, false);
   }
 }

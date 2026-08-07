@@ -10,9 +10,8 @@
 }
 
 .jc-fab {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  place-items: center;
   width: 52px;
   height: 52px;
   border: 0;
@@ -25,14 +24,19 @@
   cursor: pointer;
   overflow: hidden;
   padding: 0;
+  line-height: 0;
 }
 
 .jc-fab img {
-  width: 32px;
-  height: 32px;
+  /* Asset has a magnifying-glass handle bottom-right — optical nudge */
+  width: 30px;
+  height: 30px;
+  margin: 0;
   object-fit: contain;
-  border-radius: 8px;
+  object-position: 42% 40%;
   display: block;
+  pointer-events: none;
+  user-select: none;
 }
 
 .jc-panel {
@@ -67,6 +71,8 @@
   flex-shrink: 0;
   border-radius: 10px;
   background: #020617;
+  object-fit: contain;
+  object-position: 42% 40%;
 }
 
 .jc-eyebrow {

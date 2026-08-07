@@ -1,4 +1,5 @@
 import ReactDOM from 'react-dom/client';
+import { installHostClickShield } from '../../src/form/detect-fill';
 import { extractJobPageMeta, shouldInjectWidget } from '../../src/sites/detect';
 import { JobCopilotWidget } from '../../src/widget/JobCopilotWidget';
 import '../../src/widget/widget.css';
@@ -30,10 +31,17 @@ export default defineContentScript({
         return;
       }
 
+      // Outer host stops page bubbling; React mounts on an inner node so
+      // its delegated listeners still receive FAB / panel clicks.
       const host = document.createElement('div');
       host.id = 'jobcopilot-root';
+      host.setAttribute('data-jobcopilot-host', 'true');
+      const app = document.createElement('div');
+      app.id = 'jobcopilot-app';
+      host.appendChild(app);
       document.documentElement.appendChild(host);
-      ReactDOM.createRoot(host).render(<JobCopilotWidget job={job} />);
+      installHostClickShield(host);
+      ReactDOM.createRoot(app).render(<JobCopilotWidget job={job} />);
     };
 
     mount();
@@ -43,6 +51,9 @@ export default defineContentScript({
         mount();
       }
     });
-    observer.observe(document.documentElement, { childList: true, subtree: true });
+    observer.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+    });
   },
 });

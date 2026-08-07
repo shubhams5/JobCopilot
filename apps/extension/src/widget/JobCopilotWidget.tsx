@@ -1,11 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type MouseEvent,
-} from 'react';
+import { useCallback, useMemo, useState, type MouseEvent } from 'react';
 import { apiRequest } from '../shared/api-client';
 import type {
   ApplyFieldAnswer,
@@ -15,11 +8,7 @@ import type {
   NormalizedField,
   ProgressStep,
 } from '../shared/types';
-import {
-  detectFormFieldsWithRetry,
-  fillFormFields,
-  installClickShield,
-} from '../form/detect-fill';
+import { detectFormFieldsWithRetry, fillFormFields } from '../form/detect-fill';
 import { extractJobPageMeta, mapSiteToApplySource } from '../sites/detect';
 
 type Props = {
@@ -60,7 +49,6 @@ function ProgressList({ steps }: { steps: ProgressStep[] }) {
 }
 
 export function JobCopilotWidget({ job: initialJob }: Props) {
-  const rootRef = useRef<HTMLDivElement>(null);
   const [job, setJob] = useState(initialJob);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -73,12 +61,6 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [reviewMode, setReviewMode] = useState(false);
   const logo = useMemo(() => iconUrl('icon-48.png'), []);
-
-  useEffect(() => {
-    if (rootRef.current) {
-      installClickShield(rootRef.current);
-    }
-  }, []);
 
   const refreshJob = useCallback(() => {
     const latest = extractJobPageMeta();
@@ -345,19 +327,19 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
   };
 
   return (
-    <div
-      ref={rootRef}
-      className="jc-root"
-      data-jobcopilot-widget="true"
-      onClick={(event) => event.stopPropagation()}
-      onMouseDown={(event) => event.stopPropagation()}
-    >
+    <div className="jc-root" data-jobcopilot-widget="true">
       {open ? (
         <div className="jc-panel">
           <header className="jc-header">
             <div className="jc-brand">
               {logo ? (
-                <img className="jc-logo" src={logo} alt="" width={36} height={36} />
+                <img
+                  className="jc-logo"
+                  src={logo}
+                  alt=""
+                  width={36}
+                  height={36}
+                />
               ) : null}
               <div>
                 <p className="jc-eyebrow">JobCopilot</p>
