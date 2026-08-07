@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { existsSync, readFileSync } from 'fs';
+import { isAbsolute, join, resolve } from 'path';
 import { Repository } from 'typeorm';
 import {
   ImportResumeDto,
@@ -67,6 +69,7 @@ export class CandidateMemoryService {
       resumeFileId: cleanNullableText(
         dto.resumeFileId ?? candidate.resumeFileId,
       ),
+      resumePath: cleanNullableText(dto.resumePath ?? candidate.resumePath),
       professionalSummary: cleanNullableText(
         dto.professionalSummary ?? candidate.professionalSummary,
       ),
@@ -78,19 +81,29 @@ export class CandidateMemoryService {
 
   async importResume(dto: ImportResumeDto = {}) {
     const candidate = await this.ensureCandidate();
-    const resumeText = dto.resumeText?.trim() || CURRENT_RESUME_TEXT;
+    const resumePath =
+      cleanNullableText(dto.resumePath) ||
+      cleanNullableText(candidate.resumePath) ||
+      DEFAULT_RESUME_PATH;
+
+    const resumeText =
+      dto.resumeText?.trim() ||
+      readResumeTextFromPath(resumePath) ||
+      CURRENT_RESUME_TEXT;
+
     const imported = extractFromResume(resumeText);
 
     Object.assign(candidate, {
       ...imported,
       resumeText,
+      resumePath,
       resumeVersion:
         dto.resumeVersion?.trim() ||
         `resume-import-${new Date().toISOString().slice(0, 10)}`,
-      screeningAnswers: {
-        ...candidate.screeningAnswers,
-        ...imported.screeningAnswers,
-      },
+      screeningAnswers: mergeScreeningAnswers(
+        candidate.screeningAnswers ?? {},
+        imported.screeningAnswers ?? {},
+      ),
     });
 
     const saved = await this.candidateMemoryRepository.save(candidate);
@@ -160,6 +173,48 @@ export class CandidateMemoryService {
       .then((rows) => rows[0] ?? null);
 
     if (existing) {
+      let dirty = false;
+      if (!existing.resumePath?.trim()) {
+        existing.resumePath = DEFAULT_RESUME_PATH;
+        dirty = true;
+      }
+      if (!existing.resumeText?.trim()) {
+        existing.resumeText = CURRENT_RESUME_TEXT;
+        dirty = true;
+      }
+      const mergedScreening = mergeScreeningAnswers(
+        existing.screeningAnswers ?? {},
+        {},
+      );
+      if (
+        JSON.stringify(mergedScreening) !==
+        JSON.stringify(existing.screeningAnswers ?? {})
+      ) {
+        existing.screeningAnswers = mergedScreening;
+        dirty = true;
+      }
+      if (
+        !Array.isArray(existing.workHistory) ||
+        existing.workHistory.length === 0
+      ) {
+        existing.workHistory = DEFAULT_CANDIDATE_MEMORY.workHistory ?? [];
+        dirty = true;
+      }
+      if (existing.noticePeriodDays == null) {
+        existing.noticePeriodDays = 30;
+        dirty = true;
+      }
+      if (existing.currentCTC == null) {
+        existing.currentCTC = 14.5;
+        dirty = true;
+      }
+      if (existing.expectedCTC == null) {
+        existing.expectedCTC = 28;
+        dirty = true;
+      }
+      if (dirty) {
+        return this.candidateMemoryRepository.save(existing);
+      }
       return existing;
     }
 
@@ -200,6 +255,7 @@ export class CandidateMemoryService {
       education: candidate.education ?? [],
       achievements: candidate.achievements ?? [],
       resumeFileId: candidate.resumeFileId ?? null,
+      resumePath: candidate.resumePath ?? null,
       resumeText: candidate.resumeText ?? null,
       resumeVersion: candidate.resumeVersion ?? null,
       screeningAnswers: candidate.screeningAnswers ?? {},
@@ -264,6 +320,72 @@ function cleanNullableText(value?: string | null) {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+const DEFAULT_RESUME_PATH = 'docs/Shubham_Suryawanshi_Resume.pdf';
+
+/**
+ * Prefer existing non-empty answers; never overwrite a filled answer with "".
+ * Empty existing values do not wipe non-empty defaults.
+ */
+function mergeScreeningAnswers(
+  existing: Record<string, string>,
+  imported: Record<string, string>,
+): Record<string, string> {
+  const merged: Record<string, string> = { ...DEFAULT_SCREENING_ANSWERS };
+
+  for (const [key, value] of Object.entries(existing)) {
+    const normalizedKey = normalizeQuestion(key);
+    if (!normalizedKey) continue;
+    const next = String(value ?? '').trim();
+    if (next) {
+      merged[normalizedKey] = next;
+    } else if (!(normalizedKey in merged)) {
+      merged[normalizedKey] = '';
+    }
+  }
+
+  for (const [key, value] of Object.entries(imported)) {
+    const normalizedKey = normalizeQuestion(key);
+    if (!normalizedKey) continue;
+    const next = String(value ?? '').trim();
+    const prev = String(merged[normalizedKey] ?? '').trim();
+    if (!prev && next) {
+      merged[normalizedKey] = next;
+    } else if (!(normalizedKey in merged)) {
+      merged[normalizedKey] = next;
+    }
+  }
+
+  return merged;
+}
+
+function resolveResumePath(resumePath: string): string {
+  if (isAbsolute(resumePath)) {
+    return resumePath;
+  }
+  return resolve(join(process.cwd(), resumePath));
+}
+
+/**
+ * Read plain-text resumes from disk. PDF paths fall back to CURRENT_RESUME_TEXT
+ * (no PDF parser dependency in this pass).
+ */
+function readResumeTextFromPath(resumePath: string): string | null {
+  const lower = resumePath.toLowerCase();
+  if (lower.endsWith('.pdf')) {
+    return null;
+  }
+  try {
+    const absolute = resolveResumePath(resumePath);
+    if (!existsSync(absolute)) {
+      return null;
+    }
+    const text = readFileSync(absolute, 'utf8').trim();
+    return text.length > 0 ? text : null;
+  } catch {
+    return null;
+  }
+}
+
 function extractFromResume(resumeText: string) {
   const normalized = resumeText.replace(/\r\n/g, '\n');
 
@@ -274,7 +396,6 @@ function extractFromResume(resumeText: string) {
     'PROFESSIONAL EXPERIENCE',
     'SKILLS',
   );
-  const education = readSection(normalized, 'EDUCATION');
 
   const achievements = (experience || '')
     .split('\n')
@@ -286,6 +407,16 @@ function extractFromResume(resumeText: string) {
   const dataSystems = extractSkillBucket(skills, 'Data & Systems');
   const devopsAi = extractSkillBucket(skills, 'DevOps & AI');
 
+  const databaseSkills = dataSystems.filter((skill) =>
+    ['PostgreSQL', 'MongoDB', 'Elasticsearch'].includes(skill),
+  );
+  const devopsSkills = devopsAi.filter((skill) =>
+    ['Docker', 'Kubernetes', 'CI/CD', 'Linux'].includes(skill),
+  );
+  const aiSkills = devopsAi.filter((skill) =>
+    ['OpenAI', 'HuggingFace', 'RAG'].includes(skill),
+  );
+
   return {
     ...DEFAULT_CANDIDATE_MEMORY,
     professionalSummary:
@@ -296,34 +427,34 @@ function extractFromResume(resumeText: string) {
     frontendSkills: frontend.length
       ? frontend
       : DEFAULT_CANDIDATE_MEMORY.frontendSkills,
-    databaseSkills: dataSystems.filter((skill) =>
-      ['PostgreSQL', 'MongoDB', 'Elasticsearch'].includes(skill),
-    ),
+    databaseSkills: databaseSkills.length
+      ? databaseSkills
+      : DEFAULT_CANDIDATE_MEMORY.databaseSkills,
     cloudSkills: devopsAi.filter((skill) =>
       ['AWS', 'Azure', 'GCP', 'Cloud'].includes(skill),
     ),
-    devopsSkills: devopsAi.filter((skill) =>
-      ['Docker', 'Kubernetes', 'CI/CD', 'Linux'].includes(skill),
-    ),
-    aiSkills: devopsAi.filter((skill) =>
-      ['OpenAI', 'HuggingFace', 'RAG'].includes(skill),
-    ),
+    devopsSkills: devopsSkills.length
+      ? devopsSkills
+      : DEFAULT_CANDIDATE_MEMORY.devopsSkills,
+    aiSkills: aiSkills.length ? aiSkills : DEFAULT_CANDIDATE_MEMORY.aiSkills,
     softSkills: ['Ownership', 'Cross-team collaboration', 'Reliability'],
+    // Structured work history / education stay authoritative for Assist Apply.
     workHistory: DEFAULT_CANDIDATE_MEMORY.workHistory,
     education: DEFAULT_CANDIDATE_MEMORY.education,
     achievements: achievements.length
       ? achievements.map((value) => ({ highlight: value }))
       : DEFAULT_CANDIDATE_MEMORY.achievements,
-    screeningAnswers: {
-      ...DEFAULT_CANDIDATE_MEMORY.screeningAnswers,
-      'Reason for switch':
-        'Looking for high-impact backend and platform engineering opportunities with stronger ownership.',
-      'Docker experience': 'Hands-on experience in production workflows.',
-      'Kubernetes experience':
-        'Hands-on experience supporting deployments and scaling.',
-      'Remote preference': 'Open to remote and hybrid roles.',
-      Relocation: 'Open to relocation for the right role.',
-    },
+    resumePath: DEFAULT_RESUME_PATH,
+    screeningAnswers: buildImportedScreeningAnswers(),
+  };
+}
+
+function buildImportedScreeningAnswers(): Record<string, string> {
+  return {
+    ...DEFAULT_SCREENING_ANSWERS,
+    'Docker experience': 'Yes — hands-on in production workflows.',
+    'Kubernetes experience':
+      'Yes — hands-on supporting deployments and scaling.',
   };
 }
 
@@ -404,6 +535,32 @@ EDUCATION
 FERGUSSON COLLEGE (AUTONOMOUS), Pune, India
 Bachelor of Science in Computer Science, 2017 - 2021`;
 
+/** Common application questions — seeded from user profile answers. */
+const DEFAULT_SCREENING_ANSWERS: Record<string, string> = {
+  'Current CTC': '14.5 LPA',
+  'Expected CTC': '28 LPA',
+  'Notice Period': '30 days',
+  'Serving notice?': 'No — not serving yet',
+  'Last working day': '',
+  'Immediate joiner?': 'No',
+  'Reason for switch':
+    'Looking for high-impact backend and platform engineering opportunities with stronger ownership.',
+  'Willing to relocate?': 'Open to relocation for the right role',
+  'Preferred location': 'Pune, Bangalore, Mumbai, Remote',
+  'Hybrid/Remote preference': 'Open to remote and hybrid',
+  'Open to contract?': 'No',
+  'Highest education': 'Bachelor of Science in Computer Science',
+  'Graduation year': '2021',
+  'Total experience': '6',
+  'AWS experience': '',
+  'Docker experience': 'Yes — production',
+  'Kubernetes experience': 'Yes — production',
+  'Remote preference': 'Open to remote and hybrid roles',
+  Relocation: 'Open to relocation for the right role',
+  Visa: '',
+  Passport: '',
+};
+
 const DEFAULT_CANDIDATE_MEMORY: Partial<CandidateMemoryEntity> = {
   fullName: 'Shubham Suryawanshi',
   email: 'suryashubham52@gmail.com',
@@ -415,9 +572,9 @@ const DEFAULT_CANDIDATE_MEMORY: Partial<CandidateMemoryEntity> = {
   currentCompany: 'Hexaware Technologies',
   currentDesignation: 'Senior Software Engineer',
   totalExperienceMonths: 72,
-  noticePeriodDays: undefined,
-  currentCTC: undefined,
-  expectedCTC: undefined,
+  noticePeriodDays: 30,
+  currentCTC: 14.5,
+  expectedCTC: 28,
   preferredLocations: ['Pune', 'Bangalore', 'Mumbai', 'Remote'],
   preferredRoles: [
     'Senior Software Engineer',
@@ -494,20 +651,10 @@ const DEFAULT_CANDIDATE_MEMORY: Partial<CandidateMemoryEntity> = {
     },
   ],
   resumeFileId: undefined,
+  resumePath: DEFAULT_RESUME_PATH,
   resumeText: CURRENT_RESUME_TEXT,
   resumeVersion: 'resume-initial-migration',
-  screeningAnswers: {
-    'Current CTC': '',
-    'Expected CTC': '',
-    'Notice Period': '',
-    'Reason for switch': '',
-    'AWS experience': '',
-    'Docker experience': '',
-    'Kubernetes experience': '',
-    'Remote preference': '',
-    Relocation: '',
-    Visa: '',
-  },
+  screeningAnswers: { ...DEFAULT_SCREENING_ANSWERS },
   allowRemote: true,
   allowHybrid: true,
   allowRelocation: true,

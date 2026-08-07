@@ -147,6 +147,7 @@ export default function CandidateMemoryEditor() {
     try {
       const response = await importResume.mutateAsync({
         resumeText: draft?.resumeText ?? undefined,
+        resumePath: draft?.resumePath ?? undefined,
         resumeVersion: draft?.resumeVersion ?? undefined,
       });
       setDraft(response);
@@ -353,6 +354,7 @@ export default function CandidateMemoryEditor() {
       {activeTab === "Resume" ? (
         <div className="grid gap-3">
           <div className="grid gap-3 md:grid-cols-2">
+            <Field label="Resume Path" id="cm-resume-path" value={draft.resumePath ?? ""} onChange={(value) => updateTextField("resumePath", value)} />
             <Field label="Resume File ID" id="cm-resume-file-id" value={draft.resumeFileId ?? ""} onChange={(value) => updateTextField("resumeFileId", value)} />
             <Field label="Resume Version" id="cm-resume-version" value={draft.resumeVersion ?? ""} onChange={(value) => updateTextField("resumeVersion", value)} />
           </div>
@@ -364,6 +366,9 @@ export default function CandidateMemoryEditor() {
             <Button type="button" variant="outline" onClick={() => void handleImportResume()} disabled={importResume.isPending}>
               {importResume.isPending ? "Importing..." : "Import Resume Into Candidate Memory"}
             </Button>
+            <p className="mt-2 text-xs text-muted-foreground">
+              Path defaults to docs/Shubham_Suryawanshi_Resume.pdf. Import refreshes work history, skills, and screening keys from resume text (PDF uses the built-in text seed).
+            </p>
           </div>
         </div>
       ) : null}
@@ -444,6 +449,7 @@ function toPayload(candidate: CandidateMemory): UpdateCandidateMemoryInput {
     education: candidate.education,
     achievements: candidate.achievements,
     resumeFileId: candidate.resumeFileId ?? undefined,
+    resumePath: candidate.resumePath ?? undefined,
     resumeText: candidate.resumeText ?? undefined,
     resumeVersion: candidate.resumeVersion ?? undefined,
     screeningAnswers: candidate.screeningAnswers,

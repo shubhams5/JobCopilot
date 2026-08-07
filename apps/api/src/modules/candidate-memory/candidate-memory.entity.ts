@@ -97,6 +97,10 @@ export class CandidateMemoryEntity {
   @Column({ nullable: true })
   resumeFileId?: string;
 
+  /** Repo-relative or absolute path to the source resume file (e.g. PDF). */
+  @Column({ nullable: true })
+  resumePath?: string;
+
   @Column({ type: 'text', nullable: true })
   resumeText?: string;
 

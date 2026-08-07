@@ -20,72 +20,80 @@ type CandidateLike = {
   screeningAnswers?: Record<string, string> | null;
 };
 
-const RULES: Array<{ pattern: RegExp; resolve: (c: CandidateLike) => string | null }> = [
+function nonEmpty(value?: string | null): string | null {
+  const trimmed = String(value ?? '').trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+const RULES: Array<{
+  pattern: RegExp;
+  resolve: (c: CandidateLike) => string | null;
+}> = [
   {
     pattern: /\b(full\s*)?name\b|candidate\s*name/i,
-    resolve: (c) => c.fullName ?? null,
+    resolve: (c) => nonEmpty(c.fullName),
   },
   {
     pattern: /\bemail\b/i,
-    resolve: (c) => c.email ?? null,
+    resolve: (c) => nonEmpty(c.email),
   },
   {
     pattern: /\b(phone|mobile|tel)\b/i,
-    resolve: (c) => c.phone ?? null,
+    resolve: (c) => nonEmpty(c.phone),
+  },
+  // Only *current* employer — bare "Company*" is handled by work-history walker.
+  {
+    pattern: /current\s*(employer|company)|present\s*(employer|company)/i,
+    resolve: (c) => nonEmpty(c.currentCompany),
   },
   {
-    pattern: /current\s*(employer|company)|company\s*name/i,
-    resolve: (c) => c.currentCompany ?? null,
-  },
-  {
-    pattern: /current\s*(title|designation|role)|job\s*title/i,
-    resolve: (c) => c.currentDesignation ?? null,
+    pattern: /current\s*(title|designation|role)|present\s*(title|designation)/i,
+    resolve: (c) => nonEmpty(c.currentDesignation),
   },
   {
     pattern: /\b(city|location|based\s*in)\b/i,
-    resolve: (c) => c.location ?? null,
+    resolve: (c) => nonEmpty(c.location),
   },
   {
-    pattern: /years?\s*of\s*experience|total\s*experience|experience\s*\(years?\)/i,
+    pattern:
+      /years?\s*of\s*experience|total\s*experience|experience\s*\(years?\)/i,
     resolve: (c) =>
       c.totalExperienceMonths != null
         ? String(Math.round((c.totalExperienceMonths / 12) * 10) / 10)
-        : null,
+        : nonEmpty(c.screeningAnswers?.['Total experience']),
   },
   {
     pattern: /notice\s*period/i,
     resolve: (c) =>
       c.noticePeriodDays != null
         ? `${c.noticePeriodDays} days`
-        : c.screeningAnswers?.['Notice Period'] ??
-          c.screeningAnswers?.['notice period'] ??
-          null,
+        : nonEmpty(c.screeningAnswers?.['Notice Period']),
   },
   {
     pattern: /expected\s*(ctc|salary|compensation)/i,
     resolve: (c) =>
       c.expectedCTC != null
         ? String(c.expectedCTC)
-        : c.screeningAnswers?.['Expected CTC'] ?? null,
+        : nonEmpty(c.screeningAnswers?.['Expected CTC']),
   },
   {
     pattern: /current\s*(ctc|salary|compensation)/i,
     resolve: (c) =>
       c.currentCTC != null
         ? String(c.currentCTC)
-        : c.screeningAnswers?.['Current CTC'] ?? null,
+        : nonEmpty(c.screeningAnswers?.['Current CTC']),
   },
   {
     pattern: /linkedin/i,
-    resolve: (c) => c.linkedinUrl ?? null,
+    resolve: (c) => nonEmpty(c.linkedinUrl),
   },
   {
     pattern: /github/i,
-    resolve: (c) => c.githubUrl ?? null,
+    resolve: (c) => nonEmpty(c.githubUrl),
   },
   {
     pattern: /portfolio|personal\s*website|website\s*url/i,
-    resolve: (c) => c.portfolioUrl ?? null,
+    resolve: (c) => nonEmpty(c.portfolioUrl),
   },
 ];
 
@@ -98,8 +106,8 @@ export function matchLexiconField(
       continue;
     }
     const value = rule.resolve(candidate);
-    if (value != null && String(value).trim()) {
-      return { value: String(value).trim(), source: 'lexicon' };
+    if (value != null) {
+      return { value, source: 'lexicon' };
     }
   }
   return null;

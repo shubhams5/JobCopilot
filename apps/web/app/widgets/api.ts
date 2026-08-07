@@ -458,6 +458,7 @@ export type CandidateMemory = {
   education: CandidateMemoryRecord[];
   achievements: CandidateMemoryRecord[];
   resumeFileId?: string | null;
+  resumePath?: string | null;
   resumeText?: string | null;
   resumeVersion?: string | null;
   screeningAnswers: Record<string, string>;
@@ -474,6 +475,7 @@ export type UpdateCandidateMemoryInput = Partial<Omit<CandidateMemory, "id" | "c
 
 export type ImportResumeInput = {
   resumeText?: string;
+  resumePath?: string;
   resumeVersion?: string;
 };
 

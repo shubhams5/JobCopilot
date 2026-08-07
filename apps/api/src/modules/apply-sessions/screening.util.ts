@@ -11,12 +11,16 @@ export function findAnswerForPrompt(
   const normalizedPrompt = normalizeText(prompt);
 
   for (const [key, value] of Object.entries(answerBank)) {
+    const trimmed = String(value ?? '').trim();
+    if (!trimmed) {
+      continue;
+    }
     const normalizedKey = normalizeText(key);
     if (
       normalizedPrompt.includes(normalizedKey) ||
       normalizedKey.includes(normalizedPrompt)
     ) {
-      return value;
+      return trimmed;
     }
   }
 

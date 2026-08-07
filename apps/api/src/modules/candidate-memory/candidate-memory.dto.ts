@@ -136,6 +136,10 @@ export class UpdateCandidateMemoryDto {
 
   @IsOptional()
   @IsString()
+  resumePath?: string;
+
+  @IsOptional()
+  @IsString()
   resumeText?: string;
 
   @IsOptional()
@@ -171,6 +175,10 @@ export class ImportResumeDto {
   @IsOptional()
   @IsString()
   resumeText?: string;
+
+  @IsOptional()
+  @IsString()
+  resumePath?: string;
 
   @IsOptional()
   @IsString()
