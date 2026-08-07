@@ -375,6 +375,30 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
           .waitFor({ state: 'visible', timeout: 12000 })
           .catch(() => undefined);
 
+        // Cycle tabs so API intercept picks up more than the first Applies page.
+        const tabNames = ['Applies', 'Profile', 'Preferences', 'You might like'];
+        for (const tabName of tabNames) {
+          const tab = context.page
+            .locator('[role="tab"], button, a')
+            .filter({ hasText: new RegExp(`^${tabName}`, 'i') })
+            .first();
+          if ((await tab.count()) === 0) {
+            continue;
+          }
+          const visible = await tab.isVisible().catch(() => false);
+          if (!visible) {
+            continue;
+          }
+          await tab.click({ timeout: 3000 }).catch(() => undefined);
+          await pushLog('info', `Opened Naukri recommended tab: ${tabName}`);
+          await context.page.waitForTimeout(1200).catch(() => undefined);
+          for (let i = 0; i < 2; i += 1) {
+            await context.page.mouse.wheel(0, 1000).catch(() => undefined);
+            await context.page.waitForTimeout(300).catch(() => undefined);
+          }
+        }
+
+        // Return to Applies for bulk checkbox apply UX.
         const appliesTab = context.page
           .locator('[role="tab"], button, a')
           .filter({ hasText: /^Applies/i })
@@ -384,7 +408,7 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
           if (visible) {
             await appliesTab.click({ timeout: 3000 }).catch(() => undefined);
             await pushLog('info', 'Clicked Applies tab');
-            await context.page.waitForTimeout(1500).catch(() => undefined);
+            await context.page.waitForTimeout(1000).catch(() => undefined);
           }
         }
       }
@@ -397,14 +421,21 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
       // Give XHR intercept a moment to settle after scroll.
       await context.page.waitForTimeout(800).catch(() => undefined);
 
+      // Pull a larger pool than `limit` so already-applied / low-fit jobs can be
+      // skipped and we still fill the apply quota with fresh listings.
+      const poolSize = Math.min(
+        Math.max(context.limit * 8, 40),
+        60,
+      );
+
       const listings: ApplyListingCandidate[] = [];
 
       // Prefer API payloads first — DOM card selectors match ~100+ false nodes and hang.
       if (apiListings.length > 0) {
-        listings.push(...apiListings.slice(0, context.limit));
+        listings.push(...apiListings.slice(0, poolSize));
         await pushLog(
           'info',
-          `Naukri API intercept collected ${listings.length} listings (of ${apiListings.length} hits)`,
+          `Naukri API intercept collected ${listings.length} listings (of ${apiListings.length} hits, pool=${poolSize}, applyLimit=${context.limit})`,
         );
       }
 
@@ -412,7 +443,7 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
         await pushLog('info', 'Scraping recommended job cards');
         const fromRecommended = await scrapeNaukriRecommendedCards(
           context.page,
-          context.limit,
+          poolSize,
         );
         listings.push(...fromRecommended);
         await pushLog(
@@ -424,7 +455,7 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
       if (listings.length === 0) {
         const fromDom = await scrapeNaukriAnchorsFromDom(
           context.page,
-          context.limit,
+          poolSize,
         );
         listings.push(...fromDom);
         await pushLog(
@@ -445,7 +476,7 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
 
         const cards = context.page.locator(cardSelector);
         const count = await cards.count();
-        const maxScan = Math.min(count, Math.max(context.limit * 4, 20));
+        const maxScan = Math.min(count, poolSize);
         await pushLog(
           'info',
           `Naukri SRP scan: url=${context.page.url()} cardCount=${count} scanning=${maxScan} apiHits=${apiListings.length}`,
@@ -453,7 +484,7 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
 
         for (
           let index = 0;
-          index < maxScan && listings.length < context.limit;
+          index < maxScan && listings.length < poolSize;
           index += 1
         ) {
           const card = cards.nth(index);
@@ -507,7 +538,7 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
       }
 
       await pushLog('info', `Collected ${listings.length} Naukri listings`);
-      return { listings: listings.slice(0, context.limit), logs };
+      return { listings: listings.slice(0, poolSize), logs };
     } finally {
       context.page.off('response', onResponse);
     }
@@ -860,6 +891,7 @@ async function selectCardsByTitleClick(
       if (!visible) {
         continue;
       }
+      await locator.scrollIntoViewIfNeeded().catch(() => undefined);
       const box = await locator.boundingBox().catch(() => null);
       if (!box) {
         continue;

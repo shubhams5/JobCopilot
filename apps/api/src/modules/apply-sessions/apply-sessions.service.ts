@@ -663,18 +663,18 @@ export class ApplySessionsService {
           }
         }
 
-        const listings = collectedListings.slice(0, session.criteria.limit);
+        const candidatePool = collectedListings;
         const latest = await this.requireSession(sessionId);
         latest.stats = {
           ...latest.stats,
-          discovered: listings.length,
+          discovered: candidatePool.length,
         };
         await this.sessionsRepository.save(latest);
 
         this.progressHub.emit(sessionId, {
           type: 'log',
-          message: `Discovered ${listings.length} listings`,
-          payload: { discovered: listings.length },
+          message: `Discovered ${candidatePool.length} listings (will queue up to ${session.criteria.limit} eligible)`,
+          payload: { discovered: candidatePool.length },
         });
 
         if (mode === 'direct' && session.criteria.jobUrl) {
@@ -689,7 +689,7 @@ export class ApplySessionsService {
         }
 
         // If we already scraped listings, do not treat leftover login modals as logout.
-        if (listings.length === 0) {
+        if (candidatePool.length === 0) {
           const loginIssue = await detectLoginWall(page, session.source);
           if (loginIssue) {
             await this.failSession(sessionId, loginIssue);
@@ -712,10 +712,17 @@ export class ApplySessionsService {
           sessionId,
         );
 
-        for (const listing of listings) {
+        let queuedCount = 0;
+        for (const listing of candidatePool) {
           const current = await this.requireSession(sessionId);
           if (current.status === 'Cancelled') {
             return;
+          }
+
+          // Keep evaluating the pool until we have `limit` Queued jobs.
+          // Already-applied / low-fit are Skipped and do not consume the quota.
+          if (queuedCount >= session.criteria.limit) {
+            break;
           }
 
           const item = await this.createQueuedItem(current, listing);
@@ -733,6 +740,19 @@ export class ApplySessionsService {
           item.status = 'Queued';
           item.jobLead = decision.jobLead;
           await this.itemsRepository.save(item);
+          queuedCount += 1;
+        }
+
+        if (queuedCount === 0) {
+          const exhausted = await this.requireSession(sessionId);
+          exhausted.logs = [
+            ...exhausted.logs,
+            createApplyLog(
+              'warning',
+              `No new eligible jobs to apply from ${candidatePool.length} candidates (all skipped as already-applied or low relevance). Try another Naukri tab/search, or raise limit after new jobs appear.`,
+            ),
+          ];
+          await this.sessionsRepository.save(exhausted);
         }
       }
 
