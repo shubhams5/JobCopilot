@@ -8,6 +8,10 @@ import {
   createApplyLog,
 } from './job-apply-adapter';
 import { ApplySessionSource } from './apply-session.entity';
+import {
+  isNaukriRecommendedJobsPayload,
+  parseNaukriRecommendedJobsPayload,
+} from './naukri-recommended.parser';
 
 abstract class BrowserJobApplyAdapter implements JobApplyAdapter {
   abstract readonly source: ApplySessionSource;
@@ -309,24 +313,39 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
           }
           if (
             !url.includes('recommend') &&
+            !url.includes('jrecom') &&
             !url.includes('jobapi') &&
-            !url.includes('suggestedjob')
+            !url.includes('suggestedjob') &&
+            !url.includes('cloud-search')
           ) {
             return;
           }
           const contentType = response.headers()['content-type'] ?? '';
-          if (!contentType.includes('json')) {
+          if (!contentType.includes('json') && !url.includes('jrecom')) {
             return;
           }
           const json = (await Promise.race([
             response.json().catch(() => null),
-            new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000)),
           ])) as unknown;
           if (!json) {
             return;
           }
-          for (const listing of extractListingsFromUnknownJson(json)) {
-            if (apiListings.some((existing) => existing.url === listing.url)) {
+
+          const parsed = isNaukriRecommendedJobsPayload(json)
+            ? parseNaukriRecommendedJobsPayload(json)
+            : extractListingsFromUnknownJson(json);
+
+          for (const listing of parsed) {
+            if (
+              apiListings.some(
+                (existing) =>
+                  existing.url === listing.url ||
+                  (existing.externalId &&
+                    listing.externalId &&
+                    existing.externalId === listing.externalId),
+              )
+            ) {
               continue;
             }
             apiListings.push(listing);
@@ -418,49 +437,65 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
         await context.page.waitForTimeout(350).catch(() => undefined);
       }
 
-      // Give XHR intercept a moment to settle after scroll.
-      await context.page.waitForTimeout(800).catch(() => undefined);
+      // Give XHR intercept time to settle; wait until count stops growing.
+      await waitForListingCountStable(() => apiListings.length, context.page);
 
-      // Pull a larger pool than `limit` so already-applied / low-fit jobs can be
-      // skipped and we still fill the apply quota with fresh listings.
-      const poolSize = Math.min(
-        Math.max(context.limit * 8, 40),
-        60,
-      );
+      const discoverLimit =
+        context.discoverLimit ??
+        Math.min(Math.max(context.limit * 10, 50), 80);
 
       const listings: ApplyListingCandidate[] = [];
+      const pushUnique = (candidates: ApplyListingCandidate[]) => {
+        for (const listing of candidates) {
+          if (listings.length >= discoverLimit) {
+            break;
+          }
+          if (
+            listings.some(
+              (existing) =>
+                existing.url === listing.url ||
+                (existing.title === listing.title &&
+                  existing.company === listing.company),
+            )
+          ) {
+            continue;
+          }
+          listings.push(listing);
+        }
+      };
 
-      // Prefer API payloads first — DOM card selectors match ~100+ false nodes and hang.
+      // Prefer API payloads, then merge DOM scrape (do not stop at apply limit).
       if (apiListings.length > 0) {
-        listings.push(...apiListings.slice(0, poolSize));
+        pushUnique(apiListings);
         await pushLog(
           'info',
-          `Naukri API intercept collected ${listings.length} listings (of ${apiListings.length} hits, pool=${poolSize}, applyLimit=${context.limit})`,
+          `Naukri API intercept collected ${listings.length} unique listings so far (rawHits=${apiListings.length}, discoverLimit=${discoverLimit}, applyLimit=${context.limit})`,
         );
       }
 
-      if (listings.length === 0 && useRecommended) {
-        await pushLog('info', 'Scraping recommended job cards');
+      if (useRecommended) {
+        await pushLog('info', 'Merging recommended DOM cards into candidate pool');
         const fromRecommended = await scrapeNaukriRecommendedCards(
           context.page,
-          poolSize,
+          discoverLimit,
         );
-        listings.push(...fromRecommended);
+        const before = listings.length;
+        pushUnique(fromRecommended);
         await pushLog(
           'info',
-          `Naukri recommended card scrape collected ${fromRecommended.length} listings`,
+          `Naukri DOM merge added ${listings.length - before} listings (domCards=${fromRecommended.length})`,
         );
       }
 
       if (listings.length === 0) {
         const fromDom = await scrapeNaukriAnchorsFromDom(
           context.page,
-          poolSize,
+          discoverLimit,
         );
-        listings.push(...fromDom);
+        pushUnique(fromDom);
         await pushLog(
           'info',
-          `Naukri DOM evaluate collected ${fromDom.length} listings`,
+          `Naukri DOM evaluate collected ${listings.length} listings`,
         );
       }
 
@@ -476,7 +511,7 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
 
         const cards = context.page.locator(cardSelector);
         const count = await cards.count();
-        const maxScan = Math.min(count, poolSize);
+        const maxScan = Math.min(count, discoverLimit);
         await pushLog(
           'info',
           `Naukri SRP scan: url=${context.page.url()} cardCount=${count} scanning=${maxScan} apiHits=${apiListings.length}`,
@@ -484,7 +519,7 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
 
         for (
           let index = 0;
-          index < maxScan && listings.length < poolSize;
+          index < maxScan && listings.length < discoverLimit;
           index += 1
         ) {
           const card = cards.nth(index);
@@ -511,20 +546,24 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
           if (!title || !href) {
             continue;
           }
-          listings.push({
-            title,
-            company: company || 'Unknown company',
-            url: href.startsWith('http') ? href : `https://www.naukri.com${href}`,
-            easyApply: true,
-            description: `${title} at ${company || 'Unknown company'}`,
-          });
+          pushUnique([
+            {
+              title,
+              company: company || 'Unknown company',
+              url: href.startsWith('http')
+                ? href
+                : `https://www.naukri.com${href}`,
+              easyApply: true,
+              description: `${title} at ${company || 'Unknown company'}`,
+            },
+          ]);
         }
-      } else {
-        await pushLog(
-          'info',
-          `Naukri collection ready: url=${context.page.url()} listings=${listings.length} apiHits=${apiListings.length}`,
-        );
       }
+
+      await pushLog(
+        'info',
+        `Naukri collection ready: url=${context.page.url()} pool=${listings.length} apiHits=${apiListings.length} applyLimit=${context.limit}`,
+      );
 
       if (listings.length === 0) {
         const screenshotPath = await captureDiagnosticScreenshot(
@@ -537,8 +576,8 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
         );
       }
 
-      await pushLog('info', `Collected ${listings.length} Naukri listings`);
-      return { listings: listings.slice(0, poolSize), logs };
+      await pushLog('info', `Collected ${listings.length} Naukri listings into pool`);
+      return { listings, logs };
     } finally {
       context.page.off('response', onResponse);
     }
@@ -800,6 +839,27 @@ async function safeGoto(
     }
     logs.push(createApplyLog('error', `${label} navigation failed: ${message}`));
     throw error;
+  }
+}
+
+async function waitForListingCountStable(
+  getCount: () => number,
+  page: Page,
+) {
+  let last = -1;
+  let stableRounds = 0;
+  for (let i = 0; i < 15; i += 1) {
+    await page.waitForTimeout(350).catch(() => undefined);
+    const count = getCount();
+    if (count > 0 && count === last) {
+      stableRounds += 1;
+      if (stableRounds >= 3) {
+        return;
+      }
+    } else {
+      stableRounds = 0;
+      last = count;
+    }
   }
 }
 
@@ -1346,12 +1406,19 @@ function extractListingsFromUnknownJson(
   payload: unknown,
   depth = 0,
 ): ApplyListingCandidate[] {
+  // Prefer the known Recommended API shape from jrecom-jobs.json.
+  if (isNaukriRecommendedJobsPayload(payload)) {
+    return parseNaukriRecommendedJobsPayload(payload);
+  }
+
   if (depth > 6 || payload == null) {
     return [];
   }
 
   if (Array.isArray(payload)) {
-    return payload.flatMap((item) => extractListingsFromUnknownJson(item, depth + 1));
+    return payload.flatMap((item) =>
+      extractListingsFromUnknownJson(item, depth + 1),
+    );
   }
 
   if (typeof payload !== 'object') {
@@ -1359,6 +1426,12 @@ function extractListingsFromUnknownJson(
   }
 
   const record = payload as Record<string, unknown>;
+
+  // Nested wrappers that still expose jobDetails.
+  if (Array.isArray(record.jobDetails)) {
+    return parseNaukriRecommendedJobsPayload(record);
+  }
+
   const title =
     asNonEmptyString(record.title) ||
     asNonEmptyString(record.jobTitle) ||
@@ -1376,6 +1449,31 @@ function extractListingsFromUnknownJson(
     asNonEmptyString(record.jobId) ||
     asNonEmptyString(record.id);
 
+  const skillBits = [
+    asNonEmptyString(record.tagsAndSkills),
+    asNonEmptyString(record.keySkills),
+    asNonEmptyString(record.skills),
+    asNonEmptyString(record.skill),
+    arrayToText(record.skills),
+    arrayToText(record.keySkills),
+    arrayToText(record.jobSkills),
+  ].filter(Boolean);
+
+  const descriptionBits = [
+    asNonEmptyString(record.jobDescription),
+    asNonEmptyString(record.description),
+    asNonEmptyString(record.jobDesc),
+    asNonEmptyString(record.shortDescription),
+    asNonEmptyString(record.experienceText),
+    ...skillBits,
+  ].filter(Boolean);
+
+  const location =
+    asNonEmptyString(record.location) ||
+    asNonEmptyString(record.jobLocation) ||
+    arrayToText(record.locations) ||
+    placeholderLocation(record.placeholders);
+
   const listings: ApplyListingCandidate[] = [];
   if (title && href) {
     let url = href;
@@ -1386,12 +1484,16 @@ function extractListingsFromUnknownJson(
     } else if (!href.startsWith('http')) {
       url = `https://www.naukri.com/${href}`;
     }
+    const description =
+      descriptionBits.join('\n').trim() || `${title} at ${company}`;
     listings.push({
       title,
       company,
       url,
+      location: location || undefined,
+      externalId: asNonEmptyString(record.jobId),
       easyApply: true,
-      description: `${title} at ${company}`,
+      description,
     });
   }
 
@@ -1403,7 +1505,48 @@ function extractListingsFromUnknownJson(
   return listings;
 }
 
+function placeholderLocation(value: unknown): string | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const match = value.find((item) => {
+    if (!item || typeof item !== 'object') {
+      return false;
+    }
+    return (item as { type?: string }).type === 'location';
+  }) as { label?: string } | undefined;
+  return asNonEmptyString(match?.label);
+}
+
+function arrayToText(value: unknown): string | undefined {
+  if (!Array.isArray(value) || value.length === 0) {
+    return undefined;
+  }
+  const parts = value
+    .map((item) => {
+      if (typeof item === 'string') {
+        return item.trim();
+      }
+      if (item && typeof item === 'object') {
+        const record = item as Record<string, unknown>;
+        return (
+          asNonEmptyString(record.label) ||
+          asNonEmptyString(record.name) ||
+          asNonEmptyString(record.skill) ||
+          asNonEmptyString(record.value) ||
+          ''
+        );
+      }
+      return '';
+    })
+    .filter(Boolean);
+  return parts.length ? parts.join(', ') : undefined;
+}
+
 function asNonEmptyString(value: unknown): string | undefined {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return String(value);
+  }
   if (typeof value !== 'string') {
     return undefined;
   }

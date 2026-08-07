@@ -19,7 +19,13 @@ export type CollectListingsContext = {
   page: Page;
   query?: string;
   location?: string;
+  /** Max jobs to eventually apply in this session. */
   limit: number;
+  /**
+   * How many candidates to scrape before apply filtering.
+   * Must be >> limit so already-applied / low-fit skips still leave enough to apply.
+   */
+  discoverLimit?: number;
   naukriMode?: NaukriApplyMode;
   jobUrl?: string;
   /** Skip homepage/feed warm-up (use after the first collect in a multi-query run). */

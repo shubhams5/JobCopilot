@@ -592,10 +592,12 @@ export class ApplySessionsService {
         } else if (session.criteria.naukriMode === 'recommended') {
           // Recommended is query-agnostic — hit it once. Never reopen it per query
           // (that was crashing the browser: "Target page ... has been closed").
+          const discoverLimit = Math.max(session.criteria.limit * 10, 50);
           const collected = await adapter.collectListings({
             page,
             location: session.criteria.location,
             limit: session.criteria.limit,
+            discoverLimit,
             naukriMode: 'recommended',
             onLog,
           });
@@ -607,6 +609,12 @@ export class ApplySessionsService {
             seenUrls.add(listing.url);
             collectedListings.push(listing);
           }
+          await onLog(
+            createApplyLog(
+              'info',
+              `Recommended candidate pool size=${collectedListings.length} (discoverLimit=${discoverLimit}, applyLimit=${session.criteria.limit})`,
+            ),
+          );
 
           if (collectedListings.length === 0) {
             const searchQueries =
@@ -713,7 +721,29 @@ export class ApplySessionsService {
         );
 
         let queuedCount = 0;
+        let skippedAlreadyApplied = 0;
+        let skippedLowFit = 0;
+
+        // Prefer fresh jobs: move already-applied to the end so we fill applyLimit
+        // from new listings first when the API returns mixed order.
+        const rankedPool: ApplyListingCandidate[] = [];
+        const alreadyAppliedPool: ApplyListingCandidate[] = [];
         for (const listing of candidatePool) {
+          if (await this.wasAlreadyApplied(listing)) {
+            alreadyAppliedPool.push(listing);
+          } else {
+            rankedPool.push(listing);
+          }
+        }
+        const orderedPool = [...rankedPool, ...alreadyAppliedPool];
+        await onLog(
+          createApplyLog(
+            'info',
+            `Ranking candidates: fresh=${rankedPool.length}, alreadyApplied=${alreadyAppliedPool.length}, total=${orderedPool.length}`,
+          ),
+        );
+
+        for (const listing of orderedPool) {
           const current = await this.requireSession(sessionId);
           if (current.status === 'Cancelled') {
             return;
@@ -733,6 +763,11 @@ export class ApplySessionsService {
             item.fitScore = decision.fitScore;
             await this.itemsRepository.save(item);
             await this.bumpStat(sessionId, 'skipped');
+            if (decision.reason?.startsWith('Already applied')) {
+              skippedAlreadyApplied += 1;
+            } else {
+              skippedLowFit += 1;
+            }
             continue;
           }
 
@@ -743,13 +778,20 @@ export class ApplySessionsService {
           queuedCount += 1;
         }
 
+        await onLog(
+          createApplyLog(
+            'info',
+            `Queue result: queued=${queuedCount}/${session.criteria.limit}, skippedAlreadyApplied=${skippedAlreadyApplied}, skippedOther=${skippedLowFit}, pool=${orderedPool.length}`,
+          ),
+        );
+
         if (queuedCount === 0) {
           const exhausted = await this.requireSession(sessionId);
           exhausted.logs = [
             ...exhausted.logs,
             createApplyLog(
               'warning',
-              `No new eligible jobs to apply from ${candidatePool.length} candidates (all skipped as already-applied or low relevance). Try another Naukri tab/search, or raise limit after new jobs appear.`,
+              `No new eligible jobs to apply from ${orderedPool.length} candidates (alreadyApplied=${skippedAlreadyApplied}, lowFit/other=${skippedLowFit}). Open Naukri Recommended → try another tab, or wait for new jobs.`,
             ),
           ];
           await this.sessionsRepository.save(exhausted);
@@ -1136,32 +1178,129 @@ export class ApplySessionsService {
       };
     }
 
-    const fitCriteria = session.criteria.fitCriteria ?? {
-      targetRoles: session.criteria.query ? [session.criteria.query] : [],
+    const criteria = session.criteria.fitCriteria ?? {
+      targetRoles: [
+        ...(session.criteria.queries ?? []),
+        ...(session.criteria.query ? [session.criteria.query] : []),
+      ],
       locations: session.criteria.location ? [session.criteria.location] : [],
     };
 
+    if (
+      (!criteria.targetRoles || criteria.targetRoles.length === 0) &&
+      (session.criteria.queries?.length || session.criteria.query)
+    ) {
+      criteria.targetRoles = [
+        ...(session.criteria.queries ?? []),
+        ...(session.criteria.query ? [session.criteria.query] : []),
+      ];
+    }
+
     const fitScore = await this.fitScoringService.scoreJobLead(
       jobLead as JobLeadEntity,
-      fitCriteria,
+      criteria,
     );
 
-    if (fitScore.score < session.criteria.minFitScore) {
+    if (fitScore.score >= session.criteria.minFitScore) {
+      item.fitScore = fitScore.score;
       return {
-        eligible: false,
+        eligible: true,
         jobLead: jobLead as JobLeadEntity,
         fitScore: fitScore.score,
-        reason: `Fit score ${fitScore.score} below minimum ${session.criteria.minFitScore}`,
+        reason: undefined as string | undefined,
       };
     }
 
-    item.fitScore = fitScore.score;
+    // Recommended cards often ship without a real JD — skill scoring collapses to ~25-50.
+    // If the title clearly matches a target role and isn't a wrong stack, allow apply.
+    if (
+      this.isThinJobDescription(listing) &&
+      this.titleMatchesTargetRole(listing.title, criteria.targetRoles ?? []) &&
+      !this.isWrongStackTitle(listing.title, criteria.requiredSkills ?? [])
+    ) {
+      item.fitScore = fitScore.score;
+      return {
+        eligible: true,
+        jobLead: jobLead as JobLeadEntity,
+        fitScore: fitScore.score,
+        reason: undefined as string | undefined,
+      };
+    }
+
     return {
-      eligible: true,
+      eligible: false,
       jobLead: jobLead as JobLeadEntity,
       fitScore: fitScore.score,
-      reason: undefined as string | undefined,
+      reason: `Fit score ${fitScore.score} below minimum ${session.criteria.minFitScore}`,
     };
+  }
+
+  private isThinJobDescription(listing: ApplyListingCandidate) {
+    const description = (listing.description ?? '').trim();
+    if (description.length < 80) {
+      return true;
+    }
+    const stub = `${listing.title} at ${listing.company}`.toLowerCase();
+    return description.toLowerCase() === stub;
+  }
+
+  private titleMatchesTargetRole(title: string, targetRoles: string[]) {
+    if (!targetRoles.length) {
+      return false;
+    }
+    const titleText = title.toLowerCase();
+    return targetRoles.some((role) => {
+      const tokens = role
+        .toLowerCase()
+        .split(/[^a-z0-9+#.]+/)
+        .filter((token) => token.length > 2)
+        .filter((token) => !['with', 'and', 'the', 'for'].includes(token));
+      if (!tokens.length) {
+        return false;
+      }
+      const hits = tokens.filter((token) => {
+        if (titleText.includes(token)) {
+          return true;
+        }
+        if (token === 'engineer') {
+          return /developer|dev|programmer/.test(titleText);
+        }
+        if (token === 'developer') {
+          return /engineer|dev|programmer/.test(titleText);
+        }
+        if (token === 'backend') {
+          return /back-?end|node|nest|api/.test(titleText);
+        }
+        if (token === 'fullstack' || token === 'full') {
+          return /full\s*-?\s*stack/.test(titleText);
+        }
+        return false;
+      });
+      return hits.length >= Math.ceil(tokens.length * 0.6);
+    });
+  }
+
+  private isWrongStackTitle(title: string, requiredSkills: string[]) {
+    const titleText = title.toLowerCase();
+    const skillText = requiredSkills.join(' ').toLowerCase();
+    const prefersNode =
+      /node|nest|typescript|express/.test(skillText) ||
+      requiredSkills.length === 0;
+
+    if (!prefersNode) {
+      return false;
+    }
+
+    const clearlyOtherStack =
+      /(\bjava\b(?!\s*script)|\.net\b|golang|go developer|\bc\+\+|ruby on rails|php\b|salesforce|servicenow|sap\b)/i.test(
+        title,
+      ) && !/node|typescript|javascript|react|full\s*-?\s*stack/.test(titleText);
+
+    const pythonOnly =
+      /\bpython\b/i.test(title) &&
+      !/full\s*-?\s*stack|node|typescript|javascript|react/i.test(title);
+
+    return clearlyOtherStack || pythonOnly;
   }
 
   private async wasAlreadyApplied(listing: ApplyListingCandidate) {
@@ -1215,6 +1354,39 @@ export class ApplySessionsService {
       return { eligible: true };
     }
 
+    const title = listing.title;
+
+    // Hard rejects — clear mismatches for a Node/TS backend-leaning profile.
+    if (
+      this.isWrongStackTitle(title, skills) &&
+      !this.titleMatchesTargetRole(title, roles)
+    ) {
+      return {
+        eligible: false,
+        reason: `Skipped wrong tech stack for your profile: ${title}`,
+      };
+    }
+
+    const frontendOnly =
+      /\breact(\.js| js)?\b|\bangular\b|\bvue(\.js)?\b|\bfrontend\b|\bui\/ux\b|\bui developer\b/i.test(
+        title,
+      ) &&
+      !/\bfull\s*-?\s*stack\b|\bbackend\b|\bnode\b|\bnest\b|\bsoftware engineer\b/i.test(
+        title,
+      );
+
+    if (frontendOnly) {
+      return {
+        eligible: false,
+        reason: `Skipped unrelated frontend role: ${title}`,
+      };
+    }
+
+    // Strong title ↔ target role match is enough to pass the soft gate.
+    if (this.titleMatchesTargetRole(title, roles)) {
+      return { eligible: true };
+    }
+
     const haystack = [
       listing.title,
       listing.company,
@@ -1223,55 +1395,24 @@ export class ApplySessionsService {
       .join(' ')
       .toLowerCase();
 
-    const normalize = (value: string) =>
-      value.toLowerCase().replace(/[^a-z0-9+#.]/g, ' ');
-
-    const roleHit = roles.some((role) => {
-      const tokens = normalize(role)
-        .split(/\s+/)
-        .filter((token) => token.length > 2);
-      if (!tokens.length) {
-        return false;
-      }
-      // Require most role tokens (e.g. "Backend Engineer" → backend + engineer).
-      const hits = tokens.filter((token) => haystack.includes(token)).length;
-      return hits >= Math.min(2, tokens.length) || haystack.includes(normalize(role).trim());
-    });
-
     const skillTokens = skills
-      .map((skill) => normalize(skill).trim())
+      .map((skill) => skill.toLowerCase().replace(/[^a-z0-9+#.]/g, ' ').trim())
       .filter((skill) => skill.length >= 2);
     const skillHits = skillTokens.filter((skill) => haystack.includes(skill));
 
-    // Frontend-only titles when user targets backend roles → reject.
-    const frontendOnly =
-      /\breact(\.js| js)?\b|\bangular\b|\bvue(\.js)?\b|\bfrontend\b|\bui developer\b|\bhtml\b.*\bcss\b/i.test(
-        listing.title,
-      ) &&
-      !/\bfull\s*stack\b|\bbackend\b|\bnode\b|\bnest\b|\bjava\b|\b\.net\b|\bpython\b/i.test(
-        listing.title,
-      );
-
-    const targetsBackend = roles.some((role) =>
-      /backend|node|nest|full\s*stack|software engineer|platform/i.test(role),
-    );
-
-    if (frontendOnly && targetsBackend && skillHits.length < 2) {
-      return {
-        eligible: false,
-        reason: `Skipped unrelated frontend role: ${listing.title}`,
-      };
-    }
-
-    if (roleHit || skillHits.length >= 2) {
+    if (skillHits.length >= 2) {
       return { eligible: true };
     }
 
-    // Recommended feeds are noisy — require at least a weak signal.
-    if (session.criteria.naukriMode === 'recommended' || roles.length > 0) {
+    // Generic titles with no signal — let fit_score decide when JD exists;
+    // for thin recommended cards, skip low-signal noise.
+    if (
+      this.isThinJobDescription(listing) &&
+      (session.criteria.naukriMode === 'recommended' || roles.length > 0)
+    ) {
       return {
         eligible: false,
-        reason: `Skipped low relevance to your roles/skills: ${listing.title}`,
+        reason: `Skipped low relevance to your roles/skills: ${title}`,
       };
     }
 

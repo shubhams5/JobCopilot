@@ -93,10 +93,8 @@ export class FitScoringService {
     }
 
     const titleText = title.toLowerCase();
-    const matched = targetRoles.filter(
-      (role) =>
-        titleText.includes(role.toLowerCase()) ||
-        searchableText.includes(role.toLowerCase()),
+    const matched = targetRoles.filter((role) =>
+      this.roleMatchesText(role, titleText, searchableText),
     );
 
     return {
@@ -110,6 +108,53 @@ export class FitScoringService {
           ? 'The job title or description matches at least one target role.'
           : 'No target role matched the title or description.',
     };
+  }
+
+  private roleMatchesText(
+    role: string,
+    titleText: string,
+    searchableText: string,
+  ) {
+    const normalizedRole = role.toLowerCase().trim();
+    if (!normalizedRole) {
+      return false;
+    }
+    if (
+      titleText.includes(normalizedRole) ||
+      searchableText.includes(normalizedRole)
+    ) {
+      return true;
+    }
+
+    const roleTokens = normalizedRole
+      .split(/[^a-z0-9+#.]+/)
+      .filter((token) => token.length > 2)
+      .filter((token) => !['with', 'and', 'the', 'for'].includes(token));
+    if (roleTokens.length === 0) {
+      return false;
+    }
+
+    // "Senior Software Engineer" should match title "Software Engineer"
+    // and "Backend Engineer" should match "Senior Backend Engineer".
+    const titleHits = roleTokens.filter((token) => titleText.includes(token));
+    if (titleHits.length >= Math.ceil(roleTokens.length * 0.6)) {
+      return true;
+    }
+
+    const synonyms: Record<string, string[]> = {
+      engineer: ['developer', 'dev', 'programmer'],
+      developer: ['engineer', 'dev', 'programmer'],
+      backend: ['back-end', 'back end', 'server', 'api', 'node'],
+      fullstack: ['full-stack', 'full stack'],
+    };
+    const expandedTitle = ` ${titleText} `;
+    const synonymHits = roleTokens.filter((token) => {
+      if (expandedTitle.includes(` ${token} `) || titleText.includes(token)) {
+        return true;
+      }
+      return (synonyms[token] ?? []).some((syn) => titleText.includes(syn));
+    });
+    return synonymHits.length >= Math.ceil(roleTokens.length * 0.6);
   }
 
   private scoreRequiredSkills(
