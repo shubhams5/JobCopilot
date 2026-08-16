@@ -547,10 +547,14 @@ function sleep(ms: number) {
 function nextFrame(): Promise<void> {
   return new Promise((resolve) => {
     if (typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          resolve();
+        }),
+      );
       return;
     }
-    void sleep(0).then(resolve);
+    void sleep(0).then(() => resolve());
   });
 }
 
