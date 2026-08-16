@@ -43,31 +43,64 @@ function cleanLabelText(text: string): string {
   return text.replace(/\s+/g, ' ').trim().slice(0, 240);
 }
 
+/** Strip intl-phone country dumps and prose that leaked into labels. */
+function sanitizeFieldLabel(raw: string): string {
+  let text = cleanLabelText(raw);
+  if (!text) return 'Field';
+
+  // Intl phone widgets concatenate every country into the label.
+  const plusCount = (text.match(/\+\d/g) || []).length;
+  if (
+    plusCount >= 2 ||
+    /\+91.*United States|\+1.*United Kingdom|United States\+1/i.test(text)
+  ) {
+    if (/phone|mobile|tel/i.test(text)) return 'Phone';
+    if (/email/i.test(text)) return 'Email';
+  }
+
+  // "Summary (Optional)Senior Software Engineer with ~6 years..." → Summary
+  const summaryHead = text.match(
+    /^(summary(\s*\(optional\))?|professional\s*summary|about\s*(you|me)|short\s*bio)\b/i,
+  );
+  if (summaryHead) {
+    return summaryHead[1].replace(/\s+/g, ' ').trim();
+  }
+
+  // "Phone*+91United..." after partial clean
+  text = text.split(/\+\d{1,3}(?=[A-Z])/).join(' ').replace(/\s+/g, ' ').trim();
+  if (text.length > 100) {
+    const cut = text.slice(0, 100);
+    const stop = cut.search(/[.?!]/);
+    text = stop > 20 ? cut.slice(0, stop) : cut;
+  }
+  return text.slice(0, 120) || 'Field';
+}
+
 /** Lever / Greenhouse / Ashby style question wrappers. */
 function applicationQuestionLabel(el: HTMLElement): string | null {
   const block = el.closest(
-    '.application-question, [class*="application-question"], fieldset, [data-qa*="question"], .form-group, .field, li',
+    '.application-question, [class*="application-question"], fieldset, [data-qa*="question"], .form-group, .field, li, [class*="form-field"]',
   );
   if (!block) return null;
 
   const labelEl = block.querySelector(
-    '.application-label, [class*="application-label"], legend, .label, label.question, [class*="question-label"]',
+    '.application-label, [class*="application-label"], legend, .label, label.question, [class*="question-label"], [class*="field-label"]',
   );
   if (labelEl?.textContent) {
-    const text = cleanLabelText(labelEl.textContent);
-    // Avoid using the option text ("Yes") as the question.
+    const text = sanitizeFieldLabel(labelEl.textContent);
     if (text && !/^(yes|no)$/i.test(text) && text.length > 2) {
       return text;
     }
   }
 
-  // First meaningful text node / heading in the block before inputs.
   const clone = block.cloneNode(true) as HTMLElement;
   clone
-    .querySelectorAll('input, textarea, select, button, .application-answer')
+    .querySelectorAll(
+      'input, textarea, select, button, .application-answer, [role="listbox"], [class*="dropdown"], [class*="country"]',
+    )
     .forEach((node) => node.remove());
-  const text = cleanLabelText(clone.textContent || '');
-  if (text && text.length > 3 && text.length < 240 && !/^(yes|no)$/i.test(text)) {
+  const text = sanitizeFieldLabel(clone.textContent || '');
+  if (text && text.length > 3 && text.length < 120 && !/^(yes|no)$/i.test(text)) {
     return text;
   }
   return null;
@@ -96,15 +129,14 @@ function labelFor(el: HTMLElement): string {
   if (id) {
     const byFor = document.querySelector(`label[for="${CSS.escape(id)}"]`);
     if (byFor?.textContent) {
-      const text = cleanLabelText(byFor.textContent);
+      const text = sanitizeFieldLabel(byFor.textContent);
       if (text && !/^(yes|no)$/i.test(text)) return text;
     }
   }
 
   const wrapping = el.closest('label');
   if (wrapping?.textContent) {
-    const text = cleanLabelText(wrapping.textContent);
-    // For radios/checkboxes the wrapping label is usually the option, not the question.
+    const text = sanitizeFieldLabel(wrapping.textContent);
     if (
       !(el instanceof HTMLInputElement && (el.type === 'radio' || el.type === 'checkbox'))
     ) {
@@ -113,18 +145,18 @@ function labelFor(el: HTMLElement): string {
   }
 
   const aria = el.getAttribute('aria-label');
-  if (aria) return aria.trim();
+  if (aria) return sanitizeFieldLabel(aria);
   const labelledBy = el.getAttribute('aria-labelledby');
   if (labelledBy) {
     const labelEl = document.getElementById(labelledBy);
     if (labelEl?.textContent) {
-      return cleanLabelText(labelEl.textContent);
+      return sanitizeFieldLabel(labelEl.textContent);
     }
   }
 
   const prev = el.previousElementSibling as HTMLElement | null;
   if (prev?.textContent && prev.textContent.trim().length > 3) {
-    return cleanLabelText(prev.textContent);
+    return sanitizeFieldLabel(prev.textContent);
   }
 
   const parentText =
@@ -138,13 +170,48 @@ function labelFor(el: HTMLElement): string {
         line.length < 180 &&
         !/^(save|apply|submit|cancel|next|hi |yes|no)$/i.test(line),
     );
-  if (questionish) return questionish;
+  if (questionish) return sanitizeFieldLabel(questionish);
 
   const placeholder = el.getAttribute('placeholder');
-  if (placeholder) return placeholder.trim();
+  if (placeholder) return sanitizeFieldLabel(placeholder);
   const name = el.getAttribute('name');
-  if (name) return name.replace(/[_\[\]]+/g, ' ').trim();
+  if (name) return sanitizeFieldLabel(name.replace(/[_\[\]]+/g, ' '));
   return 'Field';
+}
+
+function isCountryCodeControl(el: HTMLElement, label: string): boolean {
+  const name = (el.getAttribute('name') || '').toLowerCase();
+  const hay = `${label} ${name} ${el.className}`;
+  if (/country.?code|dial.?code|phone.?country|calling.?code/i.test(hay)) {
+    return true;
+  }
+  if (el instanceof HTMLSelectElement) {
+    const sample = Array.from(el.options)
+      .slice(0, 12)
+      .map((opt) => (opt.textContent || opt.value).trim());
+    const countryish = sample.filter((t) => /\+\d{1,3}/.test(t) || /united states|india|united kingdom/i.test(t));
+    if (countryish.length >= 3) return true;
+  }
+  return false;
+}
+
+function isPhoneField(field: NormalizedField): boolean {
+  return (
+    field.type === 'phone' ||
+    /^(phone|mobile|tel)\b/i.test(field.label) ||
+    /phone|mobile|tel/i.test(field.name ?? '')
+  );
+}
+
+function dedupePhoneFields(fields: NormalizedField[]): NormalizedField[] {
+  const phones = fields.filter((field) => isPhoneField(field));
+  if (phones.length <= 1) return fields;
+  const keep =
+    phones.find((field) => field.type === 'phone') ||
+    phones.find((field) => /tel|phone|mobile/i.test(field.name ?? '')) ||
+    phones[0];
+  const drop = new Set(phones.filter((field) => field !== keep).map((f) => f.id));
+  return fields.filter((field) => !drop.has(field.id));
 }
 
 function mapType(el: HTMLElement): NormalizedFieldType {
@@ -257,8 +324,79 @@ function pushField(
   index: number,
   partial: Omit<NormalizedField, 'id'>,
 ): number {
-  fields.push({ ...partial, id: `field-${index}` });
+  fields.push({
+    ...partial,
+    id: `field-${index}`,
+    label: sanitizeFieldLabel(partial.label).slice(0, 200),
+  });
   return index + 1;
+}
+
+function findYesNoPair(block: Element): { yes: HTMLElement; no: HTMLElement } | null {
+  const clickables = Array.from(
+    block.querySelectorAll<HTMLElement>(
+      'button, [role="button"], [role="radio"], [role="checkbox"], label, span[tabindex], div[tabindex], a',
+    ),
+  ).filter((node) => !isOurWidget(node) && isVisible(node));
+
+  const yes = clickables.find((node) =>
+    /^(yes|y)$/i.test((node.textContent || '').trim()),
+  );
+  const no = clickables.find((node) =>
+    /^(no|n)$/i.test((node.textContent || '').trim()),
+  );
+  if (!yes || !no || yes === no) return null;
+  // Avoid treating submit rows as yes/no.
+  if (/submit|apply|save|continue/i.test((yes.textContent || '') + (no.textContent || ''))) {
+    return null;
+  }
+  return { yes, no };
+}
+
+function detectCustomYesNoToggles(
+  root: ParentNode,
+  fields: NormalizedField[],
+  indexStart: number,
+): number {
+  let index = indexStart;
+  const blocks = Array.from(
+    (root as ParentNode & { querySelectorAll: typeof document.querySelectorAll }).querySelectorAll(
+      '.application-question, [class*="application-question"], fieldset, [data-qa*="question"], .form-group, li, [class*="question"], [class*="form-field"]',
+    ),
+  );
+
+  for (const block of blocks) {
+    if (!(block instanceof HTMLElement) || isOurWidget(block)) continue;
+    // Skip if native radios already covered this block.
+    if (block.querySelector('input[type="radio"]')) continue;
+
+    const pair = findYesNoPair(block);
+    if (!pair) continue;
+
+    const label =
+      sanitizeFieldLabel(
+        applicationQuestionLabel(pair.yes) ||
+          block.querySelector('.application-label, legend, label, [class*="label"]')
+            ?.textContent ||
+          'Yes / No question',
+      ) || 'Yes / No question';
+
+    if (isPronounField(label)) continue;
+    if (fields.some((f) => f.label === label && f.type === 'radio')) continue;
+
+    const marker = `jc-yesno-${index}`;
+    block.setAttribute('data-jc-yesno', marker);
+
+    index = pushField(fields, index, {
+      name: undefined,
+      selector: `[data-jc-yesno="${marker}"]`,
+      type: 'radio',
+      label,
+      required: /\*/.test(label) || /required/i.test(block.className),
+      options: ['Yes', 'No'],
+    });
+  }
+  return index;
 }
 
 function scanRoot(root: ParentNode, fields: NormalizedField[], indexStart: number) {
@@ -273,6 +411,12 @@ function scanRoot(root: ParentNode, fields: NormalizedField[], indexStart: numbe
     const type = mapType(el);
     if (type === 'password' || type === 'unknown') continue;
 
+    const earlyLabel = labelFor(el);
+    if (isCountryCodeControl(el, earlyLabel)) {
+      seenElements.add(el);
+      continue;
+    }
+
     // Group radios by name into one field with Yes/No (or other) options.
     if (el instanceof HTMLInputElement && el.type === 'radio') {
       const name = el.getAttribute('name');
@@ -283,7 +427,7 @@ function scanRoot(root: ParentNode, fields: NormalizedField[], indexStart: numbe
         document.querySelectorAll<HTMLInputElement>(
           `input[type="radio"][name="${CSS.escape(name)}"]`,
         ),
-      ).filter((node) => isVisible(node) || true);
+      );
       group.forEach((node) => seenElements.add(node));
 
       const options = group
@@ -298,7 +442,7 @@ function scanRoot(root: ParentNode, fields: NormalizedField[], indexStart: numbe
         name,
         selector: `input[type="radio"][name="${CSS.escape(name)}"]`,
         type: 'radio',
-        label: label.slice(0, 200),
+        label,
         required:
           el.hasAttribute('required') ||
           el.getAttribute('aria-required') === 'true' ||
@@ -315,7 +459,6 @@ function scanRoot(root: ParentNode, fields: NormalizedField[], indexStart: numbe
         seenElements.add(el);
         continue;
       }
-      // Prefer option text as label for "Use name only".
       if (isUseNameOnlyCheckbox(label, option)) {
         seenElements.add(el);
         index = pushField(fields, index, {
@@ -360,11 +503,13 @@ function scanRoot(root: ParentNode, fields: NormalizedField[], indexStart: numbe
       name,
       selector: cssPath(el),
       type,
-      label: label.slice(0, 200),
+      label,
       required,
       options,
     });
   }
+
+  index = detectCustomYesNoToggles(root, fields, index);
   return index;
 }
 
@@ -375,7 +520,7 @@ export function detectFormFields(): NormalizedField[] {
   for (const root of roots) {
     index = scanRoot(root, fields, index);
   }
-  return fields;
+  return dedupePhoneFields(fields);
 }
 
 /** Retry detection while drawers/chat apply panels animate in. */
@@ -531,6 +676,20 @@ async function fillLocationTypeahead(
 }
 
 function fillRadioGroup(nameSelector: string, value: string): boolean {
+  // Custom Yes/No toggle containers marked during detection.
+  if (nameSelector.includes('data-jc-yesno')) {
+    const root = document.querySelector(nameSelector) as HTMLElement | null;
+    if (!root) return false;
+    const pair = findYesNoPair(root);
+    if (!pair) return false;
+    const target = /^(yes|y|true|1)$/i.test(value.trim()) ? pair.yes : pair.no;
+    target.click();
+    target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    target.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    target.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  }
+
   const radios = Array.from(
     document.querySelectorAll<HTMLInputElement>(nameSelector),
   );
@@ -694,6 +853,79 @@ export type EmptyFieldAudit = {
   type: string;
 };
 
+export type AssistFillScope = 'all' | 'unfilled';
+
+/** True when the live control has no meaningful value (site resume autofill left it blank). */
+export function isFieldEmptyOnPage(field: NormalizedField): boolean {
+  try {
+    if (field.type === 'file') return false;
+
+    if (field.type === 'radio') {
+      if (field.selector.includes('data-jc-yesno')) {
+        const root = document.querySelector(field.selector) as HTMLElement | null;
+        if (!root) return true;
+        const pair = findYesNoPair(root);
+        if (!pair) return true;
+        const selected =
+          pair.yes.getAttribute('aria-pressed') === 'true' ||
+          pair.yes.getAttribute('aria-checked') === 'true' ||
+          pair.yes.className.toLowerCase().includes('selected') ||
+          pair.yes.className.toLowerCase().includes('active') ||
+          pair.no.getAttribute('aria-pressed') === 'true' ||
+          pair.no.getAttribute('aria-checked') === 'true' ||
+          pair.no.className.toLowerCase().includes('selected') ||
+          pair.no.className.toLowerCase().includes('active');
+        return !selected;
+      }
+      const radios = Array.from(
+        document.querySelectorAll<HTMLInputElement>(field.selector),
+      );
+      if (!radios.length) return true;
+      return !radios.some((radio) => radio.checked);
+    }
+
+    const el = document.querySelector(field.selector) as HTMLElement | null;
+    if (!el || isOurWidget(el)) return true;
+
+    if (el instanceof HTMLInputElement && el.type === 'checkbox') {
+      // Unchecked optional checkboxes count as empty (we may still want "Use name only").
+      return !el.checked;
+    }
+
+    if (el instanceof HTMLSelectElement) {
+      const value = (el.value || '').trim();
+      const text = (el.selectedOptions[0]?.textContent || '').trim();
+      return !value || /^(select|choose|pick|--)/i.test(text);
+    }
+
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+      const value = (el.value || '').trim();
+      if (!value) return true;
+      if (/^(select|choose|pick|n\/a|--)/i.test(value) && value.length < 8) {
+        return true;
+      }
+      return false;
+    }
+
+    if (el.isContentEditable || el.getAttribute('role') === 'textbox') {
+      return !(el.textContent || '').trim();
+    }
+
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+/** Keep only fields that still need a value when scope is `unfilled`. */
+export function filterFieldsByFillScope(
+  fields: NormalizedField[],
+  scope: AssistFillScope,
+): NormalizedField[] {
+  if (scope === 'all') return fields;
+  return fields.filter((field) => isFieldEmptyOnPage(field));
+}
+
 /** Scan the live form for empty required (and notable optional) controls after fill. */
 export function auditEmptyRequiredFields(
   knownFields?: NormalizedField[],
@@ -707,62 +939,12 @@ export function auditEmptyRequiredFields(
       continue;
     }
 
-    try {
-      if (field.type === 'radio') {
-        const radios = Array.from(
-          document.querySelectorAll<HTMLInputElement>(field.selector),
-        );
-        if (!radios.length) continue;
-        const anyChecked = radios.some((r) => r.checked);
-        if (!anyChecked && field.required) {
-          empty.push({
-            label: field.label,
-            required: true,
-            type: 'radio',
-          });
-        }
-        continue;
-      }
-
-      const el = document.querySelector(field.selector) as HTMLElement | null;
-      if (!el || isOurWidget(el)) continue;
-
-      if (el instanceof HTMLInputElement && el.type === 'checkbox') {
-        // Only flag required checkboxes that must be checked.
-        if (field.required && !el.checked) {
-          empty.push({
-            label: field.label,
-            required: true,
-            type: 'checkbox',
-          });
-        }
-        continue;
-      }
-
-      if (el instanceof HTMLSelectElement) {
-        const value = (el.value || '').trim();
-        if (!value && field.required) {
-          empty.push({
-            label: field.label,
-            required: true,
-            type: 'select',
-          });
-        }
-        continue;
-      }
-
-      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
-        const value = (el.value || '').trim();
-        if (!value && field.required) {
-          empty.push({
-            label: field.label,
-            required: true,
-            type: field.type,
-          });
-        }
-      }
-    } catch {
-      // ignore bad selectors
+    if (isFieldEmptyOnPage(field) && field.required) {
+      empty.push({
+        label: field.label,
+        required: true,
+        type: field.type,
+      });
     }
   }
 

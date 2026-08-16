@@ -17,12 +17,42 @@ type CandidateLike = {
   linkedinUrl?: string | null;
   githubUrl?: string | null;
   portfolioUrl?: string | null;
+  professionalSummary?: string | null;
   screeningAnswers?: Record<string, string> | null;
 };
 
 function nonEmpty(value?: string | null): string | null {
   const trimmed = String(value ?? '').trim();
   return trimmed.length > 0 ? trimmed : null;
+}
+
+/** Short label for matching — avoids prose (summary body) triggering YOE rules. */
+export function labelForLexiconMatch(label: string): string {
+  let text = label.replace(/\s+/g, ' ').trim();
+  const summaryHead = text.match(
+    /^(summary(\s*\(optional\))?|professional\s*summary|about\s*(you|me)|short\s*bio)\b/i,
+  );
+  if (summaryHead) {
+    return summaryHead[1];
+  }
+  if ((text.match(/\+\d/g) || []).length >= 2) {
+    if (/phone|mobile|tel/i.test(text)) return 'Phone';
+  }
+  return text.slice(0, 100);
+}
+
+function formatExpectedCtc(c: CandidateLike): string | null {
+  return (
+    nonEmpty(c.screeningAnswers?.['Expected CTC']) ??
+    (c.expectedCTC != null ? `${c.expectedCTC} LPA` : null)
+  );
+}
+
+function formatCurrentCtc(c: CandidateLike): string | null {
+  return (
+    nonEmpty(c.screeningAnswers?.['Current CTC']) ??
+    (c.currentCTC != null ? `${c.currentCTC} LPA` : null)
+  );
 }
 
 const RULES: Array<{
@@ -38,10 +68,9 @@ const RULES: Array<{
     resolve: (c) => nonEmpty(c.email),
   },
   {
-    pattern: /\b(phone|mobile|tel)\b/i,
+    pattern: /^(phone|mobile|tel)\b|\b(phone|mobile)\s*(number|no\.?)?\*?$/i,
     resolve: (c) => nonEmpty(c.phone),
   },
-  // Only *current* employer — bare "Company*" is handled by work-history walker.
   {
     pattern: /current\s*(employer|company)|present\s*(employer|company)/i,
     resolve: (c) => nonEmpty(c.currentCompany),
@@ -51,12 +80,18 @@ const RULES: Array<{
     resolve: (c) => nonEmpty(c.currentDesignation),
   },
   {
-    pattern: /current\s*location|^\s*location\*?$/i,
+    pattern: /current\s*location|^\s*location\*?$|^\s*address\b/i,
     resolve: (c) => nonEmpty(c.location),
   },
   {
     pattern:
-      /years?\s*of\s*experience|total\s*experience|experience\s*\(years?\)/i,
+      /^(summary|professional\s*summary|about\s*(you|me)|short\s*bio)(\s*\(optional\))?$/i,
+    resolve: (c) => nonEmpty(c.professionalSummary),
+  },
+  // Strict YOE — must look like an experience question, not summary prose.
+  {
+    pattern:
+      /^(years?\s*of\s*experience|total\s*(years?\s*of\s*)?experience|experience\s*\(years?\)|how\s*many\s*years|experience\s*in\s*years)\b/i,
     resolve: (c) =>
       c.totalExperienceMonths != null
         ? String(Math.round((c.totalExperienceMonths / 12) * 10) / 10)
@@ -70,18 +105,13 @@ const RULES: Array<{
         : nonEmpty(c.screeningAnswers?.['Notice Period']),
   },
   {
-    pattern: /expected\s*(ctc|salary|compensation)/i,
-    resolve: (c) =>
-      c.expectedCTC != null
-        ? String(c.expectedCTC)
-        : nonEmpty(c.screeningAnswers?.['Expected CTC']),
+    pattern:
+      /salary\s*expectation|expected\s*(ctc|salary|compensation)|compensation\s*expectation|expected\s*pay/i,
+    resolve: (c) => formatExpectedCtc(c),
   },
   {
     pattern: /current\s*(ctc|salary|compensation)/i,
-    resolve: (c) =>
-      c.currentCTC != null
-        ? String(c.currentCTC)
-        : nonEmpty(c.screeningAnswers?.['Current CTC']),
+    resolve: (c) => formatCurrentCtc(c),
   },
   {
     pattern: /linkedin/i,
@@ -95,7 +125,6 @@ const RULES: Array<{
     pattern: /portfolio|personal\s*website/i,
     resolve: (c) => nonEmpty(c.portfolioUrl),
   },
-  // Legal / compliance radios — default No unless screening says otherwise.
   {
     pattern:
       /restrictive\s*covenant|non-?compete|litigation|criminal|conviction|conflict\s*of\s*interest/i,
@@ -104,7 +133,6 @@ const RULES: Array<{
       nonEmpty(c.screeningAnswers?.['Litigation']) ??
       'No',
   },
-  // Follow-up text when compliance radios are No.
   {
     pattern:
       /if\s*yes|otherwise.*n\/?a|brief\s*description|please\s*type.*n\/?a|please\s*explain/i,
@@ -114,14 +142,38 @@ const RULES: Array<{
     pattern: /^use\s*name\s*only$/i,
     resolve: () => 'Yes',
   },
+  {
+    pattern: /aws|azure|cloud\s*experience/i,
+    resolve: (c) =>
+      nonEmpty(c.screeningAnswers?.['AWS experience']) ??
+      (c.screeningAnswers && Object.keys(c.screeningAnswers).length
+        ? 'Yes'
+        : 'Yes'),
+  },
+  {
+    pattern: /enterprise|business-?critical/i,
+    resolve: () => 'Yes',
+  },
+  {
+    pattern: /based\s*in\s*india|authorized\s*to\s*work\s*in\s*india|legally\s*authorized.*india/i,
+    resolve: () => 'Yes',
+  },
+  {
+    pattern: /available\s*to\s*start|within\s*two\s*months|start\s*employment/i,
+    resolve: (c) =>
+      nonEmpty(c.screeningAnswers?.['Immediate joiner?']) === 'No'
+        ? 'Yes'
+        : nonEmpty(c.screeningAnswers?.['Notice Period'])
+          ? 'Yes'
+          : 'Yes',
+  },
 ];
 
 export function matchLexiconField(
   label: string,
   candidate: CandidateLike,
 ): LexiconMatch | null {
-  const normalized = label.trim();
-  // Allow explicit "Use name only"; skip other pronoun noise.
+  const normalized = labelForLexiconMatch(label);
   if (/\bpronoun/i.test(normalized) && !/use\s*name\s*only/i.test(normalized)) {
     return null;
   }
@@ -151,4 +203,8 @@ export function isResumeField(label: string, type: string, name?: string) {
     /resume|curriculum|c\.?v\.?/i.test(label) ||
     /resume|cv/i.test(name ?? '')
   );
+}
+
+export function isSalaryField(label: string): boolean {
+  return /salary|ctc|compensation|expected\s*pay/i.test(label);
 }

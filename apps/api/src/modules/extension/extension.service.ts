@@ -94,9 +94,24 @@ export class ExtensionService {
 
   async mapFields(dto: ExtensionMapFieldsDto) {
     const mapped = await this.fieldMapper.mapFields(dto.fields);
+    let coverLetter: string | null = null;
+    if (mapped.coverLetterRequired) {
+      coverLetter =
+        (await this.coverLetterService.generate({
+          jobTitle: undefined,
+          companyName: undefined,
+          jobDescription: undefined,
+          required: true,
+        })) || null;
+    }
+    const answers = this.withCoverLetterAnswers(
+      mapped.answers,
+      dto.fields,
+      mapped.coverLetterFieldIds,
+      coverLetter,
+    );
     return {
-      ...mapped,
-      answers: mapped.answers.map((answer) => ({
+      answers: answers.map((answer) => ({
         ...answer,
         confidence: confidenceFor(answer.source),
       })),
@@ -104,6 +119,8 @@ export class ExtensionService {
         ...suggestion,
         confidence: 0.65,
       })),
+      coverLetterRequired: mapped.coverLetterRequired,
+      coverLetter,
     };
   }
 
@@ -223,12 +240,19 @@ export class ExtensionService {
       session.coverLetter = coverLetter;
     }
 
+    const answers = this.withCoverLetterAnswers(
+      mapped.answers,
+      dto.fields,
+      mapped.coverLetterFieldIds,
+      coverLetter,
+    );
+
     item.formState = {
       fields: dto.fields,
       coverLetterRequired: mapped.coverLetterRequired,
       detectedAt: new Date().toISOString(),
     };
-    item.answers = mapped.answers.map((answer) => ({
+    item.answers = answers.map((answer) => ({
       ...answer,
     }));
     item.aiSuggestions = mapped.aiSuggestions;
@@ -243,7 +267,7 @@ export class ExtensionService {
       ...session.logs,
       createApplyLog(
         'info',
-        `Extension mapped ${mapped.answers.length} answers (${mapped.aiSuggestions.length} AI)`,
+        `Extension mapped ${answers.length} answers (${mapped.aiSuggestions.length} AI)`,
       ),
     ];
     session.stats = {
@@ -261,7 +285,7 @@ export class ExtensionService {
     });
 
     return {
-      answers: mapped.answers.map((answer) => ({
+      answers: answers.map((answer) => ({
         ...answer,
         confidence: confidenceFor(answer.source),
       })),
@@ -382,6 +406,33 @@ export class ExtensionService {
       itemId: item.id,
       readyToFill: Boolean(item.notes?.includes('readyToFill=true')),
     };
+  }
+
+  private withCoverLetterAnswers(
+    answers: Array<{
+      fieldId: string;
+      label: string;
+      value: string;
+      source: 'memory' | 'ai' | 'user' | 'lexicon';
+    }>,
+    fields: Array<{ id: string; label: string; type?: string }>,
+    coverLetterFieldIds: string[],
+    coverLetter: string | null,
+  ) {
+    if (!coverLetterFieldIds.length || !coverLetter?.trim()) {
+      return answers;
+    }
+    const byId = new Map(answers.map((row) => [row.fieldId, row]));
+    for (const fieldId of coverLetterFieldIds) {
+      const field = fields.find((item) => item.id === fieldId);
+      byId.set(fieldId, {
+        fieldId,
+        label: field?.label || 'Cover letter',
+        value: coverLetter.trim(),
+        source: 'ai',
+      });
+    }
+    return Array.from(byId.values());
   }
 
   private async requireExtensionSession(id: string) {

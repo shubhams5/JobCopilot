@@ -5,6 +5,7 @@ import { findAnswerForPrompt } from './screening.util';
 import {
   isCoverLetterField,
   isResumeField,
+  isSalaryField,
   matchLexiconField,
 } from './field-lexicon';
 import {
@@ -48,20 +49,24 @@ function isComplianceFollowUpField(field: NormalizedField): boolean {
 }
 
 function isUseNameOnlyField(field: NormalizedField): boolean {
-  return (
-    field.type === 'checkbox' && /use\s*name\s*only/i.test(field.label)
-  );
+  return field.type === 'checkbox' && /use\s*name\s*only/i.test(field.label);
 }
 
 function defaultYesNoAnswer(label: string): string | null {
-  if (
-    /restrictive\s*covenant|non-?compete|litigation|criminal|conviction|disability|veteran|gender|race|ethnicity/i.test(
-      label,
-    )
-  ) {
-    if (/restrictive|litigation|non-?compete|criminal|conviction/i.test(label)) {
-      return 'No';
-    }
+  if (/restrictive|litigation|non-?compete|criminal|conviction/i.test(label)) {
+    return 'No';
+  }
+  if (/based\s*in\s*india|authorized\s*to\s*work.*india/i.test(label)) {
+    return 'Yes';
+  }
+  if (/available\s*to\s*start|within\s*two\s*months/i.test(label)) {
+    return 'Yes';
+  }
+  if (/enterprise|business-?critical/i.test(label)) {
+    return 'Yes';
+  }
+  if (/aws|azure/i.test(label)) {
+    return 'Yes';
   }
   if (
     /authorized\s*to\s*work|legally\s*authorized|require\s*sponsorship/i.test(
@@ -84,11 +89,13 @@ export class AiFieldMapperService {
     answers: ApplyFieldAnswer[];
     aiSuggestions: ApplyAiSuggestion[];
     coverLetterRequired: boolean;
+    coverLetterFieldIds: string[];
   }> {
     const candidate = await this.candidateMemoryService.getCandidate();
     const answers: ApplyFieldAnswer[] = [];
     const answeredIds = new Set<string>();
     const unknown: NormalizedField[] = [];
+    const coverLetterFieldIds: string[] = [];
     let coverLetterRequired = false;
 
     const workHistory = (candidate.workHistory ?? []) as WorkHistoryEntry[];
@@ -102,7 +109,13 @@ export class AiFieldMapperService {
         continue;
       }
       if (isCoverLetterField(field.label, field.name)) {
+        if (field.type === 'file') {
+          continue;
+        }
+        // Textarea cover letter — generate via CoverLetterService in extension layer.
         coverLetterRequired = true;
+        coverLetterFieldIds.push(field.id);
+        answeredIds.add(field.id);
         continue;
       }
       if (isResumeField(field.label, field.type, field.name)) {
@@ -136,7 +149,10 @@ export class AiFieldMapperService {
         continue;
       }
 
-      const lexicon = matchLexiconField(field.label, candidate);
+      const lexicon = matchLexiconField(field.label, {
+        ...candidate,
+        professionalSummary: candidate.professionalSummary,
+      });
       if (lexicon) {
         answers.push({
           fieldId: field.id,
@@ -177,8 +193,13 @@ export class AiFieldMapperService {
         }
       }
 
-      // Optional empty links — don't invent LinkedIn as portfolio.
       if (/portfolio|twitter|other\s*website/i.test(field.label)) {
+        continue;
+      }
+
+      // Salary / experience questions always go to AI if lexicon missed them.
+      if (isSalaryField(field.label) || isYesNoField(field)) {
+        unknown.push(field);
         continue;
       }
 
@@ -206,7 +227,12 @@ export class AiFieldMapperService {
       }
     }
 
-    return { answers, aiSuggestions, coverLetterRequired };
+    return {
+      answers,
+      aiSuggestions,
+      coverLetterRequired,
+      coverLetterFieldIds,
+    };
   }
 
   private async suggestWithAiBatched(
@@ -232,12 +258,12 @@ export class AiFieldMapperService {
 
     const prompt = `Suggest short, concrete answers for EVERY job-application form field listed.
 Use ONLY facts from Candidate Memory / resume below. Never invent employers, dates, CTC, or URLs.
-For Yes/No radio fields about restrictive covenants, litigation, or similar legal questions, answer "No" unless screening answers say otherwise.
-For follow-up textareas that say "If yes… otherwise type N/A", answer "N/A".
-For a "Use name only" pronoun checkbox, answer "Yes".
+For Summary fields, use the professional summary text — never a single number like years of experience.
+For salary / CTC / salary expectation fields, use Expected CTC (prefer screening "28 LPA" style).
+For Yes/No questions about India work authorization, starting within two months, enterprise apps, or AWS/Azure, answer "Yes" unless screening says otherwise.
+For Yes/No legal questions (covenants/litigation), answer "No".
 For radio/select fields, value MUST be one of the provided options (exact option text).
 If you do not know a value, OMIT that field (do not use placeholders or LinkedIn as portfolio).
-Never return values like "[Start Date]", "[Previous Company]", or bracketed templates.
 
 Return JSON: {"answers":[{"fieldId":"...","label":"...","value":"...","rationale":"..."}]}
 
@@ -258,6 +284,8 @@ Role: ${candidate.currentDesignation ?? ''}
 Company: ${candidate.currentCompany ?? ''}
 Location: ${candidate.location ?? ''}
 Experience months: ${candidate.totalExperienceMonths ?? ''}
+Expected CTC: ${candidate.expectedCTC ?? ''} / ${candidate.screeningAnswers?.['Expected CTC'] ?? ''}
+Current CTC: ${candidate.currentCTC ?? ''} / ${candidate.screeningAnswers?.['Current CTC'] ?? ''}
 Skills: ${[
       ...(candidate.backendSkills ?? []),
       ...(candidate.frontendSkills ?? []),
@@ -272,7 +300,6 @@ Screening answers: ${JSON.stringify(candidate.screeningAnswers ?? {})}
 GitHub: ${candidate.githubUrl ?? ''}
 Portfolio: ${candidate.portfolioUrl ?? ''}
 LinkedIn: ${candidate.linkedinUrl ?? ''}
-Resume path: ${candidate.resumePath ?? ''}
 Resume text (truncated):
 ${resumeSnippet}`;
 

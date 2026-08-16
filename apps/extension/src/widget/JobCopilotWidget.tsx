@@ -8,7 +8,14 @@ import type {
   NormalizedField,
   ProgressStep,
 } from '../shared/types';
-import { detectFormFieldsWithRetry, fillFormFields, auditEmptyRequiredFields } from '../form/detect-fill';
+import {
+  detectFormFieldsWithRetry,
+  fillFormFields,
+  auditEmptyRequiredFields,
+  filterFieldsByFillScope,
+  isFieldEmptyOnPage,
+  type AssistFillScope,
+} from '../form/detect-fill';
 import { extractJobPageMeta, mapSiteToApplySource } from '../sites/detect';
 
 type Props = {
@@ -25,11 +32,23 @@ function confidenceFor(source: ApplyFieldAnswer['source']): number {
 }
 
 function isSkippableField(field: NormalizedField): boolean {
+  // Keep cover-letter textareas mappable so we can generate + fill them.
+  // Only skip resume/CV file uploads.
   return (
     field.type === 'file' ||
-    /resume|curriculum|c\.?v\.?/i.test(field.label) ||
-    /cover\s*letter/i.test(field.label)
+    (/resume|curriculum|c\.?v\.?/i.test(field.label) && field.type === 'file')
   );
+}
+
+function prioritizeFields(fields: NormalizedField[]): NormalizedField[] {
+  const rank = (field: NormalizedField) => {
+    if (/salary|ctc|compensation/i.test(field.label)) return 0;
+    if (field.type === 'radio' || /yes\s*\/\s*no/i.test(field.label)) return 1;
+    if (/summary/i.test(field.label)) return 2;
+    if (/cover\s*letter/i.test(field.label)) return 3;
+    return 4;
+  };
+  return [...fields].sort((a, b) => rank(a) - rank(b));
 }
 
 function iconUrl(file: string) {
@@ -74,6 +93,8 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
   /** Index into `answers` for the current review/fill page. */
   const [batchOffset, setBatchOffset] = useState(0);
   const [filledFieldIds, setFilledFieldIds] = useState<string[]>([]);
+  /** Prefer gaps left by site resume autofill; switch to Fill all to overwrite. */
+  const [fillScope, setFillScope] = useState<AssistFillScope>('unfilled');
   const logo = useMemo(() => iconUrl('icon-48.png'), []);
 
   const mappableFields = useMemo(
@@ -282,21 +303,36 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
       updateStep('session', 'done', 'Assist session started');
 
       const detected = await detectFormFieldsWithRetry(6, 450);
-      setFields(detected);
+      const scoped = filterFieldsByFillScope(detected, fillScope);
+      setFields(scoped);
       updateStep(
         'detect',
-        detected.length ? 'done' : 'error',
-        detected.length
-          ? `Detected ${detected.length} fields`
-          : 'No form fields found — open the apply/questions drawer first',
+        scoped.length || detected.length ? 'done' : 'error',
+        fillScope === 'unfilled'
+          ? `Detected ${detected.length} fields · ${scoped.length} still empty`
+          : `Detected ${detected.length} fields (fill all)`,
       );
       if (!detected.length) {
         throw new Error(
           'No application form fields detected. Open the apply form, then click Assist Apply again. JobCopilot never clicks Apply/Submit.',
         );
       }
+      if (!scoped.length) {
+        throw new Error(
+          'All detected fields already look filled. Switch to “Fill all” if you want to overwrite site autofill.',
+        );
+      }
 
-      const mappable = detected.filter((field) => !isSkippableField(field));
+      const mappable = prioritizeFields(
+        scoped.filter((field) => !isSkippableField(field)),
+      );
+      if (!mappable.length) {
+        throw new Error(
+          fillScope === 'unfilled'
+            ? 'No empty mappable fields left (resume/file/cover skipped). Try Fill all, or Map next after opening more questions.'
+            : 'No mappable fields found.',
+        );
+      }
       const firstBatch = mappable.slice(0, REVIEW_BATCH_SIZE);
       const mapped = await apiRequest<MapFieldsResult>(
         `/extension/assist-sessions/${session.id}/fields`,
@@ -321,8 +357,8 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
       updateStep('review', 'waiting', 'Waiting for review…');
       setReviewMode(true);
       return left > 0
-        ? `Mapped ${withConfidence.length} of ${mappable.length} fields (batch of ${REVIEW_BATCH_SIZE}). Review, fill, then use Fill next for the rest.`
-        : `Mapped ${withConfidence.length} answers. Review before filling — nothing is submitted.`;
+        ? `Mapped ${withConfidence.length} of ${mappable.length} ${fillScope === 'unfilled' ? 'empty ' : ''}fields (batch of ${REVIEW_BATCH_SIZE}). Review, fill, then use Fill next for the rest.`
+        : `Mapped ${withConfidence.length} answers (${fillScope === 'unfilled' ? 'unfilled only' : 'fill all'}). Review before filling — nothing is submitted.`;
     });
   };
 
@@ -331,9 +367,17 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
     event.stopPropagation();
     void run('map-next', async () => {
       if (!sessionId) throw new Error('No assist session');
-      const nextFields = unansweredFields.slice(0, REVIEW_BATCH_SIZE);
+      const nextFields = prioritizeFields(
+        unansweredFields.filter(
+          (field) => fillScope === 'all' || isFieldEmptyOnPage(field),
+        ),
+      ).slice(0, REVIEW_BATCH_SIZE);
       if (!nextFields.length) {
-        throw new Error('No remaining fields to map.');
+        throw new Error(
+          fillScope === 'unfilled'
+            ? 'No remaining empty fields to map. Switch to Fill all to overwrite autofilled fields.'
+            : 'No remaining fields to map.',
+        );
       }
 
       updateStep('map', 'pending', `Mapping next ${nextFields.length} fields…`);
@@ -406,20 +450,40 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
       const coverField = fields.find((f) =>
         /cover\s*letter/i.test(f.label + (f.name ?? '')),
       );
-      const payload = batch.map((a) => {
-        const field = fields.find((f) => f.id === a.fieldId);
-        return {
-          fieldId: a.fieldId,
-          selector: field?.selector,
-          value: a.value,
-        };
-      });
+      const payload = batch
+        .map((a) => {
+          const field = fields.find((f) => f.id === a.fieldId);
+          return {
+            fieldId: a.fieldId,
+            selector: field?.selector,
+            value: a.value,
+            field,
+          };
+        })
+        .filter((row) => {
+          if (fillScope === 'all' || !row.field) return true;
+          // Re-check live DOM so we don't overwrite resume autofill that appeared mid-flow.
+          return isFieldEmptyOnPage(row.field);
+        })
+        .map(({ fieldId, selector, value }) => ({ fieldId, selector, value }));
+
       if (coverLetter && coverField && batchOffset === 0) {
-        payload.push({
-          fieldId: coverField.id,
-          selector: coverField.selector,
-          value: coverLetter,
-        });
+        if (fillScope === 'all' || isFieldEmptyOnPage(coverField)) {
+          payload.push({
+            fieldId: coverField.id,
+            selector: coverField.selector,
+            value: coverLetter,
+          });
+        }
+      }
+
+      if (!payload.length) {
+        updateStep(
+          'fill',
+          'done',
+          'Nothing to fill — batch fields already have values on the page',
+        );
+        return 'Skipped fill: those fields are already filled (unfilled-only mode). Switch to Fill all to overwrite.';
       }
 
       const { filled, skippedFiles, failed } = await fillFormFields(
@@ -581,6 +645,45 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
             </button>
           </div>
 
+          <div className="jc-scope" role="group" aria-label="Assist fill scope">
+            <span className="jc-scope-label">Assist target</span>
+            <div className="jc-scope-toggles">
+              <button
+                type="button"
+                className={
+                  fillScope === 'unfilled' ? 'jc-scope-btn is-active' : 'jc-scope-btn'
+                }
+                disabled={!!busy}
+                onClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setFillScope('unfilled');
+                }}
+              >
+                Unfilled only
+              </button>
+              <button
+                type="button"
+                className={
+                  fillScope === 'all' ? 'jc-scope-btn is-active' : 'jc-scope-btn'
+                }
+                disabled={!!busy}
+                onClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setFillScope('all');
+                }}
+              >
+                Fill all
+              </button>
+            </div>
+            <p className="jc-scope-hint">
+              {fillScope === 'unfilled'
+                ? 'Skip fields the site already filled from your resume.'
+                : 'Overwrite every mapped field, including autofilled ones.'}
+            </p>
+          </div>
+
           {steps.length > 0 ? <ProgressList steps={steps} /> : null}
 
           {reviewMode ? (
@@ -591,10 +694,11 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
                 Submit.
               </p>
               <p className="jc-batch-meta">
-                Batch {Math.floor(batchOffset / REVIEW_BATCH_SIZE) + 1} · showing{' '}
+                Mode: {fillScope === 'unfilled' ? 'unfilled only' : 'fill all'} · Batch{' '}
+                {Math.floor(batchOffset / REVIEW_BATCH_SIZE) + 1} · showing{' '}
                 {currentBatch.length} of {answers.length} mapped
                 {mappableFields.length
-                  ? ` · ${mappableFields.length} fields on page`
+                  ? ` · ${mappableFields.length} fields in scope`
                   : ''}
                 {unansweredFields.length
                   ? ` · ${unansweredFields.length} still unmapped`

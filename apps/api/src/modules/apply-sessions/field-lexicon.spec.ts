@@ -30,6 +30,25 @@ describe('field-lexicon', () => {
     );
   });
 
+  it('does not map years-of-experience onto summary prose labels', () => {
+    const summaryLabel =
+      'Summary (Optional)Senior Software Engineer with ~6 years of experience building backend systems';
+    expect(matchLexiconField(summaryLabel, {
+      ...candidate,
+      professionalSummary: 'Full summary text here',
+    })?.value).toBe('Full summary text here');
+  });
+
+  it('maps salary expectation from expected CTC', () => {
+    expect(
+      matchLexiconField('What is your salary expectation? Please state the currency.', {
+        ...candidate,
+        expectedCTC: 28,
+        screeningAnswers: { 'Expected CTC': '28 LPA' },
+      })?.value,
+    ).toBe('28 LPA');
+  });
+
   it('detects cover letter and resume fields', () => {
     expect(isCoverLetterField('Cover Letter')).toBe(true);
     expect(isResumeField('Upload Resume', 'file')).toBe(true);
