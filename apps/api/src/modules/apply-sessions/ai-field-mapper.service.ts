@@ -21,12 +21,56 @@ import {
 const PLACEHOLDER_RE =
   /^\[[^\]]+\]$|\[Start Date\]|\[End Date\]|\[Previous Company\]|Role details based on|based on previous experie/i;
 
+const AI_BATCH_SIZE = 12;
+
 function isPlaceholderAnswer(value: string): boolean {
   const trimmed = value.trim();
   if (!trimmed) return true;
   if (PLACEHOLDER_RE.test(trimmed)) return true;
   if (/^\[.+\]$/.test(trimmed)) return true;
   return false;
+}
+
+function isYesNoField(field: NormalizedField): boolean {
+  if (field.type !== 'radio' && field.type !== 'select') return false;
+  const options = (field.options ?? []).map((o) => o.trim().toLowerCase());
+  if (options.length >= 2 && options.includes('yes') && options.includes('no')) {
+    return true;
+  }
+  return /yes\s*\/\s*no|\byes\b.*\bno\b/i.test(field.label);
+}
+
+function isComplianceFollowUpField(field: NormalizedField): boolean {
+  if (field.type !== 'textarea' && field.type !== 'text') return false;
+  return /if\s*yes|otherwise.*n\/?a|brief\s*description|please\s*type.*n\/?a|please\s*explain|additional\s*(details|information)/i.test(
+    field.label,
+  );
+}
+
+function isUseNameOnlyField(field: NormalizedField): boolean {
+  return (
+    field.type === 'checkbox' && /use\s*name\s*only/i.test(field.label)
+  );
+}
+
+function defaultYesNoAnswer(label: string): string | null {
+  if (
+    /restrictive\s*covenant|non-?compete|litigation|criminal|conviction|disability|veteran|gender|race|ethnicity/i.test(
+      label,
+    )
+  ) {
+    if (/restrictive|litigation|non-?compete|criminal|conviction/i.test(label)) {
+      return 'No';
+    }
+  }
+  if (
+    /authorized\s*to\s*work|legally\s*authorized|require\s*sponsorship/i.test(
+      label,
+    )
+  ) {
+    return null;
+  }
+  return null;
 }
 
 @Injectable()
@@ -65,9 +109,30 @@ export class AiFieldMapperService {
         continue;
       }
 
-      // Employment rows already handled; skip lexicon for remaining work-history labels.
       if (isWorkHistoryField(field.label)) {
         unknown.push(field);
+        continue;
+      }
+
+      if (isUseNameOnlyField(field)) {
+        answers.push({
+          fieldId: field.id,
+          label: field.label,
+          value: 'Yes',
+          source: 'lexicon',
+        });
+        answeredIds.add(field.id);
+        continue;
+      }
+
+      if (isComplianceFollowUpField(field)) {
+        answers.push({
+          fieldId: field.id,
+          label: field.label,
+          value: 'N/A',
+          source: 'lexicon',
+        });
+        answeredIds.add(field.id);
         continue;
       }
 
@@ -98,14 +163,36 @@ export class AiFieldMapperService {
         continue;
       }
 
+      if (isYesNoField(field)) {
+        const yesNo = defaultYesNoAnswer(field.label);
+        if (yesNo) {
+          answers.push({
+            fieldId: field.id,
+            label: field.label,
+            value: yesNo,
+            source: 'lexicon',
+          });
+          answeredIds.add(field.id);
+          continue;
+        }
+      }
+
+      // Optional empty links — don't invent LinkedIn as portfolio.
+      if (/portfolio|twitter|other\s*website/i.test(field.label)) {
+        continue;
+      }
+
       unknown.push(field);
     }
 
     const aiSuggestions: ApplyAiSuggestion[] = [];
     if (unknown.length > 0) {
-      const suggestions = await this.suggestWithAi(unknown, candidate);
+      const suggestions = await this.suggestWithAiBatched(unknown, candidate);
       for (const suggestion of suggestions) {
         if (isPlaceholderAnswer(suggestion.value)) {
+          continue;
+        }
+        if (answeredIds.has(suggestion.fieldId)) {
           continue;
         }
         aiSuggestions.push(suggestion);
@@ -115,10 +202,24 @@ export class AiFieldMapperService {
           value: suggestion.value,
           source: 'ai',
         });
+        answeredIds.add(suggestion.fieldId);
       }
     }
 
     return { answers, aiSuggestions, coverLetterRequired };
+  }
+
+  private async suggestWithAiBatched(
+    fields: NormalizedField[],
+    candidate: Awaited<ReturnType<CandidateMemoryService['getCandidate']>>,
+  ): Promise<ApplyAiSuggestion[]> {
+    const out: ApplyAiSuggestion[] = [];
+    for (let i = 0; i < fields.length; i += AI_BATCH_SIZE) {
+      const batch = fields.slice(i, i + AI_BATCH_SIZE);
+      const part = await this.suggestWithAi(batch, candidate);
+      out.push(...part);
+    }
+    return out;
   }
 
   private async suggestWithAi(
@@ -129,15 +230,27 @@ export class AiFieldMapperService {
     const workHistory = JSON.stringify(candidate.workHistory ?? [], null, 0);
     const education = JSON.stringify(candidate.education ?? [], null, 0);
 
-    const prompt = `Suggest short, concrete answers for these job-application form fields.
-Use ONLY facts from Candidate Memory / resume below. Never invent employers, dates, or CTC.
-If you do not know a value, OMIT that field from the response (do not use placeholders).
+    const prompt = `Suggest short, concrete answers for EVERY job-application form field listed.
+Use ONLY facts from Candidate Memory / resume below. Never invent employers, dates, CTC, or URLs.
+For Yes/No radio fields about restrictive covenants, litigation, or similar legal questions, answer "No" unless screening answers say otherwise.
+For follow-up textareas that say "If yes… otherwise type N/A", answer "N/A".
+For a "Use name only" pronoun checkbox, answer "Yes".
+For radio/select fields, value MUST be one of the provided options (exact option text).
+If you do not know a value, OMIT that field (do not use placeholders or LinkedIn as portfolio).
 Never return values like "[Start Date]", "[Previous Company]", or bracketed templates.
 
 Return JSON: {"answers":[{"fieldId":"...","label":"...","value":"...","rationale":"..."}]}
 
 Fields:
-${JSON.stringify(fields.map((f) => ({ fieldId: f.id, label: f.label, type: f.type, required: f.required })))}
+${JSON.stringify(
+  fields.map((f) => ({
+    fieldId: f.id,
+    label: f.label,
+    type: f.type,
+    required: f.required,
+    options: f.options ?? undefined,
+  })),
+)}
 
 Candidate:
 Name: ${candidate.fullName ?? ''}
@@ -156,6 +269,9 @@ Summary: ${candidate.professionalSummary ?? ''}
 Work history JSON: ${workHistory}
 Education JSON: ${education}
 Screening answers: ${JSON.stringify(candidate.screeningAnswers ?? {})}
+GitHub: ${candidate.githubUrl ?? ''}
+Portfolio: ${candidate.portfolioUrl ?? ''}
+LinkedIn: ${candidate.linkedinUrl ?? ''}
 Resume path: ${candidate.resumePath ?? ''}
 Resume text (truncated):
 ${resumeSnippet}`;

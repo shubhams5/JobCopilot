@@ -8,17 +8,28 @@ import type {
   NormalizedField,
   ProgressStep,
 } from '../shared/types';
-import { detectFormFieldsWithRetry, fillFormFields } from '../form/detect-fill';
+import { detectFormFieldsWithRetry, fillFormFields, auditEmptyRequiredFields } from '../form/detect-fill';
 import { extractJobPageMeta, mapSiteToApplySource } from '../sites/detect';
 
 type Props = {
   job: JobPageMeta;
 };
 
+/** Review / fill one page at a time so long Lever forms stay usable. */
+const REVIEW_BATCH_SIZE = 10;
+
 function confidenceFor(source: ApplyFieldAnswer['source']): number {
   if (source === 'memory' || source === 'lexicon') return 0.92;
   if (source === 'user') return 1;
   return 0.65;
+}
+
+function isSkippableField(field: NormalizedField): boolean {
+  return (
+    field.type === 'file' ||
+    /resume|curriculum|c\.?v\.?/i.test(field.label) ||
+    /cover\s*letter/i.test(field.label)
+  );
 }
 
 function iconUrl(file: string) {
@@ -60,7 +71,43 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
   const [coverLetter, setCoverLetter] = useState('');
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [reviewMode, setReviewMode] = useState(false);
+  /** Index into `answers` for the current review/fill page. */
+  const [batchOffset, setBatchOffset] = useState(0);
+  const [filledFieldIds, setFilledFieldIds] = useState<string[]>([]);
   const logo = useMemo(() => iconUrl('icon-48.png'), []);
+
+  const mappableFields = useMemo(
+    () => fields.filter((field) => !isSkippableField(field)),
+    [fields],
+  );
+
+  const answeredIds = useMemo(
+    () => new Set(answers.map((answer) => answer.fieldId)),
+    [answers],
+  );
+
+  const unansweredFields = useMemo(
+    () => mappableFields.filter((field) => !answeredIds.has(field.id)),
+    [mappableFields, answeredIds],
+  );
+
+  const currentBatch = useMemo(
+    () => answers.slice(batchOffset, batchOffset + REVIEW_BATCH_SIZE),
+    [answers, batchOffset],
+  );
+
+  const remainingAfterBatch = Math.max(
+    0,
+    answers.length - (batchOffset + currentBatch.length),
+  );
+  const hasMoreToMap = unansweredFields.length > 0;
+  const hasMoreToFill =
+    remainingAfterBatch > 0 ||
+    answers.some(
+      (answer, index) =>
+        index >= batchOffset + currentBatch.length &&
+        !filledFieldIds.includes(answer.fieldId),
+    );
 
   const refreshJob = useCallback(() => {
     const latest = extractJobPageMeta();
@@ -205,6 +252,9 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
     const current = refreshJob();
     void run('assist', async () => {
       setReviewMode(false);
+      setBatchOffset(0);
+      setFilledFieldIds([]);
+      setAnswers([]);
       setSteps([
         { id: 'session', label: 'Assist session started', status: 'pending' },
         { id: 'detect', label: 'Detect application form', status: 'pending' },
@@ -231,7 +281,6 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
       setSessionId(session.id);
       updateStep('session', 'done', 'Assist session started');
 
-      // Wait for Naukri apply drawer / chat questionnaire inputs.
       const detected = await detectFormFieldsWithRetry(6, 450);
       setFields(detected);
       updateStep(
@@ -243,13 +292,15 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
       );
       if (!detected.length) {
         throw new Error(
-          'No application form fields detected. Open the Naukri questions panel, then click Assist Apply again. JobCopilot never clicks Apply/Submit.',
+          'No application form fields detected. Open the apply form, then click Assist Apply again. JobCopilot never clicks Apply/Submit.',
         );
       }
 
+      const mappable = detected.filter((field) => !isSkippableField(field));
+      const firstBatch = mappable.slice(0, REVIEW_BATCH_SIZE);
       const mapped = await apiRequest<MapFieldsResult>(
         `/extension/assist-sessions/${session.id}/fields`,
-        { body: { fields: detected } },
+        { body: { fields: firstBatch } },
       );
 
       const withConfidence: ApplyFieldAnswer[] = mapped.answers.map((a) => ({
@@ -258,10 +309,77 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
       }));
       setAnswers(withConfidence);
       setCoverLetter(mapped.coverLetter ?? '');
-      updateStep('map', 'done', 'Suggestions ready');
+      setBatchOffset(0);
+      const left = Math.max(0, mappable.length - firstBatch.length);
+      updateStep(
+        'map',
+        'done',
+        left > 0
+          ? `Mapped batch 1 (${withConfidence.length} answers) · ${left} fields left`
+          : `Mapped ${withConfidence.length} answers`,
+      );
       updateStep('review', 'waiting', 'Waiting for review…');
       setReviewMode(true);
-      return `Mapped ${withConfidence.length} answers. Review before filling — nothing is submitted.`;
+      return left > 0
+        ? `Mapped ${withConfidence.length} of ${mappable.length} fields (batch of ${REVIEW_BATCH_SIZE}). Review, fill, then use Fill next for the rest.`
+        : `Mapped ${withConfidence.length} answers. Review before filling — nothing is submitted.`;
+    });
+  };
+
+  const mapNextBatch = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    void run('map-next', async () => {
+      if (!sessionId) throw new Error('No assist session');
+      const nextFields = unansweredFields.slice(0, REVIEW_BATCH_SIZE);
+      if (!nextFields.length) {
+        throw new Error('No remaining fields to map.');
+      }
+
+      updateStep('map', 'pending', `Mapping next ${nextFields.length} fields…`);
+      const mapped = await apiRequest<MapFieldsResult>('/extension/map-fields', {
+        body: { fields: nextFields },
+      });
+
+      const incoming: ApplyFieldAnswer[] = mapped.answers.map((a) => ({
+        ...a,
+        confidence: a.confidence ?? confidenceFor(a.source),
+      }));
+
+      let mergedAnswers: ApplyFieldAnswer[] = [];
+      setAnswers((current) => {
+        const byId = new Map(current.map((row) => [row.fieldId, row]));
+        for (const row of incoming) {
+          byId.set(row.fieldId, row);
+        }
+        mergedAnswers = Array.from(byId.values());
+        return mergedAnswers;
+      });
+
+      const firstNew = mergedAnswers.findIndex((row) =>
+        incoming.some((item) => item.fieldId === row.fieldId),
+      );
+      setBatchOffset(
+        firstNew >= 0
+          ? firstNew
+          : Math.max(0, mergedAnswers.length - REVIEW_BATCH_SIZE),
+      );
+
+      if (mapped.coverLetter) {
+        setCoverLetter(mapped.coverLetter);
+      }
+
+      const stillLeft = Math.max(0, unansweredFields.length - nextFields.length);
+      updateStep(
+        'map',
+        'done',
+        stillLeft > 0
+          ? `Mapped +${incoming.length} · ${stillLeft} fields still unmapped`
+          : `Mapped +${incoming.length} · all mappable fields covered`,
+      );
+      updateStep('review', 'waiting', 'Review next batch…');
+      setReviewMode(true);
+      return `Mapped ${incoming.length} more answers. Review this batch, then Confirm & fill.`;
     });
   };
 
@@ -270,12 +388,17 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
     event.stopPropagation();
     void run('fill', async () => {
       if (!sessionId) throw new Error('No assist session');
+      const batch = answers.slice(batchOffset, batchOffset + REVIEW_BATCH_SIZE);
+      if (!batch.length) {
+        throw new Error('No answers in this batch to fill.');
+      }
+
       updateStep('review', 'done', 'Review confirmed');
-      updateStep('fill', 'pending', 'Filling fields…');
+      updateStep('fill', 'pending', `Filling ${batch.length} fields…`);
 
       await apiRequest(`/extension/assist-sessions/${sessionId}/confirm-fill`, {
         body: {
-          answers,
+          answers: batch,
           coverLetter: coverLetter || undefined,
         },
       });
@@ -283,7 +406,7 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
       const coverField = fields.find((f) =>
         /cover\s*letter/i.test(f.label + (f.name ?? '')),
       );
-      const payload = answers.map((a) => {
+      const payload = batch.map((a) => {
         const field = fields.find((f) => f.id === a.fieldId);
         return {
           fieldId: a.fieldId,
@@ -291,7 +414,7 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
           value: a.value,
         };
       });
-      if (coverLetter && coverField) {
+      if (coverLetter && coverField && batchOffset === 0) {
         payload.push({
           fieldId: coverField.id,
           selector: coverField.selector,
@@ -299,11 +422,19 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
         });
       }
 
-      const { filled, skippedFiles } = fillFormFields(payload, fields);
+      const { filled, skippedFiles, failed } = await fillFormFields(
+        payload,
+        fields,
+      );
+      setFilledFieldIds((current) => [
+        ...new Set([...current, ...batch.map((row) => row.fieldId)]),
+      ]);
+
       updateStep(
         'fill',
-        'done',
-        `Filled ${filled.length} fields` +
+        failed.length ? 'error' : 'done',
+        `Filled ${filled.length} fields this batch` +
+          (failed.length ? ` · ${failed.length} did not stick` : '') +
           (skippedFiles.length
             ? ` · select resume manually (${skippedFiles.length})`
             : ''),
@@ -317,13 +448,79 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
       } else {
         updateStep('resume', 'done', 'Resume selected / not required');
       }
-      updateStep(
-        'submit',
-        'waiting',
-        'Never auto-submit — click Apply on Naukri yourself',
-      );
-      return `Filled ${filled.length} fields. Submit the form yourself when ready.`;
+
+      const emptyRequired = auditEmptyRequiredFields(fields);
+      if (emptyRequired.length) {
+        updateStep(
+          'audit',
+          'waiting',
+          `Still empty on page: ${emptyRequired
+            .slice(0, 6)
+            .map((item) => item.label)
+            .join(' · ')}${emptyRequired.length > 6 ? '…' : ''}`,
+        );
+      } else {
+        updateStep('audit', 'done', 'No empty required fields detected');
+      }
+
+      const moreAnswers =
+        answers.length > batchOffset + REVIEW_BATCH_SIZE;
+      const moreUnmapped =
+        mappableFields.filter(
+          (field) =>
+            !answers.some((a) => a.fieldId === field.id) &&
+            !batch.some((a) => a.fieldId === field.id),
+        ).length > 0;
+
+      if (moreAnswers || moreUnmapped) {
+        updateStep(
+          'next',
+          'waiting',
+          moreUnmapped
+            ? 'More fields left — click Map next batch'
+            : 'More answers left — click Fill next batch',
+        );
+      } else {
+        updateStep(
+          'submit',
+          'waiting',
+          'Never auto-submit — click Apply on the site yourself',
+        );
+      }
+
+      const auditLine = emptyRequired.length
+        ? `\nStill empty required: ${emptyRequired
+            .map((item) => item.label)
+            .join(', ')}`
+        : '\nNo empty required fields detected.';
+      const failLine = failed.length
+        ? `\nDid not stick: ${failed.join(', ')}`
+        : '';
+
+      return moreAnswers || moreUnmapped
+        ? `Filled ${filled.length} fields. Use Map next / Fill next for the remaining fields.${failLine}${auditLine}`
+        : `Filled ${filled.length} fields. Submit the form yourself when ready.${failLine}${auditLine}`;
     });
+  };
+
+  const fillNextBatch = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const nextOffset = batchOffset + REVIEW_BATCH_SIZE;
+    if (nextOffset >= answers.length) {
+      // No pre-mapped answers left — map more first.
+      mapNextBatch(event);
+      return;
+    }
+    setBatchOffset(nextOffset);
+    updateStep(
+      'review',
+      'waiting',
+      `Reviewing fields ${nextOffset + 1}–${Math.min(nextOffset + REVIEW_BATCH_SIZE, answers.length)}`,
+    );
+    setResult(
+      `Showing next batch (${Math.min(REVIEW_BATCH_SIZE, answers.length - nextOffset)} answers). Review, then Confirm & fill.`,
+    );
   };
 
   return (
@@ -393,46 +590,92 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
                 Edit suggestions, then confirm. JobCopilot never clicks Apply /
                 Submit.
               </p>
-              {answers.map((answer, index) => (
-                <label key={answer.fieldId} className="jc-field">
-                  <span>
-                    {answer.label}{' '}
-                    <em>
-                      {answer.source} ·{' '}
-                      {Math.round((answer.confidence ?? 0.5) * 100)}%
-                    </em>
-                  </span>
-                  <input
-                    value={answer.value}
-                    onChange={(event) => {
-                      const value = event.target.value;
-                      setAnswers((current) =>
-                        current.map((row, i) =>
-                          i === index
-                            ? { ...row, value, source: 'user', confidence: 1 }
-                            : row,
-                        ),
-                      );
-                    }}
+              <p className="jc-batch-meta">
+                Batch {Math.floor(batchOffset / REVIEW_BATCH_SIZE) + 1} · showing{' '}
+                {currentBatch.length} of {answers.length} mapped
+                {mappableFields.length
+                  ? ` · ${mappableFields.length} fields on page`
+                  : ''}
+                {unansweredFields.length
+                  ? ` · ${unansweredFields.length} still unmapped`
+                  : ''}
+              </p>
+              {currentBatch.map((answer) => {
+                const globalIndex = answers.findIndex(
+                  (row) => row.fieldId === answer.fieldId,
+                );
+                return (
+                  <label key={answer.fieldId} className="jc-field">
+                    <span>
+                      {answer.label}{' '}
+                      <em>
+                        {answer.source} ·{' '}
+                        {Math.round((answer.confidence ?? 0.5) * 100)}%
+                        {filledFieldIds.includes(answer.fieldId)
+                          ? ' · filled'
+                          : ''}
+                      </em>
+                    </span>
+                    <input
+                      value={answer.value}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setAnswers((current) =>
+                          current.map((row, i) =>
+                            i === globalIndex
+                              ? { ...row, value, source: 'user', confidence: 1 }
+                              : row,
+                          ),
+                        );
+                      }}
+                    />
+                  </label>
+                );
+              })}
+              {batchOffset === 0 ? (
+                <label className="jc-field">
+                  <span>Cover letter</span>
+                  <textarea
+                    rows={4}
+                    value={coverLetter}
+                    onChange={(event) => setCoverLetter(event.target.value)}
                   />
                 </label>
-              ))}
-              <label className="jc-field">
-                <span>Cover letter</span>
-                <textarea
-                  rows={4}
-                  value={coverLetter}
-                  onChange={(event) => setCoverLetter(event.target.value)}
-                />
-              </label>
-              <button
-                type="button"
-                className="jc-primary"
-                disabled={!!busy || answers.length === 0}
-                onClick={confirmFill}
-              >
-                Confirm & fill fields
-              </button>
+              ) : null}
+              <div className="jc-fill-actions">
+                <button
+                  type="button"
+                  className="jc-primary"
+                  disabled={!!busy || currentBatch.length === 0}
+                  onClick={confirmFill}
+                >
+                  Confirm & fill this batch ({currentBatch.length})
+                </button>
+                {hasMoreToFill || remainingAfterBatch > 0 ? (
+                  <button
+                    type="button"
+                    className="jc-secondary"
+                    disabled={!!busy}
+                    onClick={fillNextBatch}
+                  >
+                    Fill next batch
+                    {remainingAfterBatch > 0
+                      ? ` (${remainingAfterBatch} mapped left)`
+                      : ''}
+                  </button>
+                ) : null}
+                {hasMoreToMap ? (
+                  <button
+                    type="button"
+                    className="jc-secondary"
+                    disabled={!!busy}
+                    onClick={mapNextBatch}
+                  >
+                    Map next batch ({Math.min(REVIEW_BATCH_SIZE, unansweredFields.length)} of{' '}
+                    {unansweredFields.length})
+                  </button>
+                ) : null}
+              </div>
             </div>
           ) : null}
 

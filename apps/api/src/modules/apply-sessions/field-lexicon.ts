@@ -30,7 +30,7 @@ const RULES: Array<{
   resolve: (c: CandidateLike) => string | null;
 }> = [
   {
-    pattern: /\b(full\s*)?name\b|candidate\s*name/i,
+    pattern: /^(full\s*)?name\*?$|candidate\s*name|your\s*full\s*name/i,
     resolve: (c) => nonEmpty(c.fullName),
   },
   {
@@ -51,7 +51,7 @@ const RULES: Array<{
     resolve: (c) => nonEmpty(c.currentDesignation),
   },
   {
-    pattern: /\b(city|location|based\s*in)\b/i,
+    pattern: /current\s*location|^\s*location\*?$/i,
     resolve: (c) => nonEmpty(c.location),
   },
   {
@@ -92,8 +92,27 @@ const RULES: Array<{
     resolve: (c) => nonEmpty(c.githubUrl),
   },
   {
-    pattern: /portfolio|personal\s*website|website\s*url/i,
+    pattern: /portfolio|personal\s*website/i,
     resolve: (c) => nonEmpty(c.portfolioUrl),
+  },
+  // Legal / compliance radios — default No unless screening says otherwise.
+  {
+    pattern:
+      /restrictive\s*covenant|non-?compete|litigation|criminal|conviction|conflict\s*of\s*interest/i,
+    resolve: (c) =>
+      nonEmpty(c.screeningAnswers?.['Restrictive covenants']) ??
+      nonEmpty(c.screeningAnswers?.['Litigation']) ??
+      'No',
+  },
+  // Follow-up text when compliance radios are No.
+  {
+    pattern:
+      /if\s*yes|otherwise.*n\/?a|brief\s*description|please\s*type.*n\/?a|please\s*explain/i,
+    resolve: () => 'N/A',
+  },
+  {
+    pattern: /^use\s*name\s*only$/i,
+    resolve: () => 'Yes',
   },
 ];
 
@@ -101,8 +120,14 @@ export function matchLexiconField(
   label: string,
   candidate: CandidateLike,
 ): LexiconMatch | null {
+  const normalized = label.trim();
+  // Allow explicit "Use name only"; skip other pronoun noise.
+  if (/\bpronoun/i.test(normalized) && !/use\s*name\s*only/i.test(normalized)) {
+    return null;
+  }
+
   for (const rule of RULES) {
-    if (!rule.pattern.test(label)) {
+    if (!rule.pattern.test(normalized)) {
       continue;
     }
     const value = rule.resolve(candidate);

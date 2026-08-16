@@ -559,6 +559,8 @@ const DEFAULT_SCREENING_ANSWERS: Record<string, string> = {
   Relocation: 'Open to relocation for the right role',
   Visa: '',
   Passport: '',
+  'Restrictive covenants': 'No',
+  Litigation: 'No',
 };
 
 const DEFAULT_CANDIDATE_MEMORY: Partial<CandidateMemoryEntity> = {
