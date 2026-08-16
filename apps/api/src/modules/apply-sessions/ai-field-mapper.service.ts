@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { AiService } from '../ai/ai.service';
 import { CandidateMemoryService } from '../candidate-memory/candidate-memory.service';
 import { findAnswerForPrompt } from './screening.util';
@@ -21,8 +21,6 @@ import {
 
 const PLACEHOLDER_RE =
   /^\[[^\]]+\]$|\[Start Date\]|\[End Date\]|\[Previous Company\]|Role details based on|based on previous experie/i;
-
-const AI_BATCH_SIZE = 12;
 
 function isPlaceholderAnswer(value: string): boolean {
   const trimmed = value.trim();
@@ -78,6 +76,10 @@ function defaultYesNoAnswer(label: string): string | null {
   return null;
 }
 
+function elapsedMs(startedAt: number) {
+  return Date.now() - startedAt;
+}
+
 @Injectable()
 export class AiFieldMapperService {
   constructor(
@@ -90,8 +92,17 @@ export class AiFieldMapperService {
     aiSuggestions: ApplyAiSuggestion[];
     coverLetterRequired: boolean;
     coverLetterFieldIds: string[];
+    /** Cover letter body from the same AI batch (when generated). */
+    coverLetter: string | null;
   }> {
+    const totalStarted = Date.now();
+    const memoryStarted = Date.now();
     const candidate = await this.candidateMemoryService.getCandidate();
+    console.log(
+      `[ApplyAssist] candidate memory: ${elapsedMs(memoryStarted)}ms`,
+    );
+
+    const deterministicStarted = Date.now();
     const answers: ApplyFieldAnswer[] = [];
     const answeredIds = new Set<string>();
     const unknown: NormalizedField[] = [];
@@ -112,7 +123,6 @@ export class AiFieldMapperService {
         if (field.type === 'file') {
           continue;
         }
-        // Textarea cover letter — generate via CoverLetterService in extension layer.
         coverLetterRequired = true;
         coverLetterFieldIds.push(field.id);
         answeredIds.add(field.id);
@@ -206,10 +216,29 @@ export class AiFieldMapperService {
       unknown.push(field);
     }
 
+    console.log(
+      `[ApplyAssist] field mapping: ${elapsedMs(deterministicStarted)}ms (resolved=${answers.length} unknown=${unknown.length} coverLetter=${coverLetterRequired})`,
+    );
+
     const aiSuggestions: ApplyAiSuggestion[] = [];
-    if (unknown.length > 0) {
-      const suggestions = await this.suggestWithAiBatched(unknown, candidate);
-      for (const suggestion of suggestions) {
+    let coverLetter: string | null = null;
+
+    const needsAi = unknown.length > 0 || coverLetterRequired;
+    if (needsAi) {
+      const coverLetterOnly = unknown.length === 0 && coverLetterRequired;
+      const aiStarted = Date.now();
+      const aiResult = await this.suggestWithAi(
+        unknown,
+        candidate,
+        coverLetterRequired,
+      );
+      console.log(
+        `[ApplyAssist] AI batch: ${elapsedMs(aiStarted)}ms (coverLetterOnly=${coverLetterOnly})`,
+      );
+
+      coverLetter = aiResult.coverLetter;
+
+      for (const suggestion of aiResult.suggestions) {
         if (isPlaceholderAnswer(suggestion.value)) {
           continue;
         }
@@ -225,47 +254,56 @@ export class AiFieldMapperService {
         });
         answeredIds.add(suggestion.fieldId);
       }
+    } else {
+      console.log('[ApplyAssist] AI batch: skipped (0 unknown fields)');
     }
+
+    console.log(`[ApplyAssist] total: ${elapsedMs(totalStarted)}ms`);
 
     return {
       answers,
       aiSuggestions,
       coverLetterRequired,
       coverLetterFieldIds,
+      coverLetter,
     };
-  }
-
-  private async suggestWithAiBatched(
-    fields: NormalizedField[],
-    candidate: Awaited<ReturnType<CandidateMemoryService['getCandidate']>>,
-  ): Promise<ApplyAiSuggestion[]> {
-    const out: ApplyAiSuggestion[] = [];
-    for (let i = 0; i < fields.length; i += AI_BATCH_SIZE) {
-      const batch = fields.slice(i, i + AI_BATCH_SIZE);
-      const part = await this.suggestWithAi(batch, candidate);
-      out.push(...part);
-    }
-    return out;
   }
 
   private async suggestWithAi(
     fields: NormalizedField[],
     candidate: Awaited<ReturnType<CandidateMemoryService['getCandidate']>>,
-  ): Promise<ApplyAiSuggestion[]> {
+    includeCoverLetter: boolean,
+  ): Promise<{
+    suggestions: ApplyAiSuggestion[];
+    coverLetter: string | null;
+  }> {
     const resumeSnippet = (candidate.resumeText ?? '').slice(0, 4000);
     const workHistory = JSON.stringify(candidate.workHistory ?? [], null, 0);
     const education = JSON.stringify(candidate.education ?? [], null, 0);
 
-    const prompt = `Suggest short, concrete answers for EVERY job-application form field listed.
+    const coverLetterInstruction = includeCoverLetter
+      ? `
+Also write a concise cover letter (180-250 words) for this candidate using only Candidate Memory facts.
+Include it as "coverLetter" (string) in the JSON root.`
+      : `
+Do not include a coverLetter field.`;
+
+    const fieldsInstruction =
+      fields.length === 0
+        ? `There are no unresolved form fields. Return "answers": [] and focus on coverLetter only.`
+        : `Suggest short, concrete answers for EVERY job-application form field listed.
 Use ONLY facts from Candidate Memory / resume below. Never invent employers, dates, CTC, or URLs.
 For Summary fields, use the professional summary text — never a single number like years of experience.
 For salary / CTC / salary expectation fields, use Expected CTC (prefer screening "28 LPA" style).
 For Yes/No questions about India work authorization, starting within two months, enterprise apps, or AWS/Azure, answer "Yes" unless screening says otherwise.
 For Yes/No legal questions (covenants/litigation), answer "No".
 For radio/select fields, value MUST be one of the provided options (exact option text).
-If you do not know a value, OMIT that field (do not use placeholders or LinkedIn as portfolio).
+If you do not know a value, OMIT that field (do not use placeholders or LinkedIn as portfolio).`;
 
-Return JSON: {"answers":[{"fieldId":"...","label":"...","value":"...","rationale":"..."}]}
+    const prompt = `${fieldsInstruction}
+${coverLetterInstruction}
+
+Return JSON: {"answers":[{"fieldId":"...","label":"...","value":"...","rationale":"..."}]${includeCoverLetter ? ',"coverLetter":"..."' : ''}}
 
 Fields:
 ${JSON.stringify(
@@ -304,18 +342,36 @@ Resume text (truncated):
 ${resumeSnippet}`;
 
     try {
-      const { text } = await this.aiService.generateJson(prompt);
+      const { text } = await this.aiService.generateJson(prompt, 'fast');
       const parsed = JSON.parse(text) as {
         answers?: ApplyAiSuggestion[];
+        coverLetter?: string;
       };
-      return (parsed.answers ?? []).filter(
+      const suggestions = (parsed.answers ?? []).filter(
         (item) =>
           item.fieldId &&
           item.value &&
           !isPlaceholderAnswer(String(item.value)),
       );
-    } catch {
-      return [];
+      const coverLetter =
+        typeof parsed.coverLetter === 'string' && parsed.coverLetter.trim()
+          ? parsed.coverLetter.trim()
+          : null;
+      return { suggestions, coverLetter };
+    } catch (error) {
+      if (
+        error instanceof HttpException &&
+        error.getStatus() === HttpStatus.TOO_MANY_REQUESTS
+      ) {
+        console.warn(
+          '[ApplyAssist] AI rate limited (429); leaving unresolved fields for review',
+        );
+      } else {
+        console.warn(
+          '[ApplyAssist] AI batch failed; leaving unresolved fields for review',
+        );
+      }
+      return { suggestions: [], coverLetter: null };
     }
   }
 }

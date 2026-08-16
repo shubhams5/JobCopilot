@@ -111,7 +111,7 @@ export class LinkedInApplyAdapter extends BrowserJobApplyAdapter {
         logs,
         'LinkedIn feed',
       );
-      await context.page.waitForTimeout(1500).catch(() => undefined);
+      await context.page.waitForTimeout(800).catch(() => undefined);
       await this.dismissCommonOverlays(context.page);
 
       if (await this.isLoggedOut(context.page)) {
@@ -139,7 +139,7 @@ export class LinkedInApplyAdapter extends BrowserJobApplyAdapter {
     await context.page
       .waitForLoadState('networkidle', { timeout: getNetworkIdleTimeoutMs() })
       .catch(() => undefined);
-    await context.page.waitForTimeout(1500).catch(() => undefined);
+    await context.page.waitForTimeout(800).catch(() => undefined);
     await this.dismissCommonOverlays(context.page);
 
     if (await this.isLoggedOut(context.page)) {
@@ -451,7 +451,7 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
         }
       } else {
         await safeGoto(context.page, searchUrl, logs, 'Naukri listings');
-        await context.page.waitForTimeout(2500).catch(() => undefined);
+        await context.page.waitForTimeout(1200).catch(() => undefined);
         await this.dismissCommonOverlays(context.page);
         await pushLog('info', `Loaded url=${context.page.url()}`);
 
@@ -767,7 +767,7 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
       const bulkClicked = await clickNaukriBulkApply(context.page, logs);
       if (bulkClicked) {
         anyApplied = true;
-        await context.page.waitForTimeout(2500).catch(() => undefined);
+        await context.page.waitForTimeout(1000).catch(() => undefined);
         await dismissNaukriApplyChatIfNeeded(context.page, logs);
         for (const item of selection.matched) {
           allMatched.push({
@@ -840,7 +840,7 @@ export class NaukriApplyAdapter extends BrowserJobApplyAdapter {
       if (selection.selected > 0) {
         const clicked = await clickNaukriBulkApply(context.page, logs);
         if (clicked) {
-          await context.page.waitForTimeout(2500).catch(() => undefined);
+          await context.page.waitForTimeout(1000).catch(() => undefined);
           await dismissNaukriApplyChatIfNeeded(context.page, logs);
           const matchedKeys = new Set(
             selection.matched.map(

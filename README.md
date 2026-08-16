@@ -22,7 +22,8 @@ Optional, depending on which features you use:
 | ----------------------- | -------------------------------------- | -------------------------------- |
 | **Playwright browsers** | Job discovery and form automation APIs | Installed in step 6 below        |
 | **Gmail app password**  | Sending follow-up and template emails  | Google Account security settings |
-| **OpenRouter API key**  | Default hosted AI                          | [openrouter.ai](https://openrouter.ai/) keys |
+| **Groq API key**        | Recommended hosted AI                      | [console.groq.com](https://console.groq.com/) keys |
+| **OpenRouter API key**  | Optional hosted AI fallback                | [openrouter.ai](https://openrouter.ai/) keys |
 | **OpenAI API key**      | Last AI fallback                           | Only if using `AI_PROVIDER=openai` or auto fallback |
 | **Ollama**              | Local AI fallback                          | Docker Compose `ollama` service             |
 
@@ -97,9 +98,13 @@ REDIS_PORT=6379
 GMAIL_USER=your.email@gmail.com
 GMAIL_APP_PASSWORD=your-gmail-app-password
 
-AI_PROVIDER=openrouter
-OPENROUTER_API_KEY=sk-or-your-key
-OPENROUTER_MODEL=openai/gpt-4o-mini
+AI_PROVIDER=groq
+GROQ_API_KEY=gsk-your-key
+GROQ_DEFAULT_MODEL=openai/gpt-oss-20b
+GROQ_REASONING_MODEL=openai/gpt-oss-120b
+# Optional fallbacks:
+# OPENROUTER_API_KEY=sk-or-your-key
+# OPENROUTER_MODEL=openai/gpt-4o-mini
 OLLAMA_BASE_URL=http://127.0.0.1:11434
 OLLAMA_MODEL=qwen2.5:7b-instruct
 
@@ -109,10 +114,12 @@ FOLLOWUPS_AUTOMATION_ENABLED=true
 Notes:
 
 - `GMAIL_USER` and `GMAIL_APP_PASSWORD` are required only if you want real email sending.
-- Default AI provider is **OpenRouter**. Fallback for `AI_PROVIDER=auto` (and when openrouter fails in auto mode): **Ollama → OpenAI**.
+- Default AI provider is **Groq** when `GROQ_API_KEY` is set. For `AI_PROVIDER=auto`: **Groq → OpenRouter → Ollama → OpenAI**.
+- Fast tasks use `GROQ_DEFAULT_MODEL` (20B); JD analysis uses `GROQ_REASONING_MODEL` (120B).
+- Never expose `GROQ_API_KEY` to the frontend or browser extension.
 - For OpenAI only, set `AI_PROVIDER=openai` and add `OPENAI_API_KEY`.
 - For Ollama only, set `AI_PROVIDER=ollama`.
-
+- For OpenRouter only, set `AI_PROVIDER=openrouter` and `OPENROUTER_API_KEY`.
 ### 5. Run the apps
 
 From the repo root:
@@ -244,6 +251,10 @@ Required for a normal local run:
 
 Common optional variables:
 
+- `GROQ_API_KEY`
+- `GROQ_DEFAULT_MODEL`
+- `GROQ_REASONING_MODEL`
+- `GROQ_BASE_URL`
 - `OPENROUTER_API_KEY`
 - `OPENROUTER_MODEL`
 - `OPENROUTER_BASE_URL`
@@ -332,7 +343,7 @@ corepack pnpm --filter api exec playwright install chromium
 | Run dashboard and API locally                          | Node.js, pnpm, Docker, `apps/api/.env`, `corepack pnpm install`, `docker compose up -d`, `corepack pnpm dev` |
 | Schedule automated follow-ups                          | Redis running through Docker                                                                                 |
 | Send real emails                                       | Valid `GMAIL_USER` and `GMAIL_APP_PASSWORD`                                                                  |
-| Use AI features | `OPENROUTER_API_KEY` (default) and/or Ollama container; optional `OPENAI_API_KEY` as last fallback |
+| Use AI features | `GROQ_API_KEY` (recommended) and/or Ollama / OpenRouter; optional `OPENAI_API_KEY` as last fallback |
 | Use browser job discovery / form fill / apply sessions | Playwright Chromium install plus automation env flags                                                        |
 | Capture jobs from browser tabs                         | Load `apps/extension` in a Chromium browser                                                                  |
 

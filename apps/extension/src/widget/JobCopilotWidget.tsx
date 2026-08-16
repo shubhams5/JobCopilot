@@ -302,7 +302,12 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
       setSessionId(session.id);
       updateStep('session', 'done', 'Assist session started');
 
-      const detected = await detectFormFieldsWithRetry(6, 450);
+      updateStep('detect', 'pending', 'Detecting form fields…');
+      const detectStarted = Date.now();
+      const detected = await detectFormFieldsWithRetry(6, 200);
+      console.log(
+        `[ApplyAssist] form detection: ${Date.now() - detectStarted}ms (fields=${detected.length})`,
+      );
       const scoped = filterFieldsByFillScope(detected, fillScope);
       setFields(scoped);
       updateStep(
@@ -333,10 +338,18 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
             : 'No mappable fields found.',
         );
       }
-      const firstBatch = mappable.slice(0, REVIEW_BATCH_SIZE);
+      updateStep(
+        'map',
+        'pending',
+        `Mapping all ${mappable.length} fields…`,
+      );
+      const mapStarted = Date.now();
       const mapped = await apiRequest<MapFieldsResult>(
         `/extension/assist-sessions/${session.id}/fields`,
-        { body: { fields: firstBatch } },
+        { body: { fields: mappable } },
+      );
+      console.log(
+        `[ApplyAssist] field mapping (API): ${Date.now() - mapStarted}ms (answers=${mapped.answers.length})`,
       );
 
       const withConfidence: ApplyFieldAnswer[] = mapped.answers.map((a) => ({
@@ -346,19 +359,14 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
       setAnswers(withConfidence);
       setCoverLetter(mapped.coverLetter ?? '');
       setBatchOffset(0);
-      const left = Math.max(0, mappable.length - firstBatch.length);
       updateStep(
         'map',
         'done',
-        left > 0
-          ? `Mapped batch 1 (${withConfidence.length} answers) · ${left} fields left`
-          : `Mapped ${withConfidence.length} answers`,
+        `Mapped ${withConfidence.length} of ${mappable.length} fields`,
       );
       updateStep('review', 'waiting', 'Waiting for review…');
       setReviewMode(true);
-      return left > 0
-        ? `Mapped ${withConfidence.length} of ${mappable.length} ${fillScope === 'unfilled' ? 'empty ' : ''}fields (batch of ${REVIEW_BATCH_SIZE}). Review, fill, then use Fill next for the rest.`
-        : `Mapped ${withConfidence.length} answers (${fillScope === 'unfilled' ? 'unfilled only' : 'fill all'}). Review before filling — nothing is submitted.`;
+      return `Mapped ${withConfidence.length} answers (${fillScope === 'unfilled' ? 'unfilled only' : 'fill all'}). Review in batches of ${REVIEW_BATCH_SIZE}, then Confirm & fill — nothing is submitted.`;
     });
   };
 
@@ -367,11 +375,12 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
     event.stopPropagation();
     void run('map-next', async () => {
       if (!sessionId) throw new Error('No assist session');
+      // Remap only newly appeared / still-unmapped fields (e.g. multi-step forms).
       const nextFields = prioritizeFields(
         unansweredFields.filter(
           (field) => fillScope === 'all' || isFieldEmptyOnPage(field),
         ),
-      ).slice(0, REVIEW_BATCH_SIZE);
+      );
       if (!nextFields.length) {
         throw new Error(
           fillScope === 'unfilled'
@@ -380,10 +389,14 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
         );
       }
 
-      updateStep('map', 'pending', `Mapping next ${nextFields.length} fields…`);
+      updateStep('map', 'pending', `Mapping ${nextFields.length} remaining fields…`);
+      const mapStarted = Date.now();
       const mapped = await apiRequest<MapFieldsResult>('/extension/map-fields', {
         body: { fields: nextFields },
       });
+      console.log(
+        `[ApplyAssist] remap: ${Date.now() - mapStarted}ms (fields=${nextFields.length})`,
+      );
 
       const incoming: ApplyFieldAnswer[] = mapped.answers.map((a) => ({
         ...a,
@@ -413,13 +426,10 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
         setCoverLetter(mapped.coverLetter);
       }
 
-      const stillLeft = Math.max(0, unansweredFields.length - nextFields.length);
       updateStep(
         'map',
         'done',
-        stillLeft > 0
-          ? `Mapped +${incoming.length} · ${stillLeft} fields still unmapped`
-          : `Mapped +${incoming.length} · all mappable fields covered`,
+        `Mapped +${incoming.length} · ${mergedAnswers.length} total answers`,
       );
       updateStep('review', 'waiting', 'Review next batch…');
       setReviewMode(true);
@@ -486,9 +496,13 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
         return 'Skipped fill: those fields are already filled (unfilled-only mode). Switch to Fill all to overwrite.';
       }
 
-      const { filled, skippedFiles, failed } = await fillFormFields(
+      const fillStarted = Date.now();
+      const { filled, skippedFiles, failed, stats } = await fillFormFields(
         payload,
         fields,
+      );
+      console.log(
+        `[ApplyAssist] browser filling: ${Date.now() - fillStarted}ms (filled=${filled.length} text=${stats.text} location=${stats.location} fallbackChars=${stats.fallbackChars})`,
       );
       setFilledFieldIds((current) => [
         ...new Set([...current, ...batch.map((row) => row.fieldId)]),
@@ -541,7 +555,7 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
           'next',
           'waiting',
           moreUnmapped
-            ? 'More fields left — click Map next batch'
+            ? 'More fields appeared — click Map remaining'
             : 'More answers left — click Fill next batch',
         );
       } else {
@@ -562,7 +576,7 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
         : '';
 
       return moreAnswers || moreUnmapped
-        ? `Filled ${filled.length} fields. Use Map next / Fill next for the remaining fields.${failLine}${auditLine}`
+        ? `Filled ${filled.length} fields. Use Fill next for remaining mapped answers${moreUnmapped ? ', or Map remaining for new fields' : ''}.${failLine}${auditLine}`
         : `Filled ${filled.length} fields. Submit the form yourself when ready.${failLine}${auditLine}`;
     });
   };
@@ -572,8 +586,11 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
     event.stopPropagation();
     const nextOffset = batchOffset + REVIEW_BATCH_SIZE;
     if (nextOffset >= answers.length) {
-      // No pre-mapped answers left — map more first.
-      mapNextBatch(event);
+      if (unansweredFields.length > 0) {
+        mapNextBatch(event);
+        return;
+      }
+      setResult('All mapped answers have been reviewed. Submit on the site yourself.');
       return;
     }
     setBatchOffset(nextOffset);
@@ -775,8 +792,7 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
                     disabled={!!busy}
                     onClick={mapNextBatch}
                   >
-                    Map next batch ({Math.min(REVIEW_BATCH_SIZE, unansweredFields.length)} of{' '}
-                    {unansweredFields.length})
+                    Map remaining ({unansweredFields.length})
                   </button>
                 ) : null}
               </div>

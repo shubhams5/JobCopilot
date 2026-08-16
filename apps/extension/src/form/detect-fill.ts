@@ -526,7 +526,7 @@ export function detectFormFields(): NormalizedField[] {
 /** Retry detection while drawers/chat apply panels animate in. */
 export async function detectFormFieldsWithRetry(
   attempts = 5,
-  delayMs = 400,
+  delayMs = 200,
 ): Promise<NormalizedField[]> {
   let last: NormalizedField[] = [];
   for (let i = 0; i < attempts; i += 1) {
@@ -542,6 +542,16 @@ export async function detectFormFieldsWithRetry(
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function nextFrame(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      return;
+    }
+    void sleep(0).then(resolve);
+  });
 }
 
 function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
@@ -566,33 +576,46 @@ function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value: strin
   el.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: 'Unidentified' }));
 }
 
+const CHAR_FALLBACK_CAP = 80;
+
+type TextFillOutcome = { ok: boolean; usedFallback: boolean; fallbackChars: number };
+
 /** Stronger fill for React/Lever controlled inputs; returns whether value stuck. */
 async function fillTextControl(
   el: HTMLInputElement | HTMLTextAreaElement,
   value: string,
-): Promise<boolean> {
+): Promise<TextFillOutcome> {
   el.focus();
   el.click();
   // Clear first so autofill does not win.
   setNativeValue(el, '');
-  await sleep(30);
+  await nextFrame();
   setNativeValue(el, value);
-  await sleep(40);
+  await nextFrame();
+  // Brief yield so React can commit before we verify.
+  await sleep(10);
 
   if ((el.value || '').trim() === value.trim()) {
-    return true;
+    return { ok: true, usedFallback: false, fallbackChars: 0 };
   }
 
   // Character-by-character fallback for stubborn controlled inputs.
+  // Cap typed length so long cover letters do not take seconds; then bulk-set rest.
   setNativeValue(el, '');
-  for (const char of value) {
-    const next = (el.value || '') + char;
-    setNativeValue(el, next);
-    await sleep(8);
+  const typedLen = Math.min(value.length, CHAR_FALLBACK_CAP);
+  for (let i = 0; i < typedLen; i += 1) {
+    setNativeValue(el, value.slice(0, i + 1));
+    await sleep(0);
+  }
+  if (value.length > CHAR_FALLBACK_CAP) {
+    setNativeValue(el, value);
   }
   el.blur();
   el.dispatchEvent(new Event('change', { bubbles: true }));
-  return (el.value || '').trim() === value.trim() || (el.value || '').includes(value.slice(0, 8));
+  const ok =
+    (el.value || '').trim() === value.trim() ||
+    (el.value || '').includes(value.slice(0, 8));
+  return { ok, usedFallback: true, fallbackChars: typedLen };
 }
 
 function isLocationField(meta?: NormalizedField, el?: HTMLElement): boolean {
@@ -629,39 +652,67 @@ function findTypeaheadOptions(): HTMLElement[] {
   return found;
 }
 
+function pickTypeaheadMatch(query: string): HTMLElement | null {
+  const options = findTypeaheadOptions();
+  if (!options.length) return null;
+  const needle = query.toLowerCase();
+  return (
+    options.find((opt) =>
+      (opt.textContent || '').toLowerCase().includes(needle),
+    ) ||
+    options.find((opt) =>
+      needle
+        .split(/\s+/)
+        .some(
+          (part) =>
+            part.length > 2 &&
+            (opt.textContent || '').toLowerCase().includes(part),
+        ),
+    ) ||
+    options[0] ||
+    null
+  );
+}
+
+async function waitForTypeaheadMatch(
+  query: string,
+  timeoutMs = 400,
+  intervalMs = 40,
+): Promise<HTMLElement | null> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const match = pickTypeaheadMatch(query);
+    if (match) return match;
+    await sleep(intervalMs);
+  }
+  return pickTypeaheadMatch(query);
+}
+
 async function fillLocationTypeahead(
   el: HTMLInputElement | HTMLTextAreaElement,
   value: string,
 ): Promise<boolean> {
   // Prefer a city-ish query Lever can resolve (e.g. "Pune" from "Pune, India").
   const query = value.split(',')[0]?.trim() || value.trim();
+  const chunk = 3;
   el.focus();
   el.click();
   setNativeValue(el, '');
-  await sleep(50);
+  await nextFrame();
 
-  // Type gradually to trigger autocomplete.
-  for (let i = 1; i <= query.length; i += 1) {
+  // Type in short chunks (faster than per-char) to trigger autocomplete.
+  for (let i = chunk; i < query.length; i += chunk) {
     setNativeValue(el, query.slice(0, i));
-    await sleep(35);
+    await sleep(20);
   }
-  await sleep(450);
+  setNativeValue(el, query);
 
-  const options = findTypeaheadOptions();
-  const needle = query.toLowerCase();
-  const match =
-    options.find((opt) => (opt.textContent || '').toLowerCase().includes(needle)) ||
-    options.find((opt) =>
-      needle.split(/\s+/).some((part) =>
-        part.length > 2 && (opt.textContent || '').toLowerCase().includes(part),
-      ),
-    ) ||
-    options[0];
+  const match = await waitForTypeaheadMatch(query);
 
   if (match) {
     match.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     match.click();
-    await sleep(120);
+    await sleep(50);
     el.dispatchEvent(new Event('change', { bubbles: true }));
     return true;
   }
@@ -734,6 +785,12 @@ export type FillResult = {
   filled: string[];
   skippedFiles: string[];
   failed: string[];
+  /** Counts only — no field values / PII. */
+  stats: {
+    text: number;
+    location: number;
+    fallbackChars: number;
+  };
 };
 
 export async function fillFormFields(
@@ -743,6 +800,7 @@ export async function fillFormFields(
   const filled: string[] = [];
   const skippedFiles: string[] = [];
   const failed: string[] = [];
+  const stats = { text: 0, location: 0, fallbackChars: 0 };
   const byId = new Map(fields.map((f) => [f.id, f]));
 
   for (const answer of answers) {
@@ -830,21 +888,30 @@ export async function fillFormFields(
     }
 
     if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
-      let ok = false;
       if (isLocationField(meta, el)) {
-        ok = await fillLocationTypeahead(el, answer.value);
+        stats.location += 1;
+        const ok = await fillLocationTypeahead(el, answer.value);
+        if (ok) {
+          filled.push(label);
+        } else {
+          failed.push(label);
+        }
       } else {
-        ok = await fillTextControl(el, answer.value);
-      }
-      if (ok) {
-        filled.push(label);
-      } else {
-        failed.push(label);
+        stats.text += 1;
+        const outcome = await fillTextControl(el, answer.value);
+        if (outcome.usedFallback) {
+          stats.fallbackChars += outcome.fallbackChars;
+        }
+        if (outcome.ok) {
+          filled.push(label);
+        } else {
+          failed.push(label);
+        }
       }
     }
   }
 
-  return { filled, skippedFiles, failed };
+  return { filled, skippedFiles, failed, stats };
 }
 
 export type EmptyFieldAudit = {

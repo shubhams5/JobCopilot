@@ -906,7 +906,7 @@ export class ApplySessionsService {
 
           // Clear prior selection state between batches when possible.
           await page.keyboard.press('Escape').catch(() => undefined);
-          await page.waitForTimeout(500).catch(() => undefined);
+          await page.waitForTimeout(300).catch(() => undefined);
 
           let matched = new Set<string>();
           const bulk = await adapter.tryBulkApply({
@@ -966,7 +966,7 @@ export class ApplySessionsService {
           }
 
           // Brief pause so Naukri can settle before the next 5-select Apply.
-          await page.waitForTimeout(1500).catch(() => undefined);
+          await page.waitForTimeout(800).catch(() => undefined);
         }
 
         this.progressHub.emit(sessionId, {
@@ -1040,9 +1040,10 @@ export class ApplySessionsService {
           const mapped = await this.fieldMapper.mapFields(fields);
 
           let coverLetter =
-            item.coverLetter ??
-            current.coverLetter ??
-            current.profile.coverLetter ??
+            mapped.coverLetter?.trim() ||
+            item.coverLetter ||
+            current.coverLetter ||
+            current.profile.coverLetter ||
             '';
           if (
             (mapped.coverLetterRequired ||

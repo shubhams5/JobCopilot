@@ -94,8 +94,8 @@ export class ExtensionService {
 
   async mapFields(dto: ExtensionMapFieldsDto) {
     const mapped = await this.fieldMapper.mapFields(dto.fields);
-    let coverLetter: string | null = null;
-    if (mapped.coverLetterRequired) {
+    let coverLetter = mapped.coverLetter;
+    if (mapped.coverLetterRequired && !coverLetter?.trim()) {
       coverLetter =
         (await this.coverLetterService.generate({
           jobTitle: undefined,
@@ -227,8 +227,9 @@ export class ExtensionService {
     const item = await this.requireItem(sessionId);
 
     const mapped = await this.fieldMapper.mapFields(dto.fields);
-    let coverLetter = session.coverLetter ?? null;
-    if (mapped.coverLetterRequired) {
+    let coverLetter =
+      mapped.coverLetter?.trim() || session.coverLetter || null;
+    if (mapped.coverLetterRequired && !coverLetter?.trim()) {
       coverLetter =
         (await this.coverLetterService.generate({
           jobTitle: session.criteria.jobTitle,
@@ -237,6 +238,8 @@ export class ExtensionService {
           required: true,
           existing: session.coverLetter ?? undefined,
         })) || coverLetter;
+    }
+    if (coverLetter) {
       session.coverLetter = coverLetter;
     }
 

@@ -72,7 +72,10 @@ export class JdAnalysisService {
       });
     }
 
-    const { text, provider } = await this.aiService.generateJson(prompt);
+    const { text, provider } = await this.aiService.generateJson(
+      prompt,
+      'reasoning',
+    );
     const structured = this.parseAndValidate(text, kind);
     const humanReadableSummary = buildHumanReadableSummary(structured, kind);
 

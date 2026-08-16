@@ -9,9 +9,12 @@ import OpenAI from 'openai';
 import { prompts } from './prompts.config';
 import { CandidateMemoryService } from '../candidate-memory/candidate-memory.service';
 
-export type AiProvider = 'auto' | 'openrouter' | 'ollama' | 'openai';
+export type AiProvider = 'auto' | 'groq' | 'openrouter' | 'ollama' | 'openai';
 
-export type AiActiveProvider = 'openrouter' | 'ollama' | 'openai';
+export type AiActiveProvider = 'groq' | 'openrouter' | 'ollama' | 'openai';
+
+/** Fast = default 20B; reasoning = heavier 120B (JD analysis, etc.). */
+export type AiMode = 'fast' | 'reasoning';
 
 type AiHealthStatus = {
   configuredProvider: AiProvider;
@@ -41,6 +44,12 @@ export class AiService {
     process.env.OLLAMA_MODEL || 'qwen2.5:7b-instruct';
   private readonly ollamaBaseUrl =
     process.env.OLLAMA_BASE_URL || 'http://127.0.0.1:11434';
+  private readonly groqDefaultModel =
+    process.env.GROQ_DEFAULT_MODEL || 'openai/gpt-oss-20b';
+  private readonly groqReasoningModel =
+    process.env.GROQ_REASONING_MODEL || 'openai/gpt-oss-120b';
+  private readonly groqBaseUrl =
+    process.env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1';
 
   async generateOutreachEmail(
     company: string,
@@ -105,14 +114,20 @@ export class AiService {
     return this.generateText(withContext);
   }
 
-  async generateText(prompt: string): Promise<string> {
-    const result = await this.generateWithProvider(prompt);
+  async generateText(
+    prompt: string,
+    mode: AiMode = 'fast',
+  ): Promise<string> {
+    const result = await this.generateWithProvider(prompt, mode);
     return result.text;
   }
 
-  async generateJson(prompt: string): Promise<GenerateResult> {
+  async generateJson(
+    prompt: string,
+    mode: AiMode = 'fast',
+  ): Promise<GenerateResult> {
     const jsonPrompt = `${prompt}\n\nReturn ONLY valid JSON. No markdown fences. No commentary.`;
-    const result = await this.generateWithProvider(jsonPrompt);
+    const result = await this.generateWithProvider(jsonPrompt, mode);
     return {
       provider: result.provider,
       text: stripMarkdownFences(result.text),
@@ -121,6 +136,19 @@ export class AiService {
 
   async getHealth(): Promise<AiHealthStatus> {
     const configuredProvider = this.getProvider();
+
+    if (configuredProvider === 'groq') {
+      const hasKey = this.hasGroqKey();
+      return {
+        configuredProvider,
+        activeProvider: hasKey ? 'groq' : null,
+        available: hasKey,
+        model: this.groqDefaultModel,
+        message: hasKey
+          ? 'Using Groq inference.'
+          : 'GROQ_API_KEY is not configured.',
+      };
+    }
 
     if (configuredProvider === 'openrouter') {
       const hasKey = this.hasOpenRouterKey();
@@ -163,6 +191,17 @@ export class AiService {
       };
     }
 
+    // auto
+    if (this.hasGroqKey()) {
+      return {
+        configuredProvider,
+        activeProvider: 'groq',
+        available: true,
+        model: this.groqDefaultModel,
+        message: 'Auto mode selected Groq.',
+      };
+    }
+
     if (this.hasOpenRouterKey()) {
       return {
         configuredProvider,
@@ -181,7 +220,7 @@ export class AiService {
         available: true,
         model: this.ollamaModel,
         message:
-          'Auto mode selected Ollama because OpenRouter is unavailable.',
+          'Auto mode selected Ollama because Groq and OpenRouter are unavailable.',
       };
     }
 
@@ -192,7 +231,7 @@ export class AiService {
         available: true,
         model: this.openAiModel,
         message:
-          'Auto mode will fall back to OpenAI because OpenRouter and Ollama are unavailable.',
+          'Auto mode will fall back to OpenAI because Groq, OpenRouter, and Ollama are unavailable.',
       };
     }
 
@@ -205,8 +244,18 @@ export class AiService {
     };
   }
 
-  private async generateWithProvider(prompt: string): Promise<GenerateResult> {
+  private async generateWithProvider(
+    prompt: string,
+    mode: AiMode,
+  ): Promise<GenerateResult> {
     const provider = this.getProvider();
+
+    if (provider === 'groq') {
+      return {
+        provider: 'groq',
+        text: await this.generateWithGroq(prompt, mode),
+      };
+    }
 
     if (provider === 'openrouter') {
       return {
@@ -229,8 +278,19 @@ export class AiService {
       };
     }
 
-    // auto: openrouter → ollama → openai
+    // auto: groq → openrouter → ollama → openai
     const errors: string[] = [];
+
+    if (this.hasGroqKey()) {
+      try {
+        return {
+          provider: 'groq',
+          text: await this.generateWithGroq(prompt, mode),
+        };
+      } catch (error) {
+        errors.push(readErrorMessage(error));
+      }
+    }
 
     if (this.hasOpenRouterKey()) {
       try {
@@ -264,8 +324,49 @@ export class AiService {
     }
 
     throw new ServiceUnavailableException(
-      `No AI provider succeeded. ${errors.filter(Boolean).join(' | ') || 'Configure OPENROUTER_API_KEY, Ollama, or OPENAI_API_KEY.'}`,
+      `No AI provider succeeded. ${errors.filter(Boolean).join(' | ') || 'Configure GROQ_API_KEY, OPENROUTER_API_KEY, Ollama, or OPENAI_API_KEY.'}`,
     );
+  }
+
+  private resolveGroqModel(mode: AiMode) {
+    return mode === 'reasoning'
+      ? this.groqReasoningModel
+      : this.groqDefaultModel;
+  }
+
+  private async generateWithGroq(prompt: string, mode: AiMode) {
+    const apiKey = process.env.GROQ_API_KEY?.trim();
+
+    if (!apiKey) {
+      throw new ServiceUnavailableException(
+        'GROQ_API_KEY is not configured.',
+      );
+    }
+
+    try {
+      const client = new OpenAI({
+        apiKey,
+        baseURL: this.groqBaseUrl,
+      });
+
+      const response = await client.chat.completions.create({
+        model: this.resolveGroqModel(mode),
+        messages: [
+          {
+            role: 'system',
+            content: this.getSystemPrompt(),
+          },
+          {
+            role: 'user',
+            content: prompt,
+          },
+        ],
+      });
+
+      return response.choices[0]?.message?.content?.trim() ?? '';
+    } catch (error) {
+      throw this.mapOpenAiError(error, 'Groq');
+    }
   }
 
   private async generateWithOpenRouter(prompt: string) {
@@ -378,7 +479,7 @@ export class AiService {
       }
 
       throw new ServiceUnavailableException(
-        'Local Ollama provider is unavailable. Start Ollama or configure OPENROUTER_API_KEY.',
+        'Local Ollama provider is unavailable. Start Ollama or configure GROQ_API_KEY / OPENROUTER_API_KEY.',
       );
     }
   }
@@ -387,6 +488,7 @@ export class AiService {
     const rawValue = process.env.AI_PROVIDER?.toLowerCase();
 
     if (
+      rawValue === 'groq' ||
       rawValue === 'openai' ||
       rawValue === 'ollama' ||
       rawValue === 'openrouter' ||
@@ -395,7 +497,12 @@ export class AiService {
       return rawValue;
     }
 
-    return 'openrouter';
+    // Prefer Groq when documented as the active provider; fall back via auto.
+    return this.hasGroqKey() ? 'groq' : 'auto';
+  }
+
+  private hasGroqKey() {
+    return Boolean(process.env.GROQ_API_KEY?.trim());
   }
 
   private hasOpenAiKey() {
@@ -454,14 +561,19 @@ export class AiService {
     const status = this.readNumber(error, 'status');
     const code = this.readString(error, 'code');
     const type = this.readString(error, 'type');
+    const retryAfter = this.readRetryAfter(error);
 
     if (
       status === 429 ||
       code === 'insufficient_quota' ||
-      type === 'insufficient_quota'
+      type === 'insufficient_quota' ||
+      code === 'rate_limit_exceeded'
     ) {
+      const retryHint = retryAfter
+        ? ` Retry after ${retryAfter} second(s).`
+        : '';
       return new HttpException(
-        `${label} quota has been exceeded. Switch AI_PROVIDER or update billing before using hosted AI features.`,
+        `${label} rate limit or quota exceeded.${retryHint} Leave unresolved fields for review; do not invent answers.`,
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
@@ -475,6 +587,41 @@ export class AiService {
     return new ServiceUnavailableException(
       `AI generation via ${label} is currently unavailable. Check configuration and try again.`,
     );
+  }
+
+  private readRetryAfter(error: unknown): number | undefined {
+    if (!error || typeof error !== 'object') {
+      return undefined;
+    }
+
+    const headers = (error as { headers?: unknown }).headers;
+    if (!headers || typeof headers !== 'object') {
+      return undefined;
+    }
+
+    const raw =
+      (headers as Record<string, unknown>)['retry-after'] ??
+      (headers as Record<string, unknown>)['Retry-After'];
+
+    if (typeof raw === 'number' && Number.isFinite(raw)) {
+      return raw;
+    }
+    if (typeof raw === 'string') {
+      const parsed = Number.parseInt(raw, 10);
+      return Number.isFinite(parsed) ? parsed : undefined;
+    }
+
+    // openai SDK may expose get(name)
+    const getter = (headers as { get?: (name: string) => string | null }).get;
+    if (typeof getter === 'function') {
+      const value = getter.call(headers, 'retry-after');
+      if (value) {
+        const parsed = Number.parseInt(value, 10);
+        return Number.isFinite(parsed) ? parsed : undefined;
+      }
+    }
+
+    return undefined;
   }
 
   private async readResponseText(response: Response) {

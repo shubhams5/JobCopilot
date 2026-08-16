@@ -32,7 +32,7 @@ The API expects:
 - PostgreSQL on `127.0.0.1:5433`
 - Redis on `127.0.0.1:6379`
 - Gmail SMTP credentials for email sending
-- A local Ollama server and/or `OPENROUTER_API_KEY` (default) / `OPENAI_API_KEY` for AI features
+- A local Ollama server and/or `GROQ_API_KEY` (recommended) / `OPENROUTER_API_KEY` / `OPENAI_API_KEY` for AI features
 
 ## Main Modules
 
@@ -52,17 +52,24 @@ The API expects:
 
 The API supports these values for `AI_PROVIDER`:
 
-- `openrouter`: use OpenRouter only (default when unset)
+- `groq`: use Groq only (recommended when `GROQ_API_KEY` is set; default if the key is present and `AI_PROVIDER` is unset)
+- `openrouter`: use OpenRouter only
 - `ollama`: use the local Ollama server only
 - `openai`: use OpenAI only
-- `auto`: try **OpenRouter → Ollama → OpenAI**
+- `auto`: try **Groq → OpenRouter → Ollama → OpenAI**
 
 Env vars:
 
 ```env
-AI_PROVIDER=openrouter
-OPENROUTER_API_KEY=sk-or-...
-OPENROUTER_MODEL=openai/gpt-4o-mini
+AI_PROVIDER=groq
+GROQ_API_KEY=
+GROQ_DEFAULT_MODEL=openai/gpt-oss-20b
+GROQ_REASONING_MODEL=openai/gpt-oss-120b
+# GROQ_BASE_URL=https://api.groq.com/openai/v1
+
+# Fallback providers (optional)
+# OPENROUTER_API_KEY=sk-or-...
+# OPENROUTER_MODEL=openai/gpt-4o-mini
 # OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
 
 OLLAMA_BASE_URL=http://127.0.0.1:11434
@@ -71,6 +78,13 @@ OLLAMA_MODEL=qwen2.5:7b-instruct
 # OPENAI_API_KEY=
 # OPENAI_MODEL=gpt-4.1-mini
 ```
+
+Model routing (centralized in `AiService`):
+
+- **Fast** (`GROQ_DEFAULT_MODEL`, default `openai/gpt-oss-20b`): emails, summaries, form field mapping, cover letters
+- **Reasoning** (`GROQ_REASONING_MODEL`, default `openai/gpt-oss-120b`): JD analysis / resume comparison
+
+Never put `GROQ_API_KEY` in the web app or browser extension — it stays server-side only.
 
 Recommended local Ollama fallback:
 
