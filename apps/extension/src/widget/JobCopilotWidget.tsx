@@ -761,14 +761,14 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
           'next',
           'waiting',
           moreUnmapped
-            ? 'More fields appeared — click Map remaining'
-            : 'More answers left — click Next fields',
+            ? 'More fields on this step — Map remaining, or Assist next step after opening the next accordion/modal'
+            : 'More answers left — Next fields, or Assist next step for a new form page',
         );
       } else {
         updateStep(
           'submit',
           'waiting',
-          'Never auto-submit — click Apply on the site yourself',
+          'Never auto-submit — click Apply on the site yourself (or Assist next step if another form page opens)',
         );
       }
 
@@ -862,16 +862,21 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
             <StageStrip stage={assistStage} />
           ) : null}
 
-          {!reviewMode ? (
-            <button
-              type="button"
-              className="jc-cta"
-              disabled={!!busy}
-              onClick={assistApply}
-            >
-              ✨ Assist Apply
-            </button>
-          ) : null}
+          <button
+            type="button"
+            className={reviewMode ? 'jc-cta jc-cta-rescan' : 'jc-cta'}
+            disabled={!!busy}
+            onClick={assistApply}
+            title={
+              reviewMode
+                ? 'Re-scan the open form (next accordion / Easy Apply step / modal)'
+                : undefined
+            }
+          >
+            {reviewMode && filledFieldIds.length > 0
+              ? '✨ Assist next step'
+              : '✨ Assist Apply'}
+          </button>
 
           {showSecondaryGrid ? (
             <div className="jc-actions" role="group" aria-label="Job tools">

@@ -76,15 +76,15 @@ function sanitizeFieldLabel(raw: string): string {
   return text.slice(0, 120) || 'Field';
 }
 
-/** Lever / Greenhouse / Ashby style question wrappers. */
+/** Lever / Greenhouse / Ashby / LinkedIn Easy Apply style question wrappers. */
 function applicationQuestionLabel(el: HTMLElement): string | null {
   const block = el.closest(
-    '.application-question, [class*="application-question"], fieldset, [data-qa*="question"], .form-group, .field, li, [class*="form-field"]',
+    '.application-question, [class*="application-question"], fieldset, [data-qa*="question"], .form-group, .field, li, [class*="form-field"], .fb-dash-form-element, [class*="fb-dash-form"], .jobs-easy-apply-form-section__grouping, [class*="form-section__grouping"]',
   );
   if (!block) return null;
 
   const labelEl = block.querySelector(
-    '.application-label, [class*="application-label"], legend, .label, label.question, [class*="question-label"], [class*="field-label"]',
+    '.application-label, [class*="application-label"], legend, .label, label.question, [class*="question-label"], [class*="field-label"], .fb-dash-form-element__label, [class*="fb-dash-form-element__label"], label',
   );
   if (labelEl?.textContent) {
     const text = sanitizeFieldLabel(labelEl.textContent);
@@ -264,32 +264,122 @@ function isUseNameOnlyCheckbox(label: string, option?: string): boolean {
   return /use\s*name\s*only/i.test(`${label} ${option ?? ''}`);
 }
 
+/** Surfaces where ATS / Easy Apply host the live questions. */
+const APPLY_OVERLAY_SELECTOR = [
+  '.jobs-easy-apply-modal',
+  '.jobs-easy-apply-content',
+  '[class*="jobs-easy-apply" i]',
+  '[class*="easy-apply" i]',
+  '[class*="EasyApply" i]',
+  '[aria-modal="true"]',
+  '[role="dialog"]',
+].join(', ');
+
+const APPLY_CONTAINER_SELECTOR = [
+  APPLY_OVERLAY_SELECTOR,
+  '[class*="drawer" i]',
+  '[class*="Drawer" i]',
+  '[class*="modal" i]',
+  '[class*="Modal" i]',
+  '[class*="chatbot" i]',
+  '[class*="Chatbot" i]',
+  '[class*="questionnaire" i]',
+  '[class*="apply" i]',
+  'form',
+  '[role="complementary"]',
+  'aside',
+  '.application-form',
+  '#application-form',
+  '.fb-dash-form-element',
+  '[class*="fb-dash-form" i]',
+  '.jobs-easy-apply-form-section__grouping',
+  '[class*="form-section__grouping" i]',
+].join(', ');
+
+function elementIsDisplayed(el: HTMLElement): boolean {
+  const style = window.getComputedStyle(el);
+  if (style.display === 'none' || style.visibility === 'hidden') return false;
+  if (el.getAttribute('aria-hidden') === 'true') return false;
+  const rects = el.getClientRects();
+  return rects.length > 0 && rects[0].width > 0 && rects[0].height > 0;
+}
+
+/** True when control sits in an open apply modal / accordion / dialog. */
+function inApplySurface(el: Element): boolean {
+  return Boolean(
+    el.closest(
+      [
+        APPLY_OVERLAY_SELECTOR,
+        '[class*="drawer" i]',
+        '[class*="modal" i]',
+        '[class*="Modal" i]',
+        '[class*="chatbot" i]',
+        '[class*="questionnaire" i]',
+        '.application-form',
+        '#application-form',
+        'details[open]',
+        '[class*="accordion" i][aria-expanded="true"]',
+        '[class*="Accordion" i][aria-expanded="true"]',
+      ].join(', '),
+    ),
+  );
+}
+
+function labelOrGroupVisible(el: HTMLElement): boolean {
+  const label =
+    el.closest('label') ||
+    (el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null);
+  if (label instanceof HTMLElement && elementIsDisplayed(label)) return true;
+
+  const group = el.closest(
+    [
+      'fieldset',
+      '.fb-dash-form-element',
+      '[class*="fb-dash-form" i]',
+      '.jobs-easy-apply-form-section__grouping',
+      '[class*="form-section__grouping" i]',
+      '.application-question',
+      '[class*="application-question"]',
+      '[class*="form-field"]',
+      '.form-group',
+      'li',
+    ].join(', '),
+  );
+  return group instanceof HTMLElement && elementIsDisplayed(group);
+}
+
 function isVisible(el: HTMLElement): boolean {
   if (isOurWidget(el)) return false;
+  if (el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true') {
+    return false;
+  }
+
   const style = window.getComputedStyle(el);
-  if (
+  const hiddenByCss =
     style.display === 'none' ||
     style.visibility === 'hidden' ||
-    el.hasAttribute('disabled') ||
-    el.getAttribute('aria-hidden') === 'true'
-  ) {
-    return false;
+    el.getAttribute('aria-hidden') === 'true';
+
+  if (hiddenByCss) {
+    // LinkedIn / ATS often nest live controls under aria-hidden wrappers while
+    // the visible label/group remains on-screen — keep those when in apply UI.
+    if (!(inApplySurface(el) && labelOrGroupVisible(el))) {
+      return false;
+    }
   }
 
   // Native radios/checkboxes are often visually tiny or opacity-styled — still fillable.
   if (el instanceof HTMLInputElement && (el.type === 'radio' || el.type === 'checkbox')) {
     const rects = el.getClientRects();
     if (!rects.length) {
-      // Custom UI may hide the input; still usable if the label is on-screen.
-      const label = el.closest('label') || (el.id
-        ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`)
-        : null);
-      if (label instanceof HTMLElement) {
-        const lr = label.getClientRects();
-        return lr.length > 0 && lr[0].width > 0 && lr[0].height > 0;
-      }
+      if (labelOrGroupVisible(el)) return true;
       return el.offsetParent !== null || style.position === 'fixed';
     }
+    return true;
+  }
+
+  // Easy Apply / custom widgets: clipped / opacity-0 native inputs behind UI.
+  if (inApplySurface(el) && labelOrGroupVisible(el)) {
     return true;
   }
 
@@ -299,15 +389,85 @@ function isVisible(el: HTMLElement): boolean {
   return rects[0].width >= 2 && rects[0].height >= 2;
 }
 
-function collectRoots(): ParentNode[] {
-  const roots: ParentNode[] = [document];
-  const drawers = document.querySelectorAll(
-    '[class*="drawer" i], [class*="Drawer" i], [class*="modal" i], [class*="Modal" i], [class*="chatbot" i], [class*="Chatbot" i], [class*="questionnaire" i], [class*="apply" i], form, [role="dialog"], [role="complementary"], aside, .application-form, #application-form',
-  );
-  for (const node of drawers) {
-    roots.push(node);
+function pushOpenShadowRoots(host: Element, into: ParentNode[]) {
+  const root = host.shadowRoot;
+  if (!root) return;
+  into.push(root);
+  for (const nested of Array.from(root.querySelectorAll('*'))) {
+    if (nested instanceof Element && nested.shadowRoot) {
+      pushOpenShadowRoots(nested, into);
+    }
+  }
+}
+
+function collectOpenShadowRoots(from: ParentNode): ParentNode[] {
+  const roots: ParentNode[] = [];
+  const scope =
+    from instanceof Document || from instanceof ShadowRoot || from instanceof Element
+      ? from
+      : document;
+  for (const el of Array.from(scope.querySelectorAll('*'))) {
+    if (el instanceof Element && el.shadowRoot) {
+      pushOpenShadowRoots(el, roots);
+    }
   }
   return roots;
+}
+
+function isLikelyOpenOverlay(node: Element): boolean {
+  if (!(node instanceof HTMLElement) || isOurWidget(node)) return false;
+  if (node.getAttribute('aria-hidden') === 'true') return false;
+  const style = window.getComputedStyle(node);
+  if (style.display === 'none' || style.visibility === 'hidden') return false;
+  // Prefer overlays that actually paint something (modals / drawers).
+  const rect = node.getBoundingClientRect();
+  return rect.width >= 80 && rect.height >= 80;
+}
+
+function collectRoots(): ParentNode[] {
+  const easyApply = Array.from(
+    document.querySelectorAll(
+      [
+        '.jobs-easy-apply-modal',
+        '.jobs-easy-apply-content',
+        '[class*="jobs-easy-apply" i]',
+        '[class*="easy-apply" i]',
+        '[class*="EasyApply" i]',
+      ].join(', '),
+    ),
+  ).filter(isLikelyOpenOverlay);
+
+  const dialogs = Array.from(
+    document.querySelectorAll('[aria-modal="true"], [role="dialog"]'),
+  ).filter(isLikelyOpenOverlay);
+
+  // Prefer Easy Apply surfaces; otherwise any open dialog/modal.
+  const preferApplyOnly = easyApply.length ? easyApply : dialogs;
+
+  // When Easy Apply / a dialog is open, scope to it so job-search chrome is ignored.
+  const primary: ParentNode[] = preferApplyOnly.length
+    ? preferApplyOnly
+    : [document, ...Array.from(document.querySelectorAll(APPLY_CONTAINER_SELECTOR))];
+
+  const roots: ParentNode[] = [];
+  const seen = new Set<ParentNode>();
+  for (const node of primary) {
+    if (seen.has(node)) continue;
+    seen.add(node);
+    roots.push(node);
+    for (const shadow of collectOpenShadowRoots(node)) {
+      if (seen.has(shadow)) continue;
+      seen.add(shadow);
+      roots.push(shadow);
+    }
+  }
+  return roots;
+}
+
+export function hasOpenApplySurface(): boolean {
+  return Array.from(document.querySelectorAll(APPLY_OVERLAY_SELECTOR)).some(
+    isLikelyOpenOverlay,
+  );
 }
 
 const FIELD_SELECTOR = [
@@ -361,7 +521,7 @@ function detectCustomYesNoToggles(
   let index = indexStart;
   const blocks = Array.from(
     (root as ParentNode & { querySelectorAll: typeof document.querySelectorAll }).querySelectorAll(
-      '.application-question, [class*="application-question"], fieldset, [data-qa*="question"], .form-group, li, [class*="question"], [class*="form-field"]',
+      '.application-question, [class*="application-question"], fieldset, [data-qa*="question"], .form-group, li, [class*="question"], [class*="form-field"], .fb-dash-form-element, [class*="fb-dash-form"], .jobs-easy-apply-form-section__grouping, [class*="form-section__grouping"]',
     ),
   );
 
@@ -399,9 +559,26 @@ function detectCustomYesNoToggles(
   return index;
 }
 
+function querySelectorAllDeep(
+  selector: string,
+  from: ParentNode = document,
+): HTMLElement[] {
+  const roots: ParentNode[] = [from, ...collectOpenShadowRoots(from)];
+  const found: HTMLElement[] = [];
+  const seen = new Set<Element>();
+  for (const root of roots) {
+    for (const el of Array.from(root.querySelectorAll(selector))) {
+      if (!(el instanceof HTMLElement) || seen.has(el)) continue;
+      seen.add(el);
+      found.push(el);
+    }
+  }
+  return found;
+}
+
 function scanRoot(root: ParentNode, fields: NormalizedField[], indexStart: number) {
   let index = indexStart;
-  const nodes = Array.from(root.querySelectorAll<HTMLElement>(FIELD_SELECTOR));
+  const nodes = querySelectorAllDeep(FIELD_SELECTOR, root);
   const seenRadioNames = new Set<string>();
   const seenElements = new WeakSet<Element>();
 
@@ -423,11 +600,10 @@ function scanRoot(root: ParentNode, fields: NormalizedField[], indexStart: numbe
       if (!name || seenRadioNames.has(name)) continue;
       seenRadioNames.add(name);
 
-      const group = Array.from(
-        document.querySelectorAll<HTMLInputElement>(
-          `input[type="radio"][name="${CSS.escape(name)}"]`,
-        ),
-      );
+      const group = querySelectorAllDeep(
+        `input[type="radio"][name="${CSS.escape(name)}"]`,
+        root,
+      ).filter((node): node is HTMLInputElement => node instanceof HTMLInputElement);
       group.forEach((node) => seenElements.add(node));
 
       const options = group
@@ -476,7 +652,7 @@ function scanRoot(root: ParentNode, fields: NormalizedField[], indexStart: numbe
     if (
       fields.some((f) => {
         try {
-          return f.selector && document.querySelector(f.selector) === el;
+          return f.selector && querySelectorAllDeep(f.selector, root)[0] === el;
         } catch {
           return false;
         }
@@ -531,6 +707,11 @@ export async function detectFormFieldsWithRetry(
   let last: NormalizedField[] = [];
   for (let i = 0; i < attempts; i += 1) {
     last = detectFormFields();
+    const applyOpen = hasOpenApplySurface();
+    // Easy Apply steps often have only 1–4 fields — accept those once modal is open.
+    if (applyOpen && last.length >= 1) {
+      return last;
+    }
     // Prefer a richer scan once the full apply form is in the DOM.
     if (last.length >= 5) {
       return last;
@@ -733,7 +914,7 @@ async function fillLocationTypeahead(
 function fillRadioGroup(nameSelector: string, value: string): boolean {
   // Custom Yes/No toggle containers marked during detection.
   if (nameSelector.includes('data-jc-yesno')) {
-    const root = document.querySelector(nameSelector) as HTMLElement | null;
+    const root = querySelectorAllDeep(nameSelector)[0] ?? null;
     if (!root) return false;
     const pair = findYesNoPair(root);
     if (!pair) return false;
@@ -745,8 +926,8 @@ function fillRadioGroup(nameSelector: string, value: string): boolean {
     return true;
   }
 
-  const radios = Array.from(
-    document.querySelectorAll<HTMLInputElement>(nameSelector),
+  const radios = querySelectorAllDeep(nameSelector).filter(
+    (node): node is HTMLInputElement => node instanceof HTMLInputElement,
   );
   if (!radios.length) return false;
 
@@ -830,7 +1011,7 @@ export async function fillFormFields(
       continue;
     }
 
-    const el = document.querySelector(selector) as HTMLElement | null;
+    const el = querySelectorAllDeep(selector)[0] ?? null;
     if (!el || isOurWidget(el)) {
       failed.push(label);
       continue;
@@ -933,7 +1114,7 @@ export function isFieldEmptyOnPage(field: NormalizedField): boolean {
 
     if (field.type === 'radio') {
       if (field.selector.includes('data-jc-yesno')) {
-        const root = document.querySelector(field.selector) as HTMLElement | null;
+        const root = querySelectorAllDeep(field.selector)[0] ?? null;
         if (!root) return true;
         const pair = findYesNoPair(root);
         if (!pair) return true;
@@ -948,14 +1129,14 @@ export function isFieldEmptyOnPage(field: NormalizedField): boolean {
           pair.no.className.toLowerCase().includes('active');
         return !selected;
       }
-      const radios = Array.from(
-        document.querySelectorAll<HTMLInputElement>(field.selector),
+      const radios = querySelectorAllDeep(field.selector).filter(
+        (node): node is HTMLInputElement => node instanceof HTMLInputElement,
       );
       if (!radios.length) return true;
       return !radios.some((radio) => radio.checked);
     }
 
-    const el = document.querySelector(field.selector) as HTMLElement | null;
+    const el = querySelectorAllDeep(field.selector)[0] ?? null;
     if (!el || isOurWidget(el)) return true;
 
     if (el instanceof HTMLInputElement && el.type === 'checkbox') {

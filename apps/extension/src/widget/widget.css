@@ -185,6 +185,14 @@
   cursor: wait;
 }
 
+/* Keep Assist available mid-review so multi-step / accordion forms can re-scan. */
+.jc-cta-rescan {
+  background: #1e3a8a;
+  border: 1px solid rgba(96, 165, 250, 0.45);
+  font-weight: 650;
+  padding: 10px 14px;
+}
+
 .jc-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
