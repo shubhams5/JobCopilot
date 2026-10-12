@@ -278,8 +278,8 @@ export default function JobLeadsOverview() {
     setSelectedLeadIds((current) => (allVisibleSelected ? current.filter((id) => !visibleIds.includes(id)) : [...new Set([...current, ...visibleIds])]));
   }
 
-  async function handleRemoveSelectedLeads() {
-    const ids = jobLeads.filter((lead) => selectedLeadIds.includes(lead.id)).map((lead) => lead.id);
+  async function handleRemoveSelectedLeads(leadIds?: string[]) {
+    const ids = leadIds ?? jobLeads.filter((lead) => selectedLeadIds.includes(lead.id)).map((lead) => lead.id);
     if (!ids.length) return;
 
     const approved = await confirm({
@@ -559,6 +559,9 @@ export default function JobLeadsOverview() {
                       }}
                     >
                       Ignore
+                    </Button>
+                    <Button type="button" size="sm" variant="destructive" onClick={() => void handleRemoveSelectedLeads([lead.id])} disabled={deleteJobLeads.isPending}>
+                      Remove
                     </Button>
                   </div>
                 </div>

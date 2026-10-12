@@ -455,15 +455,6 @@ export class ApplySessionsService {
     }
 
     const session = await this.requireSession(sessionId);
-    if (
-      this.activeSessionIds.has(sessionId) ||
-      ['Pending', 'Running', 'Paused'].includes(session.status)
-    ) {
-      throw new BadRequestException(
-        'Cancel or finish the apply session before removing job entries',
-      );
-    }
-
     const selectedIds = new Set(itemIds);
     const selectedItems = (session.items ?? []).filter((item) =>
       selectedIds.has(item.id),
@@ -472,6 +463,23 @@ export class ApplySessionsService {
       throw new NotFoundException(
         'One or more selected jobs were not found in this apply session',
       );
+    }
+
+    const isActive =
+      this.activeSessionIds.has(sessionId) ||
+      ['Pending', 'Running', 'Paused'].includes(session.status);
+    const canRemoveQueuedExtensionItems =
+      session.criteria.executionMode === 'extension' &&
+      selectedItems.every((item) => item.status === 'Queued');
+
+    if (isActive && !canRemoveQueuedExtensionItems) {
+      throw new BadRequestException(
+        'Cancel or finish the apply session before removing in-progress job entries',
+      );
+    }
+
+    if (isActive) {
+      await this.cancel(sessionId);
     }
 
     await this.itemsRepository.delete(selectedItems.map((item) => item.id));

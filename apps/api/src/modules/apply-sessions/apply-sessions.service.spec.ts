@@ -328,8 +328,13 @@ describe('ApplySessionsService bulk item removal', () => {
     const session = {
       id: 'session-1',
       status,
-      items: [{ id: 'item-1' }, { id: 'item-2' }],
-    } as ApplySessionEntity;
+      criteria: { executionMode: 'playwright' },
+      logs: [],
+      items: [
+        { id: 'item-1', status: 'Queued' },
+        { id: 'item-2', status: 'Queued' },
+      ],
+    } as unknown as ApplySessionEntity;
     const service = Object.create(
       ApplySessionsService.prototype,
     ) as ApplySessionsService;
@@ -361,7 +366,7 @@ describe('ApplySessionsService bulk item removal', () => {
   });
 
   it.each(['Pending', 'Running', 'Paused'] as const)(
-    'blocks removal from a %s session',
+    'blocks removal from a %s non-extension session',
     async (status) => {
       const { service, internals } = createRemovalService(status);
 
@@ -371,6 +376,38 @@ describe('ApplySessionsService bulk item removal', () => {
       expect(internals.itemsRepository.delete).not.toHaveBeenCalled();
     },
   );
+
+  it('cancels an active extension session before removing queued entries', async () => {
+    const { service, internals, session } = createRemovalService('Running');
+    session.criteria.executionMode = 'extension';
+    const cancel = jest
+      .spyOn(service, 'cancel')
+      .mockImplementation(async () => {
+        session.status = 'Cancelled';
+        return {} as never;
+      });
+
+    await expect(service.removeItems('session-1', ['item-1'])).resolves.toEqual(
+      {
+        deleted: 1,
+        sessionId: 'session-1',
+      },
+    );
+    expect(cancel).toHaveBeenCalledWith('session-1');
+    expect(session.status).toBe('Cancelled');
+    expect(internals.itemsRepository.delete).toHaveBeenCalledWith(['item-1']);
+  });
+
+  it('blocks removal of in-progress extension entries', async () => {
+    const { service, internals, session } = createRemovalService('Running');
+    session.criteria.executionMode = 'extension';
+    session.items![0].status = 'Filling';
+
+    await expect(
+      service.removeItems('session-1', ['item-1']),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(internals.itemsRepository.delete).not.toHaveBeenCalled();
+  });
 
   it('rejects entries that do not belong to the selected session', async () => {
     const { service, internals } = createRemovalService('Completed');

@@ -462,9 +462,13 @@ export default function ApplySessionsOverview() {
   async function handleRemoveSessionItems(sessionId: string, itemIds: string[]) {
     if (!itemIds.length) return;
 
+    const session = sessions.find((candidate) => candidate.id === sessionId);
+    const cancelsExtensionSession = session?.criteria.executionMode === "extension" && ["Pending", "Running", "Paused"].includes(session.status);
     const approved = await confirm({
       title: `Remove ${itemIds.length} job entr${itemIds.length === 1 ? "y" : "ies"}?`,
-      description: "This removes entries from this apply session only. Saved jobs and application tracker records remain unchanged.",
+      description: cancelsExtensionSession
+        ? "This cancels the active extension session and removes the selected queued entries. Saved jobs and application tracker records remain unchanged."
+        : "This removes entries from this apply session only. Saved jobs and application tracker records remain unchanged.",
       confirmLabel: "Remove entries",
       variant: "destructive",
     });
@@ -859,7 +863,7 @@ export default function ApplySessionsOverview() {
                         ) : null}
                       </div>
                     ) : (
-                      <div className="text-xs text-muted-foreground">Cancel or finish this session before removing its job entries.</div>
+                      <div className="text-xs text-muted-foreground">{session.criteria.executionMode === "extension" ? "Remove a queued entry to stop this extension session; in-progress entries cannot be removed." : "Cancel or finish this session before removing its job entries."}</div>
                     )}
                     <ul className="grid gap-2">
                       {session.items.map((item) => (
@@ -878,6 +882,11 @@ export default function ApplySessionsOverview() {
                             {item.fitScore != null ? ` · fit ${item.fitScore}` : ""}
                             {item.notes ? ` · ${item.notes}` : ""}
                           </div>
+                          {session.criteria.executionMode === "extension" && ["Pending", "Running", "Paused"].includes(session.status) && item.status === "Queued" ? (
+                            <Button type="button" size="sm" variant="destructive" className="mt-2" onClick={() => void handleRemoveSessionItems(session.id, [item.id])} disabled={removeSessionItems.isPending}>
+                              Remove job
+                            </Button>
+                          ) : null}
                           {item.status === "AwaitingConfirmation" ? (
                             <a className="mt-1 inline-block text-xs text-primary underline underline-offset-2" href={item.externalUrl} target="_blank" rel="noreferrer">
                               Open job to submit manually
