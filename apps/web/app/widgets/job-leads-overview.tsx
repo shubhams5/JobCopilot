@@ -18,6 +18,7 @@ import {
   type JobLeadStatus,
   useCreateApplication,
   useCreateJobLead,
+  useDeleteJobLeads,
   useEmailTemplates,
   useJobLeads,
   useScoreJobLead,
@@ -87,7 +88,7 @@ const defaultAutoFollowupForm: AutoFollowupFormState = {
 };
 
 export default function JobLeadsOverview() {
-  const { toast } = useFeedback();
+  const { toast, confirm } = useFeedback();
   const [filters, setFilters] = useState<{
     source: typeof ALL_SOURCES | JobLeadSource;
     status: typeof ALL_STATUSES | JobLeadStatus;
@@ -108,6 +109,8 @@ export default function JobLeadsOverview() {
     limit: 25,
   });
   const createJobLead = useCreateJobLead();
+  const deleteJobLeads = useDeleteJobLeads();
+  const [selectedLeadIds, setSelectedLeadIds] = useState<string[]>([]);
   const scoreJobLead = useScoreJobLead();
   const updateJobLeadStatus = useUpdateJobLeadStatus();
   const createApplication = useCreateApplication();
@@ -260,6 +263,54 @@ export default function JobLeadsOverview() {
     }
   }
 
+  function updateFilters(patch: Partial<typeof filters>) {
+    setFilters((current) => ({ ...current, ...patch }));
+    setSelectedLeadIds([]);
+  }
+
+  function toggleLeadSelection(id: string) {
+    setSelectedLeadIds((current) =>
+      current.includes(id) ? current.filter((selectedId) => selectedId !== id) : [...current, id],
+    );
+  }
+
+  function toggleAllVisibleLeads() {
+    const visibleIds = jobLeads.map((lead) => lead.id);
+    const allVisibleSelected = visibleIds.every((id) => selectedLeadIds.includes(id));
+    setSelectedLeadIds((current) =>
+      allVisibleSelected ? current.filter((id) => !visibleIds.includes(id)) : [...new Set([...current, ...visibleIds])],
+    );
+  }
+
+  async function handleRemoveSelectedLeads() {
+    const ids = jobLeads.filter((lead) => selectedLeadIds.includes(lead.id)).map((lead) => lead.id);
+    if (!ids.length) return;
+
+    const approved = await confirm({
+      title: `Remove ${ids.length} saved job${ids.length === 1 ? "" : "s"}?`,
+      description: "This permanently removes the selected saved jobs. Application tracker records remain unchanged.",
+      confirmLabel: "Remove jobs",
+      variant: "destructive",
+    });
+    if (!approved) return;
+
+    try {
+      const result = await deleteJobLeads.mutateAsync(ids);
+      setSelectedLeadIds([]);
+      toast({
+        title: "Saved jobs removed",
+        description: `${result.deleted} job${result.deleted === 1 ? " was" : "s were"} removed.`,
+        variant: "success",
+      });
+    } catch (error) {
+      toast({
+        title: "Could not remove saved jobs",
+        description: getErrorMessage(error, "Try again in a moment."),
+        variant: "error",
+      });
+    }
+  }
+
   return (
     <div className="space-y-4">
       <div className="grid gap-3 rounded-xl border border-border bg-muted/20 p-4 md:grid-cols-5">
@@ -398,7 +449,7 @@ export default function JobLeadsOverview() {
         <div className="grid gap-3 md:grid-cols-3">
           <div className="grid gap-2">
             <Label htmlFor="job-leads-source-filter">Source Filter</Label>
-            <Select value={filters.source} onValueChange={(value) => setFilters((current) => ({ ...current, source: value as typeof ALL_SOURCES | JobLeadSource }))}>
+            <Select value={filters.source} onValueChange={(value) => updateFilters({ source: value as typeof ALL_SOURCES | JobLeadSource })}>
               <SelectTrigger id="job-leads-source-filter">
                 <SelectValue placeholder="All sources" />
               </SelectTrigger>
@@ -414,7 +465,7 @@ export default function JobLeadsOverview() {
           </div>
           <div className="grid gap-2">
             <Label htmlFor="job-leads-status-filter">Status Filter</Label>
-            <Select value={filters.status} onValueChange={(value) => setFilters((current) => ({ ...current, status: value as typeof ALL_STATUSES | JobLeadStatus }))}>
+            <Select value={filters.status} onValueChange={(value) => updateFilters({ status: value as typeof ALL_STATUSES | JobLeadStatus })}>
               <SelectTrigger id="job-leads-status-filter">
                 <SelectValue placeholder="All statuses" />
               </SelectTrigger>
@@ -430,7 +481,7 @@ export default function JobLeadsOverview() {
           </div>
           <div className="grid gap-2">
             <Label htmlFor="job-leads-query">Search</Label>
-            <Input id="job-leads-query" value={filters.query} onChange={(event) => setFilters((current) => ({ ...current, query: event.target.value }))} placeholder="Company, role, keyword" />
+            <Input id="job-leads-query" value={filters.query} onChange={(event) => updateFilters({ query: event.target.value })} placeholder="Company, role, keyword" />
           </div>
         </div>
 
@@ -442,11 +493,38 @@ export default function JobLeadsOverview() {
           <div className="rounded-xl border border-dashed border-border bg-muted/20 px-4 py-8 text-center text-sm text-muted-foreground">No job leads found.</div>
         ) : (
           <div className="grid gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <label className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+                <input
+                  type="checkbox"
+                  className="size-4 accent-primary"
+                  checked={jobLeads.every((lead) => selectedLeadIds.includes(lead.id))}
+                  onChange={toggleAllVisibleLeads}
+                  aria-label="Select all visible saved jobs"
+                />
+                Select all {jobLeads.length} loaded jobs
+              </label>
+              {selectedLeadIds.length ? (
+                <Button type="button" variant="destructive" onClick={() => void handleRemoveSelectedLeads()} disabled={deleteJobLeads.isPending}>
+                  {deleteJobLeads.isPending ? "Removing..." : `Remove selected (${selectedLeadIds.length})`}
+                </Button>
+              ) : null}
+            </div>
             {jobLeads.map((lead) => {
               const latestScore = getLatestScore(lead);
 
               return (
                 <div key={lead.id} className="rounded-xl border border-border bg-background/60 p-4 shadow-sm">
+                  <label className="mb-3 inline-flex items-center gap-2 text-xs text-muted-foreground">
+                    <input
+                      type="checkbox"
+                      className="size-4 accent-primary"
+                      checked={selectedLeadIds.includes(lead.id)}
+                      onChange={() => toggleLeadSelection(lead.id)}
+                      aria-label={`Select ${lead.company} - ${lead.title}`}
+                    />
+                    Select job
+                  </label>
                   <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                     <div className="space-y-2">
                       <div>

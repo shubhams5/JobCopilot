@@ -9,6 +9,7 @@ import {
   IsOptional,
   IsPhoneNumber,
   IsString,
+  IsUUID,
   IsUrl,
   Min,
   ValidateIf,
@@ -185,6 +186,15 @@ export class ResumeApplySessionDto {
 export class ConfirmApplySessionItemDto {
   @IsIn(['applied', 'not_applied'])
   outcome: 'applied' | 'not_applied';
+}
+
+export class DeleteApplySessionItemsDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  itemIds: string[];
 }
 
 export class ReviewApplySessionDto {

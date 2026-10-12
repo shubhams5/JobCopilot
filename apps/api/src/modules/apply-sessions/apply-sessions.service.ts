@@ -291,12 +291,6 @@ export class ApplySessionsService {
         `Apply session ${id} has no item awaiting review`,
       );
     }
-    if (!item.jobLead) {
-      throw new BadRequestException(
-        `Apply session item ${item.id} is missing a job lead`,
-      );
-    }
-
     let browser: Browser | null = null;
     try {
       this.progressHub.emit(id, {
@@ -326,7 +320,8 @@ export class ApplySessionsService {
         company: item.company,
         url: item.externalUrl,
         easyApply: true,
-        description: item.jobLead.description,
+        description:
+          item.jobLead?.description ?? session.criteria.jobDescription,
       };
 
       const opened = await adapter.openApplyUi({ page, listing });
@@ -423,11 +418,6 @@ export class ApplySessionsService {
     }
 
     if (dto.outcome === 'applied') {
-      if (!item.jobLead) {
-        throw new BadRequestException(
-          `Apply session item ${itemId} is missing a job lead`,
-        );
-      }
       await this.markItemSubmitted(session, item, item.jobLead);
     } else {
       item.status = 'Failed';
@@ -457,6 +447,35 @@ export class ApplySessionsService {
     }
 
     return this.findOne(sessionId);
+  }
+
+  async removeItems(sessionId: string, itemIds: string[]) {
+    if (itemIds.length === 0) {
+      throw new BadRequestException('Select at least one job entry to remove');
+    }
+
+    const session = await this.requireSession(sessionId);
+    if (
+      this.activeSessionIds.has(sessionId) ||
+      ['Pending', 'Running', 'Paused'].includes(session.status)
+    ) {
+      throw new BadRequestException(
+        'Cancel or finish the apply session before removing job entries',
+      );
+    }
+
+    const selectedIds = new Set(itemIds);
+    const selectedItems = (session.items ?? []).filter((item) =>
+      selectedIds.has(item.id),
+    );
+    if (selectedItems.length !== selectedIds.size) {
+      throw new NotFoundException(
+        'One or more selected jobs were not found in this apply session',
+      );
+    }
+
+    await this.itemsRepository.delete(selectedItems.map((item) => item.id));
+    return { deleted: selectedItems.length, sessionId };
   }
 
   async cancel(id: string) {
@@ -516,7 +535,7 @@ export class ApplySessionsService {
 
     if (pausedItem) {
       const resolution = dto.pausedItemResolution ?? 'skip';
-      if (resolution === 'submitted' && pausedItem.jobLead) {
+      if (resolution === 'submitted') {
         await this.markItemSubmitted(session, pausedItem, pausedItem.jobLead);
       } else {
         pausedItem.status = 'Skipped';
@@ -1622,28 +1641,33 @@ export class ApplySessionsService {
   private async markItemSubmitted(
     session: ApplySessionEntity,
     item: ApplySessionItemEntity,
-    jobLead: JobLeadEntity,
+    jobLead?: JobLeadEntity | null,
   ) {
+    const company = jobLead?.company ?? item.company;
+    const role = jobLead?.title ?? item.title;
+    const jobLink = jobLead?.url ?? item.externalUrl;
     const application =
       (await this.applicationsService.findExistingApplication({
-        company: jobLead.company,
-        role: jobLead.title,
-        jobLink: jobLead.url,
+        company,
+        role,
+        jobLink,
       })) ??
       (await this.applicationsService.create({
-        company: jobLead.company,
-        role: jobLead.title,
+        company,
+        role,
         status: ApplicationStatus.APPLIED,
-        jobLink: jobLead.url,
+        jobLink,
         notes: `Applied via apply session ${session.id}`,
         autoFollowup: session.autoFollowup ?? undefined,
       }));
 
-    await this.jobLeadsService.updateStatus(jobLead.id, { status: 'Applied' });
+    if (jobLead) {
+      await this.jobLeadsService.updateStatus(jobLead.id, { status: 'Applied' });
+    }
 
     item.status = 'Submitted';
     item.application = application;
-    item.jobLead = jobLead;
+    item.jobLead = jobLead ?? null;
     item.notes = item.notes ?? 'Application submitted and saved';
     item.progress = {
       step: 'Submitted',

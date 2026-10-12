@@ -655,6 +655,21 @@ export function useCreateJobLead() {
   });
 }
 
+export function useDeleteJobLeads() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (ids: string[]) =>
+      request<{ deleted: number }>("/job-leads/bulk", {
+        method: "DELETE",
+        body: JSON.stringify({ ids }),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["jobLeads"] });
+    },
+  });
+}
+
 export function useScoreJobLead() {
   const queryClient = useQueryClient();
 
@@ -919,6 +934,21 @@ export function useDeleteApplySession() {
     mutationFn: async (id: string) =>
       request<{ deleted: boolean; id: string }>(`/apply-sessions/${id}`, {
         method: "DELETE",
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["applySessions"] });
+    },
+  });
+}
+
+export function useRemoveApplySessionItems() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ id, itemIds }: { id: string; itemIds: string[] }) =>
+      request<{ deleted: number; sessionId: string }>(`/apply-sessions/${id}/items`, {
+        method: "DELETE",
+        body: JSON.stringify({ itemIds }),
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["applySessions"] });

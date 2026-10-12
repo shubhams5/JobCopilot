@@ -305,4 +305,77 @@ describe('ApplySessionsService bulk outcome confirmation', () => {
     expect(item.status).toBe('Failed');
     expect(internals.bumpStat).toHaveBeenCalledWith('session-1', 'failed');
   });
+
+  it('confirms an application from the item snapshot when its lead was removed', async () => {
+    const { service, internals, item, session } = createService();
+    item.jobLead = null;
+
+    await service.confirmBulkItem('session-1', 'item-1', {
+      outcome: 'applied',
+    });
+
+    expect(internals.markItemSubmitted).toHaveBeenCalledWith(
+      session,
+      item,
+      null,
+    );
+    expect(item.status).toBe('Submitted');
+  });
+});
+
+describe('ApplySessionsService bulk item removal', () => {
+  function createRemovalService(status: ApplySessionEntity['status']) {
+    const session = {
+      id: 'session-1',
+      status,
+      items: [{ id: 'item-1' }, { id: 'item-2' }],
+    } as ApplySessionEntity;
+    const service = Object.create(
+      ApplySessionsService.prototype,
+    ) as ApplySessionsService;
+    const internals = service as unknown as {
+      activeSessionIds: Set<string>;
+      requireSession: jest.Mock;
+      itemsRepository: { delete: jest.Mock };
+    };
+
+    internals.activeSessionIds = new Set();
+    internals.requireSession = jest.fn().mockResolvedValue(session);
+    internals.itemsRepository = {
+      delete: jest.fn().mockResolvedValue({ affected: 1 }),
+    };
+
+    return { service, internals, session };
+  }
+
+  it('removes only selected entries from a completed session', async () => {
+    const { service, internals } = createRemovalService('Completed');
+
+    await expect(service.removeItems('session-1', ['item-2'])).resolves.toEqual({
+      deleted: 1,
+      sessionId: 'session-1',
+    });
+    expect(internals.itemsRepository.delete).toHaveBeenCalledWith(['item-2']);
+  });
+
+  it.each(['Pending', 'Running', 'Paused'] as const)(
+    'blocks removal from a %s session',
+    async (status) => {
+      const { service, internals } = createRemovalService(status);
+
+      await expect(
+        service.removeItems('session-1', ['item-1']),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(internals.itemsRepository.delete).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects entries that do not belong to the selected session', async () => {
+    const { service, internals } = createRemovalService('Completed');
+
+    await expect(
+      service.removeItems('session-1', ['item-3']),
+    ).rejects.toThrow('One or more selected jobs were not found');
+    expect(internals.itemsRepository.delete).not.toHaveBeenCalled();
+  });
 });

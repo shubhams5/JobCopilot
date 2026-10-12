@@ -1,5 +1,8 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  ArrayUnique,
   IsArray,
   IsBoolean,
   IsIn,
@@ -7,6 +10,7 @@ import {
   IsObject,
   IsOptional,
   IsString,
+  IsUUID,
   IsUrl,
   Min,
 } from 'class-validator';
@@ -100,6 +104,15 @@ export class JobLeadFilterDto {
 export class UpdateJobLeadStatusDto {
   @IsIn(JOB_LEAD_STATUSES)
   status: JobLeadStatus;
+}
+
+export class DeleteJobLeadsDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  ids: string[];
 }
 
 export class FitScoreCriteriaDto {

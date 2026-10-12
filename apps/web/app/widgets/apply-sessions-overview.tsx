@@ -25,6 +25,7 @@ import {
   useConfirmApplySessionItem,
   useCreateApplySession,
   useDeleteApplySession,
+  useRemoveApplySessionItems,
   usePatchCandidateMemory,
   useResumeApplySession,
   useReviewApplySession,
@@ -114,13 +115,14 @@ const defaultForm = {
 };
 
 export default function ApplySessionsOverview() {
-  const { toast } = useFeedback();
+  const { toast, confirm } = useFeedback();
   const sessionsQuery = useApplySessions();
   const profileQuery = useCandidateMemory();
   const createSession = useCreateApplySession();
   const resumeSession = useResumeApplySession();
   const cancelSession = useCancelApplySession();
   const deleteSession = useDeleteApplySession();
+  const removeSessionItems = useRemoveApplySessionItems();
   const reviewSession = useReviewApplySession();
   const submitSession = useSubmitApplySession();
   const confirmApplyItem = useConfirmApplySessionItem();
@@ -130,6 +132,7 @@ export default function ApplySessionsOverview() {
   const [profileLoaded, setProfileLoaded] = useState(false);
   const [liveEvents, setLiveEvents] = useState<string[]>([]);
   const [reviewDrafts, setReviewDrafts] = useState<Record<string, ReviewDraft>>({});
+  const [selectedSessionItemIds, setSelectedSessionItemIds] = useState<Record<string, string[]>>({});
 
   useEffect(() => {
     if (!profileQuery.data || profileLoaded) {
@@ -437,6 +440,53 @@ export default function ApplySessionsOverview() {
     }
   }
 
+  function toggleSessionItemSelection(sessionId: string, itemId: string) {
+    setSelectedSessionItemIds((current) => {
+      const selected = current[sessionId] ?? [];
+      const next = selected.includes(itemId) ? selected.filter((id) => id !== itemId) : [...selected, itemId];
+      return { ...current, [sessionId]: next };
+    });
+  }
+
+  function toggleAllSessionItems(sessionId: string, itemIds: string[]) {
+    setSelectedSessionItemIds((current) => {
+      const selected = current[sessionId] ?? [];
+      const allSelected = itemIds.every((id) => selected.includes(id));
+      return {
+        ...current,
+        [sessionId]: allSelected ? selected.filter((id) => !itemIds.includes(id)) : [...new Set([...selected, ...itemIds])],
+      };
+    });
+  }
+
+  async function handleRemoveSessionItems(sessionId: string, itemIds: string[]) {
+    if (!itemIds.length) return;
+
+    const approved = await confirm({
+      title: `Remove ${itemIds.length} job entr${itemIds.length === 1 ? "y" : "ies"}?`,
+      description: "This removes entries from this apply session only. Saved jobs and application tracker records remain unchanged.",
+      confirmLabel: "Remove entries",
+      variant: "destructive",
+    });
+    if (!approved) return;
+
+    try {
+      const result = await removeSessionItems.mutateAsync({ id: sessionId, itemIds });
+      setSelectedSessionItemIds((current) => ({ ...current, [sessionId]: [] }));
+      toast({
+        title: "Apply session jobs removed",
+        description: `${result.deleted} job entr${result.deleted === 1 ? "y was" : "ies were"} removed.`,
+        variant: "success",
+      });
+    } catch (error) {
+      toast({
+        title: "Could not remove apply session jobs",
+        description: getErrorMessage(error, "Try again in a moment."),
+        variant: "error",
+      });
+    }
+  }
+
   function updateReviewAnswer(sessionId: string, fieldId: string, patch: Partial<Pick<ApplyFieldAnswer, "label" | "value">>) {
     setReviewDrafts((current) => {
       const draft = current[sessionId];
@@ -680,6 +730,7 @@ export default function ApplySessionsOverview() {
           {sessions.map((session) => {
             const reviewItem = session.items.find((item) => item.status === "AwaitingReview");
             const draft = reviewDrafts[session.id];
+            const selectedItemIds = selectedSessionItemIds[session.id] ?? [];
 
             return (
               <li key={session.id} className="rounded-xl border border-border bg-background/60 p-4 shadow-sm">
@@ -783,9 +834,49 @@ export default function ApplySessionsOverview() {
                 ) : null}
 
                 {session.items.length > 0 ? (
-                  <ul className="mt-3 grid gap-2">
+                  <div className="mt-3 grid gap-2">
+                    {!["Pending", "Running", "Paused"].includes(session.status) ? (
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+                          <input
+                            type="checkbox"
+                            className="size-4 accent-primary"
+                            checked={session.items.every((item) => (selectedSessionItemIds[session.id] ?? []).includes(item.id))}
+                            onChange={() => toggleAllSessionItems(session.id, session.items.map((item) => item.id))}
+                            aria-label={`Select all jobs in ${session.source} session`}
+                          />
+                          Select all {session.items.length} jobs
+                        </label>
+                        {(selectedSessionItemIds[session.id] ?? []).length ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="destructive"
+                            onClick={() => void handleRemoveSessionItems(session.id, selectedSessionItemIds[session.id] ?? [])}
+                            disabled={removeSessionItems.isPending}
+                          >
+                            {removeSessionItems.isPending ? "Removing..." : `Remove selected (${selectedItemIds.length})`}
+                          </Button>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <div className="text-xs text-muted-foreground">Cancel or finish this session before removing its job entries.</div>
+                    )}
+                    <ul className="grid gap-2">
                     {session.items.map((item) => (
                       <li key={item.id} className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2 text-sm">
+                        {!["Pending", "Running", "Paused"].includes(session.status) ? (
+                          <label className="mb-2 inline-flex items-center gap-2 text-xs text-muted-foreground">
+                            <input
+                              type="checkbox"
+                              className="size-4 accent-primary"
+                              checked={(selectedSessionItemIds[session.id] ?? []).includes(item.id)}
+                              onChange={() => toggleSessionItemSelection(session.id, item.id)}
+                              aria-label={`Select ${item.company} - ${item.title}`}
+                            />
+                            Select job
+                          </label>
+                        ) : null}
                         <div className="font-medium">
                           {item.company} - {item.title}
                         </div>
@@ -821,7 +912,8 @@ export default function ApplySessionsOverview() {
                         ) : null}
                       </li>
                     ))}
-                  </ul>
+                    </ul>
+                  </div>
                 ) : null}
               </li>
             );

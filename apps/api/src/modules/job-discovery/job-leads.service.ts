@@ -107,6 +107,11 @@ export class JobLeadsService {
     return this.findOne(id);
   }
 
+  async removeMany(ids: string[]) {
+    const result = await this.jobLeadsRepository.delete(ids);
+    return { deleted: result.affected ?? 0 };
+  }
+
   async score(id: string, dto: FitScoreCriteriaDto) {
     const lead = await this.findOne(id);
     const fitScore = await this.fitScoringService.scoreJobLead(lead, dto);

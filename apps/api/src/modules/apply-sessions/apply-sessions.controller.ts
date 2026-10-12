@@ -13,6 +13,7 @@ import { Observable, map } from 'rxjs';
 import {
   ConfirmApplySessionItemDto,
   CreateApplySessionDto,
+  DeleteApplySessionItemsDto,
   ResumeApplySessionDto,
   ReviewApplySessionDto,
 } from './apply-session.dto';
@@ -64,6 +65,14 @@ export class ApplySessionsController {
     @Body() dto: ConfirmApplySessionItemDto,
   ) {
     return this.applySessionsService.confirmBulkItem(id, itemId, dto);
+  }
+
+  @Delete(':id/items')
+  async removeItems(
+    @Param('id') id: string,
+    @Body() dto: DeleteApplySessionItemsDto,
+  ) {
+    return this.applySessionsService.removeItems(id, dto.itemIds);
   }
 
   @Post(':id/resume')

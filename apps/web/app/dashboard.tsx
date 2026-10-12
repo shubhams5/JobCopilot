@@ -11,14 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { useFeedback } from "@/components/ui/feedback-provider";
 import KanbanBoard from "./kanban-board";
-import ApplicationTrends from "./widgets/application-trends";
-import AiAssistant from "./widgets/ai-assistant";
-import RecruiterStats from "./widgets/recruiter-stats";
-import UpcomingFollowups from "./widgets/upcoming-followups";
-import RecruiterResponsesOverview from "./widgets/recruiter-responses-overview";
-import NextActionsOverview from "./widgets/next-actions-overview";
 import ApplySessionsOverview from "./widgets/apply-sessions-overview";
-import EmailTemplatesOverview from "./widgets/email-templates-overview";
 import JobLeadsOverview from "./widgets/job-leads-overview";
 import CandidateMemoryEditor from "./widgets/candidate-memory";
 import { ModeToggle } from "@/components/mode-toggle";
@@ -27,39 +20,13 @@ import { APPLICATION_STATUSES, getErrorMessage, type ApplicationStatus, useAppli
 const EMPTY_RECRUITER = "none";
 
 const DASHBOARD_TABS = [
-  { id: "overview", label: "Overview" },
-  { id: "pipeline", label: "Pipeline" },
-  { id: "leads", label: "Job Leads" },
   { id: "apply", label: "Apply" },
-  { id: "outreach", label: "Outreach" },
-  { id: "ai", label: "AI" },
-  { id: "candidate-memory", label: "Candidate Memory" },
+  { id: "leads", label: "Saved Jobs" },
+  { id: "pipeline", label: "Applications" },
+  { id: "candidate-memory", label: "Profile" },
 ] as const;
 
 type DashboardTab = (typeof DASHBOARD_TABS)[number]["id"];
-
-const statusCardStyles: Record<ApplicationStatus, { card: string; badge: string }> = {
-  Applied: {
-    card: "border-sky-500/25 bg-sky-500/10",
-    badge: "bg-sky-500 text-white",
-  },
-  HR: {
-    card: "border-amber-500/25 bg-amber-500/10",
-    badge: "bg-amber-500 text-black",
-  },
-  Interview: {
-    card: "border-emerald-500/25 bg-emerald-500/10",
-    badge: "bg-emerald-500 text-white",
-  },
-  Offer: {
-    card: "border-fuchsia-500/25 bg-fuchsia-500/10",
-    badge: "bg-fuchsia-500 text-white",
-  },
-  Rejected: {
-    card: "border-rose-500/25 bg-rose-500/10",
-    badge: "bg-rose-500 text-white",
-  },
-};
 
 export default function Dashboard() {
   const applicationsQuery = useApplications();
@@ -70,7 +37,7 @@ export default function Dashboard() {
   const createRecruiter = useCreateRecruiter();
   const { toast, confirm } = useFeedback();
 
-  const [activeTab, setActiveTab] = useState<DashboardTab>("overview");
+  const [activeTab, setActiveTab] = useState<DashboardTab>("apply");
   const [selectedStatus, setSelectedStatus] = useState<"All" | ApplicationStatus>("All");
   const [applicationForm, setApplicationForm] = useState({
     id: "",
@@ -89,20 +56,6 @@ export default function Dashboard() {
   const applications = applicationsQuery.data ?? [];
   const recruiters = recruitersQuery.data ?? [];
   const filteredApplications = selectedStatus === "All" ? applications : applications.filter((application) => application.status === selectedStatus);
-
-  const statusCounts = APPLICATION_STATUSES.reduce<Record<ApplicationStatus, number>>(
-    (counts, status) => {
-      counts[status] = applications.filter((application) => application.status === status).length;
-      return counts;
-    },
-    {
-      Applied: 0,
-      HR: 0,
-      Interview: 0,
-      Offer: 0,
-      Rejected: 0,
-    },
-  );
 
   async function handleApplicationSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -286,52 +239,6 @@ export default function Dashboard() {
           </div>
         </nav>
       </div>
-
-      {activeTab === "overview" ? (
-        <div className="space-y-8">
-          <div className="grid grid-cols-1 sm:grid-cols-3 md:grid-cols-5 gap-6">
-            {APPLICATION_STATUSES.map((status) => (
-              <Card key={status} className={cn("border shadow-sm backdrop-blur-sm", "bg-card/70 text-card-foreground", statusCardStyles[status].card)}>
-                <CardHeader>
-                  <CardTitle>{status}</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="text-3xl font-extrabold">{statusCounts[status]}</div>
-                    <span className={cn("inline-flex min-w-10 items-center justify-center rounded-full px-3 py-1 text-xs font-semibold", statusCardStyles[status].badge)}>{statusCounts[status]}</span>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-2 gap-6">
-            <Card>
-              <CardHeader>
-                <CardTitle>Application Trends</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <ApplicationTrends />
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>Recruiter Stats</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <RecruiterStats />
-              </CardContent>
-            </Card>
-          </div>
-          <Card>
-            <CardHeader>
-              <CardTitle>Next Actions</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <NextActionsOverview />
-            </CardContent>
-          </Card>
-        </div>
-      ) : null}
 
       {activeTab === "pipeline" ? (
         <div className="space-y-8">
@@ -552,52 +459,10 @@ export default function Dashboard() {
         </Card>
       ) : null}
 
-      {activeTab === "outreach" ? (
-        <div className="space-y-8">
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-2 gap-6">
-            <Card>
-              <CardHeader>
-                <CardTitle>Upcoming Follow-ups</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <UpcomingFollowups />
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>Recruiter Responses</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <RecruiterResponsesOverview />
-              </CardContent>
-            </Card>
-          </div>
-          <Card>
-            <CardHeader>
-              <CardTitle>Email Templates Overview</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <EmailTemplatesOverview />
-            </CardContent>
-          </Card>
-        </div>
-      ) : null}
-
-      {activeTab === "ai" ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>AI Assistant</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <AiAssistant />
-          </CardContent>
-        </Card>
-      ) : null}
-
       {activeTab === "candidate-memory" ? (
         <Card>
           <CardHeader>
-            <CardTitle>Candidate Memory</CardTitle>
+            <CardTitle>Profile</CardTitle>
           </CardHeader>
           <CardContent>
             <CandidateMemoryEditor />

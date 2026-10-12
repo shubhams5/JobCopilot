@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Post,
@@ -9,6 +10,7 @@ import {
 } from '@nestjs/common';
 import {
   CreateJobLeadDto,
+  DeleteJobLeadsDto,
   DiscoverJobLeadsDto,
   FitScoreCriteriaDto,
   JobLeadFilterDto,
@@ -32,6 +34,11 @@ export class JobLeadsController {
   @Post('discover')
   async discover(@Body() dto: DiscoverJobLeadsDto) {
     return this.jobDiscoveryService.discover(dto);
+  }
+
+  @Delete('bulk')
+  async removeMany(@Body() dto: DeleteJobLeadsDto) {
+    return this.jobLeadsService.removeMany(dto.ids);
   }
 
   @Get()
