@@ -407,6 +407,14 @@ export default function ApplySessionsOverview() {
   }
 
   async function handleCancel(id: string) {
+    const approved = await confirm({
+      title: "Cancel this apply session?",
+      description: "This stops remaining session work. After cancellation, you can bulk-remove its job entries; existing Applications records remain unchanged.",
+      confirmLabel: "Cancel session",
+      variant: "destructive",
+    });
+    if (!approved) return;
+
     try {
       await cancelSession.mutateAsync(id);
       toast({
@@ -713,6 +721,11 @@ export default function ApplySessionsOverview() {
           <Button type="submit" disabled={createSession.isPending || Boolean(activeSession)}>
             {createSession.isPending ? "Starting..." : activeSession ? `Session ${activeSession.status}` : "Start Apply Session"}
           </Button>
+          {activeSession ? (
+            <Button type="button" variant="destructive" onClick={() => void handleCancel(activeSession.id)} disabled={cancelSession.isPending}>
+              {cancelSession.isPending ? "Cancelling..." : "Cancel session"}
+            </Button>
+          ) : null}
         </div>
       </form>
 
@@ -734,7 +747,11 @@ export default function ApplySessionsOverview() {
           {sessions.map((session) => {
             const reviewItem = session.items.find((item) => item.status === "AwaitingReview");
             const draft = reviewDrafts[session.id];
-            const selectedItemIds = selectedSessionItemIds[session.id] ?? [];
+            const isActiveSession = ["Pending", "Running", "Paused"].includes(session.status);
+            const canSelectQueuedExtensionItems = isActiveSession && session.criteria.executionMode === "extension";
+            const selectableItems = isActiveSession ? (canSelectQueuedExtensionItems ? session.items.filter((item) => item.status === "Queued") : []) : session.items;
+            const selectableItemIds = selectableItems.map((item) => item.id);
+            const selectedItemIds = (selectedSessionItemIds[session.id] ?? []).filter((id) => selectableItemIds.includes(id));
 
             return (
               <li key={session.id} className="rounded-xl border border-border bg-background/60 p-4 shadow-sm">
@@ -767,7 +784,7 @@ export default function ApplySessionsOverview() {
                     ) : null}
                     {session.status === "Running" || session.status === "Paused" || session.status === "Pending" ? (
                       <Button type="button" size="sm" variant="destructive" onClick={() => void handleCancel(session.id)} disabled={cancelSession.isPending}>
-                        Cancel
+                        Cancel session
                       </Button>
                     ) : null}
                     {session.status !== "Running" && session.status !== "Pending" ? (
@@ -839,36 +856,25 @@ export default function ApplySessionsOverview() {
 
                 {session.items.length > 0 ? (
                   <div className="mt-3 grid gap-2">
-                    {!["Pending", "Running", "Paused"].includes(session.status) ? (
+                    {selectableItems.length > 0 ? (
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
-                          <input
-                            type="checkbox"
-                            className="size-4 accent-primary"
-                            checked={session.items.every((item) => (selectedSessionItemIds[session.id] ?? []).includes(item.id))}
-                            onChange={() =>
-                              toggleAllSessionItems(
-                                session.id,
-                                session.items.map((item) => item.id),
-                              )
-                            }
-                            aria-label={`Select all jobs in ${session.source} session`}
-                          />
-                          Select all {session.items.length} jobs
+                          <input type="checkbox" className="size-4 accent-primary" checked={selectableItems.every((item) => selectedItemIds.includes(item.id))} onChange={() => toggleAllSessionItems(session.id, selectableItemIds)} aria-label={`Select all jobs in ${session.source} session`} />
+                          Select all {selectableItems.length} jobs
                         </label>
-                        {(selectedSessionItemIds[session.id] ?? []).length ? (
-                          <Button type="button" size="sm" variant="destructive" onClick={() => void handleRemoveSessionItems(session.id, selectedSessionItemIds[session.id] ?? [])} disabled={removeSessionItems.isPending}>
+                        {selectedItemIds.length ? (
+                          <Button type="button" size="sm" variant="destructive" onClick={() => void handleRemoveSessionItems(session.id, selectedItemIds)} disabled={removeSessionItems.isPending}>
                             {removeSessionItems.isPending ? "Removing..." : `Remove selected (${selectedItemIds.length})`}
                           </Button>
                         ) : null}
                       </div>
-                    ) : (
-                      <div className="text-xs text-muted-foreground">{session.criteria.executionMode === "extension" ? "Remove a queued entry to stop this extension session; in-progress entries cannot be removed." : "Cancel or finish this session before removing its job entries."}</div>
-                    )}
+                    ) : isActiveSession ? (
+                      <div className="text-xs text-muted-foreground">{canSelectQueuedExtensionItems ? "No queued entries can be removed; in-progress entries are protected." : "Cancel this session to stop applications and unlock bulk removal of its entries."}</div>
+                    ) : null}
                     <ul className="grid gap-2">
                       {session.items.map((item) => (
                         <li key={item.id} className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2 text-sm">
-                          {!["Pending", "Running", "Paused"].includes(session.status) ? (
+                          {selectableItemIds.includes(item.id) ? (
                             <label className="mb-2 inline-flex items-center gap-2 text-xs text-muted-foreground">
                               <input type="checkbox" className="size-4 accent-primary" checked={(selectedSessionItemIds[session.id] ?? []).includes(item.id)} onChange={() => toggleSessionItemSelection(session.id, item.id)} aria-label={`Select ${item.company} - ${item.title}`} />
                               Select job

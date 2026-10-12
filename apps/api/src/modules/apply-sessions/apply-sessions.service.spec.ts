@@ -387,15 +387,18 @@ describe('ApplySessionsService bulk item removal', () => {
         return {} as never;
       });
 
-    await expect(service.removeItems('session-1', ['item-1'])).resolves.toEqual(
-      {
-        deleted: 1,
-        sessionId: 'session-1',
-      },
-    );
+    await expect(
+      service.removeItems('session-1', ['item-1', 'item-2']),
+    ).resolves.toEqual({
+      deleted: 2,
+      sessionId: 'session-1',
+    });
     expect(cancel).toHaveBeenCalledWith('session-1');
     expect(session.status).toBe('Cancelled');
-    expect(internals.itemsRepository.delete).toHaveBeenCalledWith(['item-1']);
+    expect(internals.itemsRepository.delete).toHaveBeenCalledWith([
+      'item-1',
+      'item-2',
+    ]);
   });
 
   it('blocks removal of in-progress extension entries', async () => {
