@@ -810,7 +810,7 @@ export default function ApplySessionsOverview() {
       ) : sessions.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border bg-muted/20 px-4 py-8 text-center text-sm text-muted-foreground">No apply sessions yet.</div>
       ) : (
-        <ul className="grid gap-3">
+        <ul className="grid min-w-0 gap-3">
           {sessions.map((session) => {
             const reviewItem = session.items.find((item) => item.status === "AwaitingReview");
             const draft = reviewDrafts[session.id];
@@ -821,7 +821,7 @@ export default function ApplySessionsOverview() {
             const selectedItemIds = (selectedSessionItemIds[session.id] ?? []).filter((id) => selectableItemIds.includes(id));
 
             return (
-              <li key={session.id} className="rounded-xl border border-border bg-background/60 p-4 shadow-sm">
+              <li key={session.id} className="min-w-0 max-w-full overflow-hidden rounded-xl border border-border bg-background/60 p-4 shadow-sm">
                 <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
                   <div>
                     <div className="font-medium text-foreground">
@@ -831,7 +831,7 @@ export default function ApplySessionsOverview() {
                     <div className="mt-1 text-sm text-muted-foreground">
                       discovered {session.stats.discovered} · applied {session.stats.applied} · skipped {session.stats.skipped} · paused {session.stats.paused} · failed {session.stats.failed}
                     </div>
-                    <div className="mt-1 text-xs text-muted-foreground">
+                    <div className="mt-1 min-w-0 break-all text-xs text-muted-foreground">
                       {session.criteria.relevanceMode}
                       {session.criteria.jobUrl ? ` · ${session.criteria.jobUrl}` : ""}
                       {session.criteria.queries?.length ? ` · ${session.criteria.queries.join(" | ")}` : session.criteria.query ? ` · ${session.criteria.query}` : ""}
@@ -934,28 +934,26 @@ export default function ApplySessionsOverview() {
                           <input type="checkbox" className="size-4 accent-primary" checked={selectableItems.every((item) => selectedItemIds.includes(item.id))} onChange={() => toggleAllSessionItems(session.id, selectableItemIds)} aria-label={`Select all jobs in ${session.source} session`} />
                           Select all {selectableItems.length} jobs
                         </label>
-                        {selectedItemIds.length ? (
-                          <Button type="button" size="sm" variant="destructive" onClick={() => void handleRemoveSessionItems(session.id, selectedItemIds)} disabled={removeSessionItems.isPending}>
-                            {removeSessionItems.isPending ? "Removing..." : `Remove selected (${selectedItemIds.length})`}
-                          </Button>
-                        ) : null}
+                        <Button type="button" size="sm" variant="destructive" onClick={() => void handleRemoveSessionItems(session.id, selectedItemIds)} disabled={!selectedItemIds.length || removeSessionItems.isPending}>
+                          {removeSessionItems.isPending ? "Deleting..." : `Delete selected (${selectedItemIds.length})`}
+                        </Button>
                       </div>
                     ) : isActiveSession ? (
                       <div className="text-xs text-muted-foreground">{canSelectQueuedExtensionItems ? "No queued entries can be removed; in-progress entries are protected." : "Cancel this session to stop applications and unlock bulk removal of its entries."}</div>
                     ) : null}
-                    <ul className="grid gap-2">
+                    <ul className="grid min-w-0 max-w-full gap-2">
                       {session.items.map((item) => (
-                        <li key={item.id} className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2 text-sm">
+                        <li key={item.id} className="min-w-0 max-w-full overflow-hidden rounded-lg border border-border/70 bg-muted/10 px-3 py-2 text-sm">
                           {selectableItemIds.includes(item.id) ? (
                             <label className="mb-2 inline-flex items-center gap-2 text-xs text-muted-foreground">
                               <input type="checkbox" className="size-4 accent-primary" checked={(selectedSessionItemIds[session.id] ?? []).includes(item.id)} onChange={() => toggleSessionItemSelection(session.id, item.id)} aria-label={`Select ${item.company} - ${item.title}`} />
                               Select job
                             </label>
                           ) : null}
-                          <div className="font-medium">
+                          <div className="break-words font-medium">
                             {item.company} - {item.title}
                           </div>
-                          <div className="text-xs text-muted-foreground">
+                          <div className="break-words text-xs text-muted-foreground">
                             {item.status}
                             {item.fitScore != null ? ` · fit ${item.fitScore}` : ""}
                             {item.notes ? ` · ${item.notes}` : ""}
