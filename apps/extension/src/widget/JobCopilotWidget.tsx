@@ -1,22 +1,8 @@
-import { useCallback, useMemo, useState, type MouseEvent } from 'react';
-import { apiRequest } from '../shared/api-client';
-import type {
-  ApplyFieldAnswer,
-  AssistSessionView,
-  JobPageMeta,
-  MapFieldsResult,
-  NormalizedField,
-  ProgressStep,
-} from '../shared/types';
-import {
-  detectFormFieldsWithRetry,
-  fillFormFields,
-  auditEmptyRequiredFields,
-  filterFieldsByFillScope,
-  isFieldEmptyOnPage,
-  type AssistFillScope,
-} from '../form/detect-fill';
-import { extractJobPageMeta, mapSiteToApplySource } from '../sites/detect';
+import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
+import { apiRequest } from "../shared/api-client";
+import type { ApplyFieldAnswer, AssistSessionView, JobPageMeta, MapFieldsResult, NormalizedField, ProgressStep } from "../shared/types";
+import { detectFormFieldsWithRetry, fillFormFields, auditEmptyRequiredFields, filterFieldsByFillScope, isFieldEmptyOnPage, type AssistFillScope } from "../form/detect-fill";
+import { extractJobPageMeta, mapSiteToApplySource } from "../sites/detect";
 
 type Props = {
   job: JobPageMeta;
@@ -33,22 +19,50 @@ type FitInsight = {
   missingSkills?: string[];
 };
 
-type AssistStage = 'review' | 'fill' | 'verify' | 'done';
+type AssistStage = "review" | "fill" | "verify" | "done";
 
-function confidenceFor(source: ApplyFieldAnswer['source']): number {
-  if (source === 'memory' || source === 'lexicon') return 0.92;
-  if (source === 'user') return 1;
+type StoredAssistContext = {
+  sessionId: string;
+  assistStep: number;
+  filledFieldIds: string[];
+  showTrack: boolean;
+  job?: JobPageMeta;
+  lastPageUrl?: string;
+  fields?: NormalizedField[];
+  reviewMode?: boolean;
+};
+
+function assistContextKey(job: JobPageMeta) {
+  return `jobcopilot:assist:${job.site}:${encodeURIComponent(job.company.trim().toLowerCase())}:${encodeURIComponent(job.title.trim().toLowerCase())}`;
+}
+
+function hasSubmissionSuccessSignal(): boolean {
+  if (/application-(submitted|success)|thank[-_]?you|confirmation/i.test(location.href)) {
+    return true;
+  }
+
+  const successPattern = /application (was )?(submitted|sent|received)|successfully applied|thank you for applying|your application has been received/i;
+  return Array.from(document.querySelectorAll<HTMLElement>('[role="alert"], [role="status"], [class*="success" i], [class*="confirmation" i]')).some((element) => {
+    const style = getComputedStyle(element);
+    const rect = element.getBoundingClientRect();
+    return style.display !== "none" && style.visibility !== "hidden" && rect.width > 0 && rect.height > 0 && successPattern.test(element.innerText || element.textContent || "");
+  });
+}
+
+function confidenceFor(source: ApplyFieldAnswer["source"]): number {
+  if (source === "memory" || source === "lexicon") return 0.92;
+  if (source === "user") return 1;
   return 0.65;
 }
 
 function isSkippableField(field: NormalizedField): boolean {
-  return field.type === 'file';
+  return field.type === "file";
 }
 
 function prioritizeFields(fields: NormalizedField[]): NormalizedField[] {
   const rank = (field: NormalizedField) => {
     if (/salary|ctc|compensation/i.test(field.label)) return 0;
-    if (field.type === 'radio' || /yes\s*\/\s*no/i.test(field.label)) return 1;
+    if (field.type === "radio" || /yes\s*\/\s*no/i.test(field.label)) return 1;
     if (/summary/i.test(field.label)) return 2;
     if (/cover\s*letter/i.test(field.label)) return 3;
     return 4;
@@ -60,15 +74,15 @@ function iconUrl(file: string) {
   try {
     return browser.runtime.getURL(`icons/${file}`);
   } catch {
-    return '';
+    return "";
   }
 }
 
 /** Widget-only label cleanup — does not change detection. */
 function displayLabel(raw: string): string {
-  let text = raw.replace(/\s+/g, ' ').trim();
-  text = text.replace(/^(optional|required)[:\s-]*/i, '');
-  text = text.replace(/\s*\*\s*$/, '');
+  let text = raw.replace(/\s+/g, " ").trim();
+  text = text.replace(/^(optional|required)[:\s-]*/i, "");
+  text = text.replace(/\s*\*\s*$/, "");
   // Soft-truncate extreme DOM soup while keeping a readable start.
   if (text.length > 120) {
     text = `${text.slice(0, 117).trim()}…`;
@@ -76,26 +90,26 @@ function displayLabel(raw: string): string {
   return text || raw;
 }
 
-function sourceLabel(source: ApplyFieldAnswer['source']): string {
-  if (source === 'memory' || source === 'lexicon') return 'Candidate Memory';
-  if (source === 'ai') return 'AI suggestion';
-  if (source === 'user') return 'User entered';
-  return 'Detected';
+function sourceLabel(source: ApplyFieldAnswer["source"]): string {
+  if (source === "memory" || source === "lexicon") return "Candidate Memory";
+  if (source === "ai") return "AI suggestion";
+  if (source === "user") return "User entered";
+  return "Detected";
 }
 
 function confidenceBand(confidence: number | undefined): {
   percent: number;
   label: string;
-  tone: 'high' | 'good' | 'review';
+  tone: "high" | "good" | "review";
 } {
   const percent = Math.round((confidence ?? 0.5) * 100);
   if (percent >= 90) {
-    return { percent, label: 'High confidence', tone: 'high' };
+    return { percent, label: "High confidence", tone: "high" };
   }
   if (percent >= 70) {
-    return { percent, label: 'Good confidence', tone: 'good' };
+    return { percent, label: "Good confidence", tone: "good" };
   }
-  return { percent, label: 'Review carefully', tone: 'review' };
+  return { percent, label: "Review carefully", tone: "review" };
 }
 
 function ProgressList({ steps }: { steps: ProgressStep[] }) {
@@ -103,27 +117,14 @@ function ProgressList({ steps }: { steps: ProgressStep[] }) {
     <ul className="jc-progress">
       {steps.map((step) => (
         <li key={step.id} data-status={step.status}>
-          {step.status === 'done'
-            ? '✓'
-            : step.status === 'waiting'
-              ? '…'
-              : step.status === 'error'
-                ? '!'
-                : '○'}{' '}
-          {step.label}
+          {step.status === "done" ? "✓" : step.status === "waiting" ? "…" : step.status === "error" ? "!" : "○"} {step.label}
         </li>
       ))}
     </ul>
   );
 }
 
-function StatusSummary({
-  lines,
-  waiting,
-}: {
-  lines: string[];
-  waiting?: string | null;
-}) {
+function StatusSummary({ lines, waiting }: { lines: string[]; waiting?: string | null }) {
   if (!lines.length && !waiting) return null;
   return (
     <div className="jc-status-summary" aria-live="polite">
@@ -132,35 +133,24 @@ function StatusSummary({
           ✓ {line}
         </p>
       ))}
-      {waiting ? (
-        <p className="jc-status-line is-waiting">● {waiting}</p>
-      ) : null}
+      {waiting ? <p className="jc-status-line is-waiting">● {waiting}</p> : null}
     </div>
   );
 }
 
 function StageStrip({ stage }: { stage: AssistStage }) {
-  const stages: AssistStage[] = ['review', 'fill', 'verify', 'done'];
+  const stages: AssistStage[] = ["review", "fill", "verify", "done"];
   const labels: Record<AssistStage, string> = {
-    review: 'Review',
-    fill: 'Fill',
-    verify: 'Verify',
-    done: 'Done',
+    review: "Review",
+    fill: "Fill",
+    verify: "Verify",
+    done: "Done",
   };
   const activeIndex = stages.indexOf(stage);
   return (
     <nav className="jc-stages" aria-label="Assist progress">
       {stages.map((id, index) => (
-        <span
-          key={id}
-          className={
-            index === activeIndex
-              ? 'jc-stage is-active'
-              : index < activeIndex
-                ? 'jc-stage is-done'
-                : 'jc-stage'
-          }
-        >
+        <span key={id} className={index === activeIndex ? "jc-stage is-active" : index < activeIndex ? "jc-stage is-done" : "jc-stage"}>
           {labels[id]}
           {index < stages.length - 1 ? (
             <span className="jc-stage-sep" aria-hidden="true">
@@ -182,12 +172,8 @@ function FitScoreCard({ insight }: { insight: FitInsight }) {
   }
   return (
     <div className="jc-fit-card" role="status">
-      {score != null ? (
-        <p className="jc-fit-score">{score}% MATCH</p>
-      ) : null}
-      {insight.recommendation ? (
-        <p className="jc-fit-rec">{insight.recommendation}</p>
-      ) : null}
+      {score != null ? <p className="jc-fit-score">{score}% MATCH</p> : null}
+      {insight.recommendation ? <p className="jc-fit-rec">{insight.recommendation}</p> : null}
       {strengths.length ? (
         <p className="jc-fit-skills">
           {strengths.slice(0, 6).map((skill) => (
@@ -219,95 +205,131 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
   const [steps, setSteps] = useState<ProgressStep[]>([]);
   const [fields, setFields] = useState<NormalizedField[]>([]);
   const [answers, setAnswers] = useState<ApplyFieldAnswer[]>([]);
-  const [coverLetter, setCoverLetter] = useState('');
+  const [coverLetter, setCoverLetter] = useState("");
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [reviewMode, setReviewMode] = useState(false);
   const [batchOffset, setBatchOffset] = useState(0);
   const [filledFieldIds, setFilledFieldIds] = useState<string[]>([]);
-  const [fillScope, setFillScope] = useState<AssistFillScope>('unfilled');
+  const [fillScope, setFillScope] = useState<AssistFillScope>("unfilled");
   const [showTrack, setShowTrack] = useState(false);
+  const [manualConfirmationAvailable, setManualConfirmationAvailable] = useState(false);
   const [fitInsight, setFitInsight] = useState<FitInsight | null>(null);
   const [assistActive, setAssistActive] = useState(false);
-  const logo = useMemo(() => iconUrl('icon-48.png'), []);
+  const [assistStep, setAssistStep] = useState(0);
+  const [restoringAssist, setRestoringAssist] = useState(true);
+  const [activeStorageKey, setActiveStorageKey] = useState<string | null>(null);
+  const storageKey = assistContextKey(job);
+  const logo = useMemo(() => iconUrl("icon-48.png"), []);
 
-  const mappableFields = useMemo(
-    () => fields.filter((field) => !isSkippableField(field)),
-    [fields],
-  );
+  useEffect(() => {
+    let cancelled = false;
+    setRestoringAssist(true);
+    setSessionId(null);
+    setAssistStep(0);
+    setFilledFieldIds([]);
+    setShowTrack(false);
+    setManualConfirmationAvailable(false);
+    setAnswers([]);
+    setCoverLetter("");
+    setAssistActive(false);
+    setActiveStorageKey(null);
 
-  const answeredIds = useMemo(
-    () => new Set(answers.map((answer) => answer.fieldId)),
-    [answers],
-  );
+    void (async () => {
+      try {
+        const stored = await browser.storage.local.get(storageKey);
+        let contextKey = storageKey;
+        let context = stored[storageKey] as StoredAssistContext | undefined;
+        if (!context?.sessionId && document.referrer) {
+          const allStored = await browser.storage.local.get(null);
+          const matches = Object.entries(allStored).filter(([key, value]) => key.startsWith("jobcopilot:assist:") && (value as StoredAssistContext | undefined)?.sessionId && (value as StoredAssistContext).lastPageUrl === document.referrer);
+          if (matches.length === 1) {
+            [contextKey, context] = matches[0] as [string, StoredAssistContext];
+          }
+        }
+        if (!context?.sessionId) return;
 
-  const unansweredFields = useMemo(
-    () => mappableFields.filter((field) => !answeredIds.has(field.id)),
-    [mappableFields, answeredIds],
-  );
+        const session = await apiRequest<AssistSessionView>(`/extension/assist-sessions/${context.sessionId}`);
+        if (cancelled) return;
 
-  const currentBatch = useMemo(
-    () => answers.slice(batchOffset, batchOffset + REVIEW_BATCH_SIZE),
-    [answers, batchOffset],
-  );
+        const samePage = context.lastPageUrl === location.href;
+        setActiveStorageKey(contextKey);
+        setSessionId(context.sessionId);
+        setAssistStep(context.assistStep ?? 0);
+        setFilledFieldIds(context.filledFieldIds ?? []);
+        setShowTrack(context.showTrack ?? false);
+        setFields(samePage ? (context.fields ?? []) : []);
+        setAnswers(samePage ? (session.answers ?? []) : []);
+        setReviewMode(samePage && Boolean(context.reviewMode));
+        setCoverLetter(session.coverLetter ?? "");
+        setSteps(session.progress ?? []);
+        setAssistActive(true);
+      } catch {
+        if (!cancelled) {
+          setError("Could not restore the saved application assist session.");
+        }
+      } finally {
+        if (!cancelled) setRestoringAssist(false);
+      }
+    })();
 
-  const remainingAfterBatch = Math.max(
-    0,
-    answers.length - (batchOffset + currentBatch.length),
-  );
+    return () => {
+      cancelled = true;
+    };
+  }, [storageKey]);
+
+  const mappableFields = useMemo(() => fields.filter((field) => !isSkippableField(field)), [fields]);
+
+  const answeredIds = useMemo(() => new Set(answers.map((answer) => answer.fieldId)), [answers]);
+
+  const unansweredFields = useMemo(() => mappableFields.filter((field) => !answeredIds.has(field.id)), [mappableFields, answeredIds]);
+
+  const currentBatch = useMemo(() => answers.slice(batchOffset, batchOffset + REVIEW_BATCH_SIZE), [answers, batchOffset]);
+
+  const remainingAfterBatch = Math.max(0, answers.length - (batchOffset + currentBatch.length));
   const hasMoreToMap = unansweredFields.length > 0;
-  const hasMoreToFill =
-    remainingAfterBatch > 0 ||
-    answers.some(
-      (answer, index) =>
-        index >= batchOffset + currentBatch.length &&
-        !filledFieldIds.includes(answer.fieldId),
-    );
+  const hasMoreToFill = remainingAfterBatch > 0 || answers.some((answer, index) => index >= batchOffset + currentBatch.length && !filledFieldIds.includes(answer.fieldId));
 
   const needsReviewCount = useMemo(
     () =>
       answers.filter((a) => {
         const pct = Math.round((a.confidence ?? 0.5) * 100);
-        return pct < 70 || a.source === 'ai';
+        return pct < 70 || a.source === "ai";
       }).length,
     [answers],
   );
 
   const assistStage: AssistStage = useMemo(() => {
     const byId = new Map(steps.map((s) => [s.id, s]));
-    if (byId.get('submit')?.status === 'waiting' || byId.get('audit')?.status === 'done') {
+    if (byId.get("submit")?.status === "waiting" || byId.get("audit")?.status === "done") {
       if (!hasMoreToFill && !hasMoreToMap && filledFieldIds.length > 0) {
-        return 'done';
+        return "done";
       }
     }
-    if (byId.get('audit')?.status === 'waiting' || byId.get('fill')?.status === 'done') {
-      return 'verify';
+    if (byId.get("audit")?.status === "waiting" || byId.get("fill")?.status === "done") {
+      return "verify";
     }
-    if (byId.get('fill')?.status === 'pending' || byId.get('fill')?.status === 'done') {
-      return 'fill';
+    if (byId.get("fill")?.status === "pending" || byId.get("fill")?.status === "done") {
+      return "fill";
     }
-    if (reviewMode) return 'review';
-    return 'review';
+    if (reviewMode) return "review";
+    return "review";
   }, [steps, reviewMode, hasMoreToFill, hasMoreToMap, filledFieldIds.length]);
 
   const statusLines = useMemo(() => {
     const lines: string[] = [];
     const byId = new Map(steps.map((s) => [s.id, s]));
-    if (byId.get('detect')?.status === 'done') {
-      lines.push(
-        mappableFields.length
-          ? `Form detected · ${mappableFields.length} fields`
-          : 'Form detected',
-      );
+    if (byId.get("detect")?.status === "done") {
+      lines.push(mappableFields.length ? `Form detected · ${mappableFields.length} fields` : "Form detected");
     }
-    if (byId.get('map')?.status === 'done' && answers.length) {
-      const aiCount = answers.filter((a) => a.source === 'ai').length;
+    if (byId.get("map")?.status === "done" && answers.length) {
+      const aiCount = answers.filter((a) => a.source === "ai").length;
       lines.push(`${answers.length}/${mappableFields.length || answers.length} fields mapped`);
       if (aiCount > 0) {
-        lines.push(`${aiCount} AI suggestion${aiCount === 1 ? '' : 's'} ready`);
+        lines.push(`${aiCount} AI suggestion${aiCount === 1 ? "" : "s"} ready`);
       }
     }
-    if (byId.get('fill')?.status === 'done') {
-      lines.push(`Filled ${filledFieldIds.length} field${filledFieldIds.length === 1 ? '' : 's'}`);
+    if (byId.get("fill")?.status === "done") {
+      lines.push(`Filled ${filledFieldIds.length} field${filledFieldIds.length === 1 ? "" : "s"}`);
     }
     return lines;
   }, [steps, mappableFields.length, answers, filledFieldIds.length]);
@@ -315,14 +337,14 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
   const statusWaiting = useMemo(() => {
     if (busy) return null;
     const byId = new Map(steps.map((s) => [s.id, s]));
-    if (reviewMode && byId.get('review')?.status === 'waiting') {
-      return 'Waiting for your review';
+    if (reviewMode && byId.get("review")?.status === "waiting") {
+      return "Waiting for your review";
     }
-    if (byId.get('audit')?.status === 'waiting') {
-      return 'Verify empty required fields';
+    if (byId.get("audit")?.status === "waiting") {
+      return "Verify empty required fields";
     }
-    if (byId.get('submit')?.status === 'waiting') {
-      return 'Submit on the site yourself';
+    if (byId.get("submit")?.status === "waiting") {
+      return "Submit on the site yourself";
     }
     return null;
   }, [steps, reviewMode, busy]);
@@ -336,20 +358,15 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
     return job;
   }, [job]);
 
-  const updateStep = useCallback(
-    (id: string, status: ProgressStep['status'], label?: string) => {
-      setSteps((current) => {
-        const existing = current.find((s) => s.id === id);
-        if (!existing) {
-          return [...current, { id, label: label || id, status }];
-        }
-        return current.map((s) =>
-          s.id === id ? { ...s, status, label: label || s.label } : s,
-        );
-      });
-    },
-    [],
-  );
+  const updateStep = useCallback((id: string, status: ProgressStep["status"], label?: string) => {
+    setSteps((current) => {
+      const existing = current.find((s) => s.id === id);
+      if (!existing) {
+        return [...current, { id, label: label || id, status }];
+      }
+      return current.map((s) => (s.id === id ? { ...s, status, label: label || s.label } : s));
+    });
+  }, []);
 
   const run = useCallback(async (label: string, fn: () => Promise<string>) => {
     setBusy(label);
@@ -369,19 +386,18 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
     event.preventDefault();
     event.stopPropagation();
     const current = refreshJob();
-    void run('analyze', async () => {
+    void run("analyze", async () => {
       const data = await apiRequest<{
         fitScore?: number;
         recommendation?: string;
         summary?: string;
         strengths?: string[];
         missingSkills?: string[];
-      }>('/extension/analyze', {
+      }>("/extension/analyze", {
         body: {
           jobTitle: current.title,
           companyName: current.company,
-          jobDescription:
-            current.description || `${current.title} at ${current.company}`,
+          jobDescription: current.description || `${current.title} at ${current.company}`,
           source: current.sourceLabel,
         },
       });
@@ -392,7 +408,7 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
         strengths: data.strengths,
         missingSkills: data.missingSkills,
       });
-      return `Analyzed · Fit ${data.fitScore ?? '—'}`;
+      return `Analyzed · Fit ${data.fitScore ?? "—"}`;
     });
   };
 
@@ -400,18 +416,17 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
     event.preventDefault();
     event.stopPropagation();
     const current = refreshJob();
-    void run('fit', async () => {
+    void run("fit", async () => {
       const data = await apiRequest<{
         fitScore?: number;
         recommendation?: string;
         missingSkills?: string[];
         strengths?: string[];
-      }>('/extension/fit-score', {
+      }>("/extension/fit-score", {
         body: {
           jobTitle: current.title,
           companyName: current.company,
-          jobDescription:
-            current.description || `${current.title} at ${current.company}`,
+          jobDescription: current.description || `${current.title} at ${current.company}`,
           source: current.sourceLabel,
         },
       });
@@ -421,7 +436,7 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
         strengths: data.strengths,
         missingSkills: data.missingSkills,
       });
-      return `Fit score ${data.fitScore ?? '—'}`;
+      return `Fit score ${data.fitScore ?? "—"}`;
     });
   };
 
@@ -429,11 +444,10 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
     event.preventDefault();
     event.stopPropagation();
     const current = refreshJob();
-    void run('summary', async () => {
-      const data = await apiRequest<{ summary: string }>('/extension/summarize', {
+    void run("summary", async () => {
+      const data = await apiRequest<{ summary: string }>("/extension/summarize", {
         body: {
-          description:
-            current.description || `${current.title} at ${current.company}`,
+          description: current.description || `${current.title} at ${current.company}`,
         },
       });
       return data.summary;
@@ -444,8 +458,8 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
     event.preventDefault();
     event.stopPropagation();
     const current = refreshJob();
-    void run('save', async () => {
-      const data = await apiRequest<{ id: string }>('/extension/save-job', {
+    void run("save", async () => {
+      const data = await apiRequest<{ id: string }>("/extension/save-job", {
         body: {
           title: current.title,
           company: current.company,
@@ -459,49 +473,84 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
     });
   };
 
-  const track = (event: MouseEvent) => {
+  const recordApplication = async (current: JobPageMeta) => {
+    const contextKey = activeStorageKey ?? assistContextKey(current);
+    const stored = await browser.storage.local.get(contextKey);
+    const context = stored[contextKey] as StoredAssistContext | undefined;
+    const confirmedJob = context?.job ?? current;
+    const data = await apiRequest<{ id: string }>("/extension/track", {
+      body: {
+        company: confirmedJob.company,
+        role: confirmedJob.title,
+        jobLink: confirmedJob.url,
+        status: "Applied",
+        notes: "Application submission confirmed from JobCopilot extension",
+      },
+    });
+    await browser.storage.local.remove(contextKey);
+    setShowTrack(false);
+    setManualConfirmationAvailable(false);
+    setSessionId(null);
+    setActiveStorageKey(null);
+    setAssistActive(false);
+    return `Application tracked (${data.id})`;
+  };
+
+  const verifySubmission = (event: MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
     const current = refreshJob();
-    void run('track', async () => {
-      const data = await apiRequest<{ id: string }>('/extension/track', {
-        body: {
-          company: current.company,
-          role: current.title,
-          jobLink: current.url,
-          status: 'Applied',
-          notes: 'Tracked from JobCopilot extension',
-        },
-      });
-      setShowTrack(true);
-      return `Application tracked (${data.id})`;
+    void run("verify", async () => {
+      if (!hasSubmissionSuccessSignal()) {
+        setManualConfirmationAvailable(true);
+        return "No submission confirmation detected. Confirm manually only if you submitted successfully.";
+      }
+      return recordApplication(current);
     });
+  };
+
+  const confirmSubmissionManually = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const current = refreshJob();
+    void run("track", () => recordApplication(current));
   };
 
   const assistApply = (event: MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
     const current = refreshJob();
-    void run('assist', async () => {
+    void run("assist", async () => {
+      const currentStorageKey = activeStorageKey ?? assistContextKey(current);
+      const stored = await browser.storage.local.get(currentStorageKey);
+      const storedContext = stored[currentStorageKey] as StoredAssistContext | undefined;
+      let activeSessionId = sessionId ?? storedContext?.sessionId ?? null;
+      const isNewSession = !activeSessionId;
+      const pageStep = isNewSession ? 0 : Math.max(assistStep, storedContext?.assistStep ?? 0) + 1;
+
       setAssistActive(true);
       setReviewMode(false);
       setBatchOffset(0);
-      setFilledFieldIds([]);
       setAnswers([]);
-      setSteps([
-        { id: 'session', label: 'Assist session started', status: 'pending' },
-        { id: 'detect', label: 'Detect application form', status: 'pending' },
-        {
-          id: 'map',
-          label: 'Map answers from Candidate Memory / AI',
-          status: 'pending',
-        },
-        { id: 'review', label: 'Waiting for review…', status: 'waiting' },
-      ]);
+      setFields([]);
+      if (isNewSession) {
+        setFilledFieldIds([]);
+        setShowTrack(false);
+        setManualConfirmationAvailable(false);
+        setSteps([
+          { id: "session", label: "Assist session started", status: "pending" },
+          { id: "detect", label: "Detect application form", status: "pending" },
+          {
+            id: "map",
+            label: "Map answers from Candidate Memory / AI",
+            status: "pending",
+          },
+          { id: "review", label: "Waiting for review…", status: "waiting" },
+        ]);
+      }
 
-      const session = await apiRequest<AssistSessionView>(
-        '/extension/assist-sessions',
-        {
+      if (!activeSessionId) {
+        const session = await apiRequest<AssistSessionView>("/extension/assist-sessions", {
           body: {
             source: mapSiteToApplySource(current.site),
             jobUrl: current.url,
@@ -509,70 +558,84 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
             companyName: current.company,
             jobDescription: current.description,
           },
-        },
-      );
-      setSessionId(session.id);
-      updateStep('session', 'done', 'Assist session started');
+        });
+        activeSessionId = session.id;
+      }
 
-      updateStep('detect', 'pending', 'Detecting form fields…');
+      setSessionId(activeSessionId);
+      setActiveStorageKey(currentStorageKey);
+      setAssistStep(pageStep);
+      await browser.storage.local.set({
+        [currentStorageKey]: {
+          sessionId: activeSessionId,
+          assistStep: pageStep,
+          filledFieldIds: isNewSession ? [] : (storedContext?.filledFieldIds ?? filledFieldIds),
+          showTrack: isNewSession ? false : (storedContext?.showTrack ?? showTrack),
+          job: storedContext?.job ?? current,
+          lastPageUrl: location.href,
+          fields: [],
+          reviewMode: false,
+        } satisfies StoredAssistContext,
+      });
+      updateStep("session", "done", "Assist session started");
+
+      updateStep("detect", "pending", "Detecting form fields…");
       const detectStarted = Date.now();
       const detected = await detectFormFieldsWithRetry(6, 200);
-      console.log(
-        `[ApplyAssist] form detection: ${Date.now() - detectStarted}ms (fields=${detected.length})`,
-      );
-      const scoped = filterFieldsByFillScope(detected, fillScope);
+      console.log(`[ApplyAssist] form detection: ${Date.now() - detectStarted}ms (fields=${detected.length})`);
+      const scoped = filterFieldsByFillScope(detected, fillScope).map((field) => ({ ...field, id: `step-${pageStep}-${field.id}` }));
       setFields(scoped);
-      updateStep(
-        'detect',
-        scoped.length || detected.length ? 'done' : 'error',
-        fillScope === 'unfilled'
-          ? `Detected ${detected.length} fields · ${scoped.length} still empty`
-          : `Detected ${detected.length} fields (fill all)`,
-      );
+      await browser.storage.local.set({
+        [currentStorageKey]: {
+          ...storedContext,
+          sessionId: activeSessionId,
+          assistStep: pageStep,
+          filledFieldIds: isNewSession ? [] : (storedContext?.filledFieldIds ?? filledFieldIds),
+          showTrack: isNewSession ? false : (storedContext?.showTrack ?? showTrack),
+          job: storedContext?.job ?? current,
+          lastPageUrl: location.href,
+          fields: scoped,
+          reviewMode: false,
+        } satisfies StoredAssistContext,
+      });
+      updateStep("detect", scoped.length || detected.length ? "done" : "error", fillScope === "unfilled" ? `Detected ${detected.length} fields · ${scoped.length} still empty` : `Detected ${detected.length} fields (fill all)`);
       if (!detected.length) {
-        throw new Error(
-          'No application form fields detected. Open the apply form, then click Assist Apply again. JobCopilot never clicks Apply/Submit.',
-        );
+        throw new Error("No application form fields detected. Open the apply form, then click Assist Apply again. JobCopilot never clicks Apply/Submit.");
       }
       if (!scoped.length) {
-        throw new Error(
-          'All detected fields already look filled. Switch to “Fill all” if you want to overwrite site autofill.',
-        );
+        throw new Error("All detected fields already look filled. Switch to “Fill all” if you want to overwrite site autofill.");
       }
 
-      const mappable = prioritizeFields(
-        scoped.filter((field) => !isSkippableField(field)),
-      );
+      const mappable = prioritizeFields(scoped.filter((field) => !isSkippableField(field)));
       if (!mappable.length) {
-        throw new Error(
-          fillScope === 'unfilled'
-            ? 'No empty mappable fields left (resume/file/cover skipped). Try Fill all, or Map remaining after opening more questions.'
-            : 'No mappable fields found.',
-        );
+        throw new Error(fillScope === "unfilled" ? "No empty mappable fields left (resume/file/cover skipped). Try Fill all, or Map remaining after opening more questions." : "No mappable fields found.");
       }
-      updateStep('map', 'pending', `Mapping all ${mappable.length} fields…`);
+      updateStep("map", "pending", `Mapping all ${mappable.length} fields…`);
       const mapStarted = Date.now();
-      const mapped = await apiRequest<MapFieldsResult>(
-        `/extension/assist-sessions/${session.id}/fields`,
-        { body: { fields: mappable } },
-      );
-      console.log(
-        `[ApplyAssist] field mapping (API): ${Date.now() - mapStarted}ms (answers=${mapped.answers.length})`,
-      );
+      const mapped = await apiRequest<MapFieldsResult>(`/extension/assist-sessions/${activeSessionId}/fields`, { body: { fields: mappable } });
+      console.log(`[ApplyAssist] field mapping (API): ${Date.now() - mapStarted}ms (answers=${mapped.answers.length})`);
 
       const withConfidence: ApplyFieldAnswer[] = mapped.answers.map((a) => ({
         ...a,
         confidence: a.confidence ?? confidenceFor(a.source),
       }));
       setAnswers(withConfidence);
-      setCoverLetter(mapped.coverLetter ?? '');
+      setCoverLetter(mapped.coverLetter ?? "");
       setBatchOffset(0);
-      updateStep(
-        'map',
-        'done',
-        `Mapped ${withConfidence.length} of ${mappable.length} fields`,
-      );
-      updateStep('review', 'waiting', 'Waiting for review…');
+      await browser.storage.local.set({
+        [currentStorageKey]: {
+          sessionId: activeSessionId,
+          assistStep: pageStep,
+          filledFieldIds: isNewSession ? [] : (storedContext?.filledFieldIds ?? filledFieldIds),
+          showTrack: isNewSession ? false : (storedContext?.showTrack ?? showTrack),
+          job: storedContext?.job ?? current,
+          lastPageUrl: location.href,
+          fields: scoped,
+          reviewMode: true,
+        } satisfies StoredAssistContext,
+      });
+      updateStep("map", "done", `Mapped ${withConfidence.length} of ${mappable.length} fields`);
+      updateStep("review", "waiting", "Waiting for review…");
       setReviewMode(true);
       return `Mapped ${withConfidence.length} answers. Review, then fill — nothing is submitted.`;
     });
@@ -581,29 +644,19 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
   const mapNextBatch = (event: MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
-    void run('map-next', async () => {
-      if (!sessionId) throw new Error('No assist session');
-      const nextFields = prioritizeFields(
-        unansweredFields.filter(
-          (field) => fillScope === 'all' || isFieldEmptyOnPage(field),
-        ),
-      );
+    void run("map-next", async () => {
+      if (!sessionId) throw new Error("No assist session");
+      const nextFields = prioritizeFields(unansweredFields.filter((field) => fillScope === "all" || isFieldEmptyOnPage(field)));
       if (!nextFields.length) {
-        throw new Error(
-          fillScope === 'unfilled'
-            ? 'No remaining empty fields to map. Switch to Fill all to overwrite autofilled fields.'
-            : 'No remaining fields to map.',
-        );
+        throw new Error(fillScope === "unfilled" ? "No remaining empty fields to map. Switch to Fill all to overwrite autofilled fields." : "No remaining fields to map.");
       }
 
-      updateStep('map', 'pending', `Mapping ${nextFields.length} remaining fields…`);
+      updateStep("map", "pending", `Mapping ${nextFields.length} remaining fields…`);
       const mapStarted = Date.now();
-      const mapped = await apiRequest<MapFieldsResult>('/extension/map-fields', {
+      const mapped = await apiRequest<MapFieldsResult>("/extension/map-fields", {
         body: { fields: nextFields },
       });
-      console.log(
-        `[ApplyAssist] remap: ${Date.now() - mapStarted}ms (fields=${nextFields.length})`,
-      );
+      console.log(`[ApplyAssist] remap: ${Date.now() - mapStarted}ms (fields=${nextFields.length})`);
 
       const incoming: ApplyFieldAnswer[] = mapped.answers.map((a) => ({
         ...a,
@@ -620,25 +673,15 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
         return mergedAnswers;
       });
 
-      const firstNew = mergedAnswers.findIndex((row) =>
-        incoming.some((item) => item.fieldId === row.fieldId),
-      );
-      setBatchOffset(
-        firstNew >= 0
-          ? firstNew
-          : Math.max(0, mergedAnswers.length - REVIEW_BATCH_SIZE),
-      );
+      const firstNew = mergedAnswers.findIndex((row) => incoming.some((item) => item.fieldId === row.fieldId));
+      setBatchOffset(firstNew >= 0 ? firstNew : Math.max(0, mergedAnswers.length - REVIEW_BATCH_SIZE));
 
       if (mapped.coverLetter) {
         setCoverLetter(mapped.coverLetter);
       }
 
-      updateStep(
-        'map',
-        'done',
-        `Mapped +${incoming.length} · ${mergedAnswers.length} total answers`,
-      );
-      updateStep('review', 'waiting', 'Waiting for review…');
+      updateStep("map", "done", `Mapped +${incoming.length} · ${mergedAnswers.length} total answers`);
+      updateStep("review", "waiting", "Waiting for review…");
       setReviewMode(true);
       return `Mapped ${incoming.length} more answers. Review, then fill.`;
     });
@@ -647,15 +690,15 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
   const confirmFill = (event: MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
-    void run('fill', async () => {
-      if (!sessionId) throw new Error('No assist session');
+    void run("fill", async () => {
+      if (!sessionId) throw new Error("No assist session");
       const batch = answers.slice(batchOffset, batchOffset + REVIEW_BATCH_SIZE);
       if (!batch.length) {
-        throw new Error('No answers to fill.');
+        throw new Error("No answers to fill.");
       }
 
-      updateStep('review', 'done', 'Review confirmed');
-      updateStep('fill', 'pending', `Filling ${batch.length} fields…`);
+      updateStep("review", "done", "Review confirmed");
+      updateStep("fill", "pending", `Filling ${batch.length} fields…`);
 
       await apiRequest(`/extension/assist-sessions/${sessionId}/confirm-fill`, {
         body: {
@@ -664,9 +707,7 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
         },
       });
 
-      const coverField = fields.find((f) =>
-        /cover\s*letter/i.test(f.label + (f.name ?? '')),
-      );
+      const coverField = fields.find((f) => /cover\s*letter/i.test(f.label + (f.name ?? "")));
       const payload = batch
         .map((a) => {
           const field = fields.find((f) => f.id === a.fieldId);
@@ -678,13 +719,13 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
           };
         })
         .filter((row) => {
-          if (fillScope === 'all' || !row.field) return true;
+          if (fillScope === "all" || !row.field) return true;
           return isFieldEmptyOnPage(row.field);
         })
         .map(({ fieldId, selector, value }) => ({ fieldId, selector, value }));
 
       if (coverLetter && coverField && batchOffset === 0) {
-        if (fillScope === 'all' || isFieldEmptyOnPage(coverField)) {
+        if (fillScope === "all" || isFieldEmptyOnPage(coverField)) {
           payload.push({
             fieldId: coverField.id,
             selector: coverField.selector,
@@ -694,96 +735,66 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
       }
 
       if (!payload.length) {
-        updateStep(
-          'fill',
-          'done',
-          'Nothing to fill — fields already have values on the page',
-        );
-        return 'Skipped fill: those fields are already filled (unfilled-only mode). Switch to Fill all to overwrite.';
+        updateStep("fill", "done", "Nothing to fill — fields already have values on the page");
+        return "Skipped fill: those fields are already filled (unfilled-only mode). Switch to Fill all to overwrite.";
       }
 
       const fillStarted = Date.now();
-      const { filled, skippedFiles, failed, stats } = await fillFormFields(
-        payload,
-        fields,
-      );
-      console.log(
-        `[ApplyAssist] browser filling: ${Date.now() - fillStarted}ms (filled=${filled.length} text=${stats.text} location=${stats.location} fallbackChars=${stats.fallbackChars})`,
-      );
-      setFilledFieldIds((current) => [
-        ...new Set([...current, ...batch.map((row) => row.fieldId)]),
-      ]);
+      const { filled, filledFieldIds: successfulFieldIds, skippedFiles, failed, stats } = await fillFormFields(payload, fields);
+      console.log(`[ApplyAssist] browser filling: ${Date.now() - fillStarted}ms (filled=${filled.length} text=${stats.text} location=${stats.location} fallbackChars=${stats.fallbackChars})`);
+      const currentStorageKey = activeStorageKey ?? storageKey;
+      const stored = await browser.storage.local.get(currentStorageKey);
+      const storedContext = stored[currentStorageKey] as StoredAssistContext | undefined;
+      const nextFilledFieldIds = [...new Set([...(storedContext?.filledFieldIds ?? filledFieldIds), ...successfulFieldIds])];
+      setFilledFieldIds(nextFilledFieldIds);
       setShowTrack(true);
+      await browser.storage.local.set({
+        [currentStorageKey]: {
+          sessionId,
+          assistStep,
+          filledFieldIds: nextFilledFieldIds,
+          showTrack: true,
+          job: storedContext?.job ?? job,
+          lastPageUrl: location.href,
+          fields,
+          reviewMode: true,
+        } satisfies StoredAssistContext,
+      });
 
-      updateStep(
-        'fill',
-        failed.length ? 'error' : 'done',
-        `Filled ${filled.length} fields` +
-          (failed.length ? ` · ${failed.length} did not stick` : '') +
-          (skippedFiles.length
-            ? ` · select resume manually (${skippedFiles.length})`
-            : ''),
-      );
+      updateStep("fill", failed.length ? "error" : "done", `Filled ${filled.length} fields` + (failed.length ? ` · ${failed.length} did not stick` : "") + (skippedFiles.length ? ` · select resume manually (${skippedFiles.length})` : ""));
       if (skippedFiles.length) {
-        updateStep(
-          'resume',
-          'waiting',
-          'Resume upload requires manual file selection',
-        );
+        updateStep("resume", "waiting", "Resume upload requires manual file selection");
       } else {
-        updateStep('resume', 'done', 'Resume selected / not required');
+        updateStep("resume", "done", "Resume selected / not required");
       }
 
       const emptyRequired = auditEmptyRequiredFields(fields);
       if (emptyRequired.length) {
         updateStep(
-          'audit',
-          'waiting',
+          "audit",
+          "waiting",
           `Still empty on page: ${emptyRequired
             .slice(0, 6)
             .map((item) => item.label)
-            .join(' · ')}${emptyRequired.length > 6 ? '…' : ''}`,
+            .join(" · ")}${emptyRequired.length > 6 ? "…" : ""}`,
         );
       } else {
-        updateStep('audit', 'done', 'No empty required fields detected');
+        updateStep("audit", "done", "No empty required fields detected");
       }
 
       const moreAnswers = answers.length > batchOffset + REVIEW_BATCH_SIZE;
-      const moreUnmapped =
-        mappableFields.filter(
-          (field) =>
-            !answers.some((a) => a.fieldId === field.id) &&
-            !batch.some((a) => a.fieldId === field.id),
-        ).length > 0;
+      const moreUnmapped = mappableFields.filter((field) => !answers.some((a) => a.fieldId === field.id) && !batch.some((a) => a.fieldId === field.id)).length > 0;
 
       if (moreAnswers || moreUnmapped) {
-        updateStep(
-          'next',
-          'waiting',
-          moreUnmapped
-            ? 'More fields on this step — Map remaining, or Assist next step after opening the next accordion/modal'
-            : 'More answers left — Next fields, or Assist next step for a new form page',
-        );
+        updateStep("next", "waiting", moreUnmapped ? "More fields on this step — Map remaining, or Assist next step after opening the next accordion/modal" : "More answers left — Next fields, or Assist next step for a new form page");
       } else {
-        updateStep(
-          'submit',
-          'waiting',
-          'Never auto-submit — click Apply on the site yourself (or Assist next step if another form page opens)',
-        );
+        updateStep("submit", "waiting", "Never auto-submit — click Apply on the site yourself (or Assist next step if another form page opens)");
       }
 
-      const auditLine = emptyRequired.length
-        ? `\nStill empty required: ${emptyRequired
-            .map((item) => item.label)
-            .join(', ')}`
-        : '\nNo empty required fields detected.';
-      const failLine = failed.length
-        ? `\nDid not stick: ${failed.join(', ')}`
-        : '';
+      const auditLine = emptyRequired.length ? `\nStill empty required: ${emptyRequired.map((item) => item.label).join(", ")}` : "\nNo empty required fields detected.";
+      const failLine = failed.length ? `\nDid not stick: ${failed.join(", ")}` : "";
 
-      return moreAnswers || moreUnmapped
-        ? `Filled ${filled.length} fields. Continue with Next fields${moreUnmapped ? ' or Map remaining' : ''}.${failLine}${auditLine}`
-        : `Filled ${filled.length} fields. Submit the form yourself when ready.${failLine}${auditLine}`;
+      return moreAnswers || moreUnmapped ? `Filled ${filled.length} fields. Continue with Next fields${moreUnmapped ? " or Map remaining" : ""}.${failLine}${auditLine}` : `Filled ${filled.length} fields. Submit the form yourself when ready.${failLine}${auditLine}`;
     });
   };
 
@@ -796,18 +807,12 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
         mapNextBatch(event);
         return;
       }
-      setResult('All mapped answers have been reviewed. Submit on the site yourself.');
+      setResult("All mapped answers have been reviewed. Submit on the site yourself.");
       return;
     }
     setBatchOffset(nextOffset);
-    updateStep(
-      'review',
-      'waiting',
-      `Reviewing fields ${nextOffset + 1}–${Math.min(nextOffset + REVIEW_BATCH_SIZE, answers.length)}`,
-    );
-    setResult(
-      `Showing next ${Math.min(REVIEW_BATCH_SIZE, answers.length - nextOffset)} answers. Review, then fill.`,
-    );
+    updateStep("review", "waiting", `Reviewing fields ${nextOffset + 1}–${Math.min(nextOffset + REVIEW_BATCH_SIZE, answers.length)}`);
+    setResult(`Showing next ${Math.min(REVIEW_BATCH_SIZE, answers.length - nextOffset)} answers. Review, then fill.`);
   };
 
   const coverHasContent = coverLetter.trim().length > 0;
@@ -819,15 +824,7 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
         <div className="jc-panel">
           <header className="jc-header">
             <div className="jc-brand">
-              {logo ? (
-                <img
-                  className="jc-logo"
-                  src={logo}
-                  alt=""
-                  width={32}
-                  height={32}
-                />
-              ) : null}
+              {logo ? <img className="jc-logo" src={logo} alt="" width={32} height={32} /> : null}
               <div className="jc-brand-text">
                 <p className="jc-eyebrow">JobCopilot</p>
                 {reviewMode ? (
@@ -858,24 +855,10 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
             </button>
           </header>
 
-          {assistActive || reviewMode ? (
-            <StageStrip stage={assistStage} />
-          ) : null}
+          {assistActive || reviewMode ? <StageStrip stage={assistStage} /> : null}
 
-          <button
-            type="button"
-            className={reviewMode ? 'jc-cta jc-cta-rescan' : 'jc-cta'}
-            disabled={!!busy}
-            onClick={assistApply}
-            title={
-              reviewMode
-                ? 'Re-scan the open form (next accordion / Easy Apply step / modal)'
-                : undefined
-            }
-          >
-            {reviewMode && filledFieldIds.length > 0
-              ? '✨ Assist next step'
-              : '✨ Assist Apply'}
+          <button type="button" className={reviewMode ? "jc-cta jc-cta-rescan" : "jc-cta"} disabled={!!busy || restoringAssist} onClick={assistApply} title={reviewMode ? "Re-scan the open form (next accordion / Easy Apply step / modal)" : undefined}>
+            {filledFieldIds.length > 0 ? "✨ Assist next step" : "✨ Assist Apply"}
           </button>
 
           {showSecondaryGrid ? (
@@ -896,67 +879,57 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
           ) : null}
 
           {showTrack ? (
-            <button
-              type="button"
-              className="jc-track-btn"
-              disabled={!!busy}
-              onClick={track}
-            >
-              Track Application
-            </button>
+            <div className="jc-track-actions">
+              <button type="button" className="jc-track-btn" disabled={!!busy} onClick={verifySubmission}>
+                Check submission
+              </button>
+              {manualConfirmationAvailable ? (
+                <button type="button" className="jc-track-btn" disabled={!!busy} onClick={confirmSubmissionManually}>
+                  I submitted successfully
+                </button>
+              ) : null}
+            </div>
           ) : null}
 
           {fitInsight ? <FitScoreCard insight={fitInsight} /> : null}
 
-          {(assistActive || reviewMode) ? (
+          {assistActive || reviewMode ? (
             <div className="jc-scope" role="group" aria-label="Assist fill scope">
               <span className="jc-scope-label">Assist target</span>
               <div className="jc-scope-toggles">
                 <button
                   type="button"
-                  className={
-                    fillScope === 'unfilled' ? 'jc-scope-btn is-active' : 'jc-scope-btn'
-                  }
+                  className={fillScope === "unfilled" ? "jc-scope-btn is-active" : "jc-scope-btn"}
                   disabled={!!busy}
-                  aria-pressed={fillScope === 'unfilled'}
+                  aria-pressed={fillScope === "unfilled"}
                   onClick={(event) => {
                     event.preventDefault();
                     event.stopPropagation();
-                    setFillScope('unfilled');
+                    setFillScope("unfilled");
                   }}
                 >
                   Unfilled only
                 </button>
                 <button
                   type="button"
-                  className={
-                    fillScope === 'all' ? 'jc-scope-btn is-active' : 'jc-scope-btn'
-                  }
+                  className={fillScope === "all" ? "jc-scope-btn is-active" : "jc-scope-btn"}
                   disabled={!!busy}
-                  aria-pressed={fillScope === 'all'}
+                  aria-pressed={fillScope === "all"}
                   onClick={(event) => {
                     event.preventDefault();
                     event.stopPropagation();
-                    setFillScope('all');
+                    setFillScope("all");
                   }}
                 >
                   Fill all
                 </button>
               </div>
-              <p className="jc-scope-hint">
-                {fillScope === 'unfilled'
-                  ? 'Skip fields already populated'
-                  : 'Overwrite existing values'}
-              </p>
-              {fillScope === 'all' ? (
-                <p className="jc-scope-warn">Existing values on the page may be overwritten.</p>
-              ) : null}
+              <p className="jc-scope-hint">{fillScope === "unfilled" ? "Skip fields already populated" : "Overwrite existing values"}</p>
+              {fillScope === "all" ? <p className="jc-scope-warn">Existing values on the page may be overwritten.</p> : null}
             </div>
           ) : null}
 
-          {statusLines.length || statusWaiting ? (
-            <StatusSummary lines={statusLines} waiting={statusWaiting} />
-          ) : null}
+          {statusLines.length || statusWaiting ? <StatusSummary lines={statusLines} waiting={statusWaiting} /> : null}
 
           {steps.length > 0 ? (
             <details className="jc-activity">
@@ -975,51 +948,35 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
               </p>
               <p className="jc-batch-meta">
                 {mappableFields.length} fields detected · {answers.length} ready
-                {needsReviewCount > 0 ? ` · ${needsReviewCount} need review` : ''}
-                {unansweredFields.length
-                  ? ` · ${unansweredFields.length} unmapped`
-                  : ''}
+                {needsReviewCount > 0 ? ` · ${needsReviewCount} need review` : ""}
+                {unansweredFields.length ? ` · ${unansweredFields.length} unmapped` : ""}
                 <br />
                 Showing {currentBatch.length} of {answers.length}
-                {fillScope === 'unfilled' ? ' · unfilled only' : ' · fill all'}
+                {fillScope === "unfilled" ? " · unfilled only" : " · fill all"}
               </p>
               {currentBatch.map((answer) => {
-                const globalIndex = answers.findIndex(
-                  (row) => row.fieldId === answer.fieldId,
-                );
+                const globalIndex = answers.findIndex((row) => row.fieldId === answer.fieldId);
                 const band = confidenceBand(answer.confidence);
                 return (
                   <label key={answer.fieldId} className="jc-field">
-                    <span className="jc-field-label">
-                      {displayLabel(answer.label)}
-                    </span>
+                    <span className="jc-field-label">{displayLabel(answer.label)}</span>
                     <span className="jc-field-meta">
                       <span className="jc-source">{sourceLabel(answer.source)}</span>
-                      {answer.source === 'ai' || band.tone === 'review' ? (
+                      {answer.source === "ai" || band.tone === "review" ? (
                         <span className={`jc-confidence is-${band.tone}`}>
                           {band.percent}% · {band.label}
                         </span>
                       ) : (
-                        <span className={`jc-confidence is-${band.tone}`}>
-                          {band.percent}%
-                        </span>
+                        <span className={`jc-confidence is-${band.tone}`}>{band.percent}%</span>
                       )}
-                      {filledFieldIds.includes(answer.fieldId) ? (
-                        <span className="jc-filled-tag">filled</span>
-                      ) : null}
+                      {filledFieldIds.includes(answer.fieldId) ? <span className="jc-filled-tag">filled</span> : null}
                     </span>
                     <input
                       value={answer.value}
                       aria-label={displayLabel(answer.label)}
                       onChange={(event) => {
                         const value = event.target.value;
-                        setAnswers((current) =>
-                          current.map((row, i) =>
-                            i === globalIndex
-                              ? { ...row, value, source: 'user', confidence: 1 }
-                              : row,
-                          ),
-                        );
+                        setAnswers((current) => current.map((row, i) => (i === globalIndex ? { ...row, value, source: "user", confidence: 1 } : row)));
                       }}
                     />
                   </label>
@@ -1029,50 +986,23 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
                 <label className="jc-field jc-cover">
                   <span className="jc-field-label">
                     Cover Letter
-                    {coverHasContent ? (
-                      <span className="jc-cover-state"> ✓ Generated</span>
-                    ) : (
-                      <span className="jc-cover-state is-optional"> · Optional</span>
-                    )}
+                    {coverHasContent ? <span className="jc-cover-state"> ✓ Generated</span> : <span className="jc-cover-state is-optional"> · Optional</span>}
                   </span>
-                  <textarea
-                    rows={4}
-                    value={coverLetter}
-                    aria-label="Cover letter"
-                    placeholder="Cover letter will appear here when generated during Assist."
-                    onChange={(event) => setCoverLetter(event.target.value)}
-                  />
+                  <textarea rows={4} value={coverLetter} aria-label="Cover letter" placeholder="Cover letter will appear here when generated during Assist." onChange={(event) => setCoverLetter(event.target.value)} />
                 </label>
               ) : null}
               <div className="jc-fill-actions">
-                <button
-                  type="button"
-                  className="jc-primary"
-                  disabled={!!busy || currentBatch.length === 0}
-                  onClick={confirmFill}
-                >
+                <button type="button" className="jc-primary" disabled={!!busy || currentBatch.length === 0} onClick={confirmFill}>
                   ✓ Fill {currentBatch.length} approved fields
                 </button>
                 {hasMoreToFill || remainingAfterBatch > 0 ? (
-                  <button
-                    type="button"
-                    className="jc-secondary"
-                    disabled={!!busy}
-                    onClick={fillNextBatch}
-                  >
+                  <button type="button" className="jc-secondary" disabled={!!busy} onClick={fillNextBatch}>
                     Next fields
-                    {remainingAfterBatch > 0
-                      ? ` (${remainingAfterBatch} left)`
-                      : ''}
+                    {remainingAfterBatch > 0 ? ` (${remainingAfterBatch} left)` : ""}
                   </button>
                 ) : null}
                 {hasMoreToMap ? (
-                  <button
-                    type="button"
-                    className="jc-secondary"
-                    disabled={!!busy}
-                    onClick={mapNextBatch}
-                  >
+                  <button type="button" className="jc-secondary" disabled={!!busy} onClick={mapNextBatch}>
                     Map remaining ({unansweredFields.length})
                   </button>
                 ) : null}
@@ -1108,7 +1038,7 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
           setOpen((value) => !value);
         }}
       >
-        {logo ? <img src={logo} alt="" width={28} height={28} /> : 'JC'}
+        {logo ? <img src={logo} alt="" width={28} height={28} /> : "JC"}
       </button>
     </div>
   );

@@ -237,3 +237,72 @@ describe('ApplySessionsService profile merge', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 });
+
+describe('ApplySessionsService bulk outcome confirmation', () => {
+  function createService() {
+    const item = {
+      id: 'item-1',
+      status: 'AwaitingConfirmation',
+      jobLead: { id: 'lead-1' },
+    } as ApplySessionItemEntity;
+    const session = {
+      id: 'session-1',
+      status: 'Paused',
+      stats: { discovered: 1, skipped: 0, applied: 0, paused: 1, failed: 0 },
+      items: [item],
+    } as ApplySessionEntity;
+    const service = Object.create(
+      ApplySessionsService.prototype,
+    ) as ApplySessionsService;
+    const internals = service as unknown as {
+      requireSession: jest.Mock;
+      itemsRepository: { save: jest.Mock };
+      sessionsRepository: { save: jest.Mock };
+      markItemSubmitted: jest.Mock;
+      bumpStat: jest.Mock;
+      completeIfDone: jest.Mock;
+      findOne: jest.Mock;
+    };
+
+    internals.requireSession = jest.fn().mockResolvedValue(session);
+    internals.itemsRepository = { save: jest.fn() };
+    internals.sessionsRepository = { save: jest.fn() };
+    internals.markItemSubmitted = jest.fn(async (_session, submittedItem) => {
+      submittedItem.status = 'Submitted';
+    });
+    internals.bumpStat = jest.fn();
+    internals.completeIfDone = jest.fn();
+    internals.findOne = jest.fn().mockResolvedValue(session);
+
+    return { service, internals, item, session };
+  }
+
+  it('creates a tracker only after an applied outcome is confirmed', async () => {
+    const { service, internals, item, session } = createService();
+
+    await service.confirmBulkItem('session-1', 'item-1', {
+      outcome: 'applied',
+    });
+
+    expect(internals.markItemSubmitted).toHaveBeenCalledWith(
+      session,
+      item,
+      item.jobLead,
+    );
+    expect(item.status).toBe('Submitted');
+    expect(session.stats.paused).toBe(0);
+    expect(internals.completeIfDone).toHaveBeenCalledWith('session-1');
+  });
+
+  it('does not create a tracker when the user confirms it was not applied', async () => {
+    const { service, internals, item } = createService();
+
+    await service.confirmBulkItem('session-1', 'item-1', {
+      outcome: 'not_applied',
+    });
+
+    expect(internals.markItemSubmitted).not.toHaveBeenCalled();
+    expect(item.status).toBe('Failed');
+    expect(internals.bumpStat).toHaveBeenCalledWith('session-1', 'failed');
+  });
+});

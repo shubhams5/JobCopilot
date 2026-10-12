@@ -22,6 +22,7 @@ import {
   useApplySessions,
   useCancelApplySession,
   useCandidateMemory,
+  useConfirmApplySessionItem,
   useCreateApplySession,
   useDeleteApplySession,
   usePatchCandidateMemory,
@@ -122,6 +123,7 @@ export default function ApplySessionsOverview() {
   const deleteSession = useDeleteApplySession();
   const reviewSession = useReviewApplySession();
   const submitSession = useSubmitApplySession();
+  const confirmApplyItem = useConfirmApplySessionItem();
   const patchCandidateMemory = usePatchCandidateMemory();
 
   const [form, setForm] = useState(defaultForm);
@@ -306,9 +308,7 @@ export default function ApplySessionsOverview() {
 
       toast({
         title: "Apply session started",
-        description: isDirectMode
-          ? "JobCopilot is opening the job URL with the universal form engine. Review answers before submit when prompted."
-          : `JobCopilot is opening ${form.source} and applying to matching jobs.`,
+        description: isDirectMode ? "JobCopilot is opening the job URL with the universal form engine. Review answers before submit when prompted." : `JobCopilot is opening ${form.source} and applying to matching jobs.`,
         variant: "success",
       });
     } catch (error) {
@@ -381,6 +381,23 @@ export default function ApplySessionsOverview() {
       toast({
         title: "Could not submit application",
         description: getErrorMessage(error, "Save the review first, then try again."),
+        variant: "error",
+      });
+    }
+  }
+
+  async function handleConfirmApplyItem(id: string, itemId: string, outcome: "applied" | "not_applied") {
+    try {
+      await confirmApplyItem.mutateAsync({ id, itemId, outcome });
+      toast({
+        title: outcome === "applied" ? "Application tracked" : "Marked not applied",
+        description: outcome === "applied" ? "The application was added to your tracker." : "No application record was created.",
+        variant: "success",
+      });
+    } catch (error) {
+      toast({
+        title: "Could not confirm application outcome",
+        description: getErrorMessage(error, "Try again in a moment."),
         variant: "error",
       });
     }
@@ -465,11 +482,7 @@ export default function ApplySessionsOverview() {
           </div>
           <div className="grid gap-2">
             <Label htmlFor="apply-mode">Mode</Label>
-            <Select
-              value={form.mode}
-              onValueChange={(value) => setForm((current) => ({ ...current, mode: value as ApplySessionMode }))}
-              disabled={!isDiscoverySource(form.source)}
-            >
+            <Select value={form.mode} onValueChange={(value) => setForm((current) => ({ ...current, mode: value as ApplySessionMode }))} disabled={!isDiscoverySource(form.source)}>
               <SelectTrigger id="apply-mode">
                 <SelectValue placeholder="Select mode" />
               </SelectTrigger>
@@ -498,9 +511,7 @@ export default function ApplySessionsOverview() {
                     ))}
                   </SelectContent>
                 </Select>
-                <div className="text-xs text-muted-foreground">
-                  Filters which discovered jobs to queue — not which Naukri page to open. &quot;Search results only&quot; skips the fit-score cutoff; use Naukri Mode below to choose Recommended vs keyword search.
-                </div>
+                <div className="text-xs text-muted-foreground">Filters which discovered jobs to queue — not which Naukri page to open. &quot;Search results only&quot; skips the fit-score cutoff; use Naukri Mode below to choose Recommended vs keyword search.</div>
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="apply-limit">Limit</Label>
@@ -510,13 +521,7 @@ export default function ApplySessionsOverview() {
           ) : (
             <div className="grid gap-2 md:col-span-2">
               <Label htmlFor="apply-job-url">Job URL</Label>
-              <Input
-                id="apply-job-url"
-                value={form.jobUrl}
-                onChange={(event) => setForm((current) => ({ ...current, jobUrl: event.target.value }))}
-                placeholder="https://boards.greenhouse.io/..."
-                required
-              />
+              <Input id="apply-job-url" value={form.jobUrl} onChange={(event) => setForm((current) => ({ ...current, jobUrl: event.target.value }))} placeholder="https://boards.greenhouse.io/..." required />
             </div>
           )}
         </div>
@@ -540,20 +545,10 @@ export default function ApplySessionsOverview() {
             </div>
             <div className="grid gap-2 md:col-span-2">
               <Label htmlFor="apply-job-description">Job Description</Label>
-              <Textarea
-                id="apply-job-description"
-                className="min-h-24"
-                value={form.jobDescription}
-                onChange={(event) => setForm((current) => ({ ...current, jobDescription: event.target.value }))}
-                placeholder="Paste the JD for better field mapping and cover letter context."
-              />
+              <Textarea id="apply-job-description" className="min-h-24" value={form.jobDescription} onChange={(event) => setForm((current) => ({ ...current, jobDescription: event.target.value }))} placeholder="Paste the JD for better field mapping and cover letter context." />
             </div>
             <label className="flex items-center gap-2 text-sm md:col-span-2">
-              <input
-                type="checkbox"
-                checked={form.requireCoverLetter}
-                onChange={(event) => setForm((current) => ({ ...current, requireCoverLetter: event.target.checked }))}
-              />
+              <input type="checkbox" checked={form.requireCoverLetter} onChange={(event) => setForm((current) => ({ ...current, requireCoverLetter: event.target.checked }))} />
               Require cover letter
             </label>
           </div>
@@ -563,7 +558,14 @@ export default function ApplySessionsOverview() {
           <div className="grid gap-3 md:grid-cols-3">
             <div className="grid gap-2 md:col-span-2">
               <Label htmlFor="apply-queries">Search Queries</Label>
-              <Textarea id="apply-queries" className="min-h-20" value={form.queries} onChange={(event) => setForm((current) => ({ ...current, queries: event.target.value }))} placeholder={"Backend Engineer\nNode.js Developer"} disabled={form.source === "naukri" && form.naukriMode === "recommended"} />
+              <Textarea
+                id="apply-queries"
+                className="min-h-20"
+                value={form.queries}
+                onChange={(event) => setForm((current) => ({ ...current, queries: event.target.value }))}
+                placeholder={"Backend Engineer\nNode.js Developer"}
+                disabled={form.source === "naukri" && form.naukriMode === "recommended"}
+              />
               <div className="text-xs text-muted-foreground">One query per line, or comma-separated. Each query is searched and results are de-duplicated.</div>
             </div>
             <div className="grid gap-2">
@@ -663,9 +665,7 @@ export default function ApplySessionsOverview() {
       {activeSession && liveEvents.length > 0 ? (
         <div className="rounded-xl border border-border bg-background/50 p-4">
           <div className="mb-2 font-medium">Live Progress</div>
-          <pre className="max-h-48 overflow-auto rounded-lg bg-muted/30 p-3 font-mono text-xs text-muted-foreground">
-            {liveEvents.join("\n")}
-          </pre>
+          <pre className="max-h-48 overflow-auto rounded-lg bg-muted/30 p-3 font-mono text-xs text-muted-foreground">{liveEvents.join("\n")}</pre>
         </div>
       ) : null}
 
@@ -735,19 +735,11 @@ export default function ApplySessionsOverview() {
                         <div key={answer.fieldId} className="grid gap-2 md:grid-cols-2">
                           <div className="grid gap-1">
                             <Label htmlFor={`${session.id}-${answer.fieldId}-label`}>Field</Label>
-                            <Input
-                              id={`${session.id}-${answer.fieldId}-label`}
-                              value={answer.label}
-                              onChange={(event) => updateReviewAnswer(session.id, answer.fieldId, { label: event.target.value })}
-                            />
+                            <Input id={`${session.id}-${answer.fieldId}-label`} value={answer.label} onChange={(event) => updateReviewAnswer(session.id, answer.fieldId, { label: event.target.value })} />
                           </div>
                           <div className="grid gap-1">
                             <Label htmlFor={`${session.id}-${answer.fieldId}-value`}>Answer</Label>
-                            <Input
-                              id={`${session.id}-${answer.fieldId}-value`}
-                              value={answer.value}
-                              onChange={(event) => updateReviewAnswer(session.id, answer.fieldId, { value: event.target.value })}
-                            />
+                            <Input id={`${session.id}-${answer.fieldId}-value`} value={answer.value} onChange={(event) => updateReviewAnswer(session.id, answer.fieldId, { value: event.target.value })} />
                           </div>
                         </div>
                       ))}
@@ -802,7 +794,22 @@ export default function ApplySessionsOverview() {
                           {item.fitScore != null ? ` · fit ${item.fitScore}` : ""}
                           {item.notes ? ` · ${item.notes}` : ""}
                         </div>
+                        {item.status === "AwaitingConfirmation" ? (
+                          <a className="mt-1 inline-block text-xs text-primary underline underline-offset-2" href={item.externalUrl} target="_blank" rel="noreferrer">
+                            Open job to submit manually
+                          </a>
+                        ) : null}
                         {item.progress?.message ? <div className="mt-1 text-xs text-muted-foreground">{item.progress.message}</div> : null}
+                        {item.status === "AwaitingConfirmation" ? (
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            <Button type="button" size="sm" onClick={() => void handleConfirmApplyItem(session.id, item.id, "applied")} disabled={confirmApplyItem.isPending}>
+                              Confirm applied
+                            </Button>
+                            <Button type="button" size="sm" variant="outline" onClick={() => void handleConfirmApplyItem(session.id, item.id, "not_applied")} disabled={confirmApplyItem.isPending}>
+                              Not applied
+                            </Button>
+                          </div>
+                        ) : null}
                         {item.questions.some((question) => question.status === "unanswered") ? (
                           <div className="mt-1 text-xs text-amber-700 dark:text-amber-200">
                             Unanswered:{" "}

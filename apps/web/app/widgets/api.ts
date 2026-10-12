@@ -220,15 +220,7 @@ export type NextActionSuggestion = {
   signals: NextActionSignal[];
 };
 
-export const APPLY_SESSION_SOURCES = [
-  "linkedin",
-  "naukri",
-  "greenhouse",
-  "lever",
-  "workday",
-  "ashby",
-  "custom",
-] as const;
+export const APPLY_SESSION_SOURCES = ["linkedin", "naukri", "greenhouse", "lever", "workday", "ashby", "custom"] as const;
 export const APPLY_RELEVANCE_MODES = ["fit_score", "search_only"] as const;
 export const NAUKRI_APPLY_MODES = ["search", "recommended"] as const;
 export const APPLY_SESSION_MODES = ["discovery", "direct"] as const;
@@ -238,14 +230,7 @@ export type ApplyRelevanceMode = (typeof APPLY_RELEVANCE_MODES)[number];
 export type NaukriApplyMode = (typeof NAUKRI_APPLY_MODES)[number];
 export type ApplySessionMode = (typeof APPLY_SESSION_MODES)[number];
 export type ApplySessionStatus = "Pending" | "Running" | "Paused" | "Completed" | "Failed" | "Cancelled";
-export type ApplySessionItemStatus =
-  | "Queued"
-  | "Skipped"
-  | "Filling"
-  | "Submitted"
-  | "PausedForQuestions"
-  | "AwaitingReview"
-  | "Failed";
+export type ApplySessionItemStatus = "Queued" | "Skipped" | "Filling" | "Submitted" | "PausedForQuestions" | "AwaitingConfirmation" | "AwaitingReview" | "Failed";
 
 export type ApplyFieldAnswer = {
   fieldId: string;
@@ -901,6 +886,24 @@ export function useSubmitApplySession() {
       void queryClient.invalidateQueries({ queryKey: ["applySessions"] });
       void queryClient.invalidateQueries({ queryKey: ["applications"] });
       void queryClient.invalidateQueries({ queryKey: ["jobLeads"] });
+    },
+  });
+}
+
+export function useConfirmApplySessionItem() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ id, itemId, outcome }: { id: string; itemId: string; outcome: "applied" | "not_applied" }) =>
+      request<ApplySession>(`/apply-sessions/${id}/items/${itemId}/confirm`, {
+        method: "POST",
+        body: JSON.stringify({ outcome }),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["applySessions"] });
+      void queryClient.invalidateQueries({ queryKey: ["applications"] });
+      void queryClient.invalidateQueries({ queryKey: ["jobLeads"] });
+      void queryClient.invalidateQueries({ queryKey: ["nextActions"] });
     },
   });
 }

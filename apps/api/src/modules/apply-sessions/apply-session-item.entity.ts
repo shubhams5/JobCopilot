@@ -24,6 +24,7 @@ export type ApplySessionItemStatus =
   | 'Filling'
   | 'Submitted'
   | 'PausedForQuestions'
+  | 'AwaitingConfirmation'
   | 'AwaitingReview'
   | 'Failed';
 

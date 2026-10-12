@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { Observable, map } from 'rxjs';
 import {
+  ConfirmApplySessionItemDto,
   CreateApplySessionDto,
   ResumeApplySessionDto,
   ReviewApplySessionDto,
@@ -56,11 +57,17 @@ export class ApplySessionsController {
     return this.applySessionsService.submit(id);
   }
 
-  @Post(':id/resume')
-  async resume(
+  @Post(':id/items/:itemId/confirm')
+  async confirmItem(
     @Param('id') id: string,
-    @Body() dto: ResumeApplySessionDto,
+    @Param('itemId') itemId: string,
+    @Body() dto: ConfirmApplySessionItemDto,
   ) {
+    return this.applySessionsService.confirmBulkItem(id, itemId, dto);
+  }
+
+  @Post(':id/resume')
+  async resume(@Param('id') id: string, @Body() dto: ResumeApplySessionDto) {
     return this.applySessionsService.resume(id, dto);
   }
 

@@ -1,0 +1,3789 @@
+{
+  "nodes": [
+    {
+      "id": "package_json",
+      "label": "package.json",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L1"
+    },
+    {
+      "id": "extension_package_name",
+      "label": "name",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L2"
+    },
+    {
+      "id": "extension_package_version",
+      "label": "version",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L3"
+    },
+    {
+      "id": "extension_package_private",
+      "label": "private",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L4"
+    },
+    {
+      "id": "extension_package_type",
+      "label": "type",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L5"
+    },
+    {
+      "id": "extension_package_scripts",
+      "label": "scripts",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L6"
+    },
+    {
+      "id": "extension_package_scripts_dev",
+      "label": "dev",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L7"
+    },
+    {
+      "id": "extension_package_scripts_build",
+      "label": "build",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L8"
+    },
+    {
+      "id": "extension_package_scripts_zip",
+      "label": "zip",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L9"
+    },
+    {
+      "id": "extension_package_scripts_compile",
+      "label": "compile",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L10"
+    },
+    {
+      "id": "extension_package_dependencies",
+      "label": "dependencies",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L12"
+    },
+    {
+      "id": "extension_package_dependencies_react",
+      "label": "react",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L13"
+    },
+    {
+      "id": "extension_package_dependencies_react_dom",
+      "label": "react-dom",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L14"
+    },
+    {
+      "id": "extension_package_devdependencies",
+      "label": "devDependencies",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L16"
+    },
+    {
+      "id": "extension_package_devdependencies_types_chrome",
+      "label": "@types/chrome",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L17"
+    },
+    {
+      "id": "extension_package_devdependencies_types_react",
+      "label": "@types/react",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L18"
+    },
+    {
+      "id": "extension_package_devdependencies_types_react_dom",
+      "label": "@types/react-dom",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L19"
+    },
+    {
+      "id": "extension_package_devdependencies_wxt_dev_module_react",
+      "label": "@wxt-dev/module-react",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L20"
+    },
+    {
+      "id": "extension_package_devdependencies_typescript",
+      "label": "typescript",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L21"
+    },
+    {
+      "id": "extension_package_devdependencies_wxt",
+      "label": "wxt",
+      "file_type": "code",
+      "source_file": "package.json",
+      "source_location": "L22"
+    },
+    {
+      "id": "tsconfig_json",
+      "label": "tsconfig.json",
+      "file_type": "code",
+      "source_file": "tsconfig.json",
+      "source_location": "L1"
+    },
+    {
+      "id": "extension_tsconfig_extends",
+      "label": "extends",
+      "file_type": "code",
+      "source_file": "tsconfig.json",
+      "source_location": "L2"
+    },
+    {
+      "id": "extension_tsconfig_compileroptions",
+      "label": "compilerOptions",
+      "file_type": "code",
+      "source_file": "tsconfig.json",
+      "source_location": "L3"
+    },
+    {
+      "id": "extension_tsconfig_compileroptions_jsx",
+      "label": "jsx",
+      "file_type": "code",
+      "source_file": "tsconfig.json",
+      "source_location": "L4"
+    },
+    {
+      "id": "extension_tsconfig_compileroptions_strict",
+      "label": "strict",
+      "file_type": "code",
+      "source_file": "tsconfig.json",
+      "source_location": "L5"
+    },
+    {
+      "id": "extension_tsconfig_compileroptions_paths",
+      "label": "paths",
+      "file_type": "code",
+      "source_file": "tsconfig.json",
+      "source_location": "L6"
+    },
+    {
+      "id": "extension_tsconfig_paths",
+      "label": "@/*",
+      "file_type": "code",
+      "source_file": "tsconfig.json",
+      "source_location": "L7"
+    },
+    {
+      "id": "extension_tsconfig_include",
+      "label": "include",
+      "file_type": "code",
+      "source_file": "tsconfig.json",
+      "source_location": "L10"
+    },
+    {
+      "id": "wxt_config_ts",
+      "label": "wxt.config.ts",
+      "file_type": "code",
+      "source_file": "wxt.config.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "entrypoints_background_ts",
+      "label": "background.ts",
+      "file_type": "code",
+      "source_file": "entrypoints/background.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "entrypoints_content_index_tsx",
+      "label": "index.tsx",
+      "file_type": "code",
+      "source_file": "entrypoints/content/index.tsx",
+      "source_location": "L1"
+    },
+    {
+      "id": "content_index_main",
+      "label": "main()",
+      "file_type": "code",
+      "source_file": "entrypoints/content/index.tsx",
+      "source_location": "L21"
+    },
+    {
+      "id": "entrypoints_popup_app_tsx",
+      "label": "App.tsx",
+      "file_type": "code",
+      "source_file": "entrypoints/popup/App.tsx",
+      "source_location": "L1"
+    },
+    {
+      "id": "popup_app_app",
+      "label": "App()",
+      "file_type": "code",
+      "source_file": "entrypoints/popup/App.tsx",
+      "source_location": "L9"
+    },
+    {
+      "id": "entrypoints_popup_main_tsx",
+      "label": "main.tsx",
+      "file_type": "code",
+      "source_file": "entrypoints/popup/main.tsx",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_form_detect_fill_ts",
+      "label": "detect-fill.ts",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "form_detect_fill_csspath",
+      "label": "cssPath()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L3"
+    },
+    {
+      "id": "form_detect_fill_cleanlabeltext",
+      "label": "cleanLabelText()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L42"
+    },
+    {
+      "id": "form_detect_fill_sanitizefieldlabel",
+      "label": "sanitizeFieldLabel()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L47"
+    },
+    {
+      "id": "form_detect_fill_applicationquestionlabel",
+      "label": "applicationQuestionLabel()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L80"
+    },
+    {
+      "id": "form_detect_fill_optionlabelfor",
+      "label": "optionLabelFor()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L109"
+    },
+    {
+      "id": "form_detect_fill_labelfor",
+      "label": "labelFor()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L124"
+    },
+    {
+      "id": "form_detect_fill_iscountrycodecontrol",
+      "label": "isCountryCodeControl()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L182"
+    },
+    {
+      "id": "form_detect_fill_isphonefield",
+      "label": "isPhoneField()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L198"
+    },
+    {
+      "id": "form_detect_fill_dedupephonefields",
+      "label": "dedupePhoneFields()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L206"
+    },
+    {
+      "id": "form_detect_fill_maptype",
+      "label": "mapType()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L217"
+    },
+    {
+      "id": "form_detect_fill_isourwidget",
+      "label": "isOurWidget()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L244"
+    },
+    {
+      "id": "form_detect_fill_ispronounfield",
+      "label": "isPronounField()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L249"
+    },
+    {
+      "id": "form_detect_fill_isusenameonlycheckbox",
+      "label": "isUseNameOnlyCheckbox()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L263"
+    },
+    {
+      "id": "form_detect_fill_apply_overlay_selector",
+      "label": "APPLY_OVERLAY_SELECTOR",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L268"
+    },
+    {
+      "id": "form_detect_fill_apply_container_selector",
+      "label": "APPLY_CONTAINER_SELECTOR",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L278"
+    },
+    {
+      "id": "form_detect_fill_elementisdisplayed",
+      "label": "elementIsDisplayed()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L299"
+    },
+    {
+      "id": "form_detect_fill_inapplysurface",
+      "label": "inApplySurface()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L308"
+    },
+    {
+      "id": "form_detect_fill_labelorgroupvisible",
+      "label": "labelOrGroupVisible()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L328"
+    },
+    {
+      "id": "form_detect_fill_isvisible",
+      "label": "isVisible()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L351"
+    },
+    {
+      "id": "form_detect_fill_pushopenshadowroots",
+      "label": "pushOpenShadowRoots()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L392"
+    },
+    {
+      "id": "form_detect_fill_collectopenshadowroots",
+      "label": "collectOpenShadowRoots()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L403"
+    },
+    {
+      "id": "form_detect_fill_islikelyopenoverlay",
+      "label": "isLikelyOpenOverlay()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L417"
+    },
+    {
+      "id": "form_detect_fill_collectroots",
+      "label": "collectRoots()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L427"
+    },
+    {
+      "id": "form_detect_fill_hasopenapplysurface",
+      "label": "hasOpenApplySurface()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L467"
+    },
+    {
+      "id": "form_detect_fill_field_selector",
+      "label": "FIELD_SELECTOR",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L473"
+    },
+    {
+      "id": "form_detect_fill_pushfield",
+      "label": "pushField()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L482"
+    },
+    {
+      "id": "form_detect_fill_findyesnopair",
+      "label": "findYesNoPair()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L495"
+    },
+    {
+      "id": "form_detect_fill_detectcustomyesnotoggles",
+      "label": "detectCustomYesNoToggles()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L516"
+    },
+    {
+      "id": "form_detect_fill_queryselectoralldeep",
+      "label": "querySelectorAllDeep()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L562"
+    },
+    {
+      "id": "form_detect_fill_scanroot",
+      "label": "scanRoot()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L579"
+    },
+    {
+      "id": "form_detect_fill_detectformfields",
+      "label": "detectFormFields()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L692"
+    },
+    {
+      "id": "form_detect_fill_detectformfieldswithretry",
+      "label": "detectFormFieldsWithRetry()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L703"
+    },
+    {
+      "id": "form_detect_fill_sleep",
+      "label": "sleep()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L724"
+    },
+    {
+      "id": "form_detect_fill_nextframe",
+      "label": "nextFrame()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L728"
+    },
+    {
+      "id": "form_detect_fill_setnativevalue",
+      "label": "setNativeValue()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L742"
+    },
+    {
+      "id": "form_detect_fill_textfilloutcome",
+      "label": "TextFillOutcome",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L766"
+    },
+    {
+      "id": "form_detect_fill_filltextcontrol",
+      "label": "fillTextControl()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L769"
+    },
+    {
+      "id": "form_detect_fill_islocationfield",
+      "label": "isLocationField()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L806"
+    },
+    {
+      "id": "form_detect_fill_findtypeaheadoptions",
+      "label": "findTypeaheadOptions()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L811"
+    },
+    {
+      "id": "form_detect_fill_picktypeaheadmatch",
+      "label": "pickTypeaheadMatch()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L840"
+    },
+    {
+      "id": "form_detect_fill_waitfortypeaheadmatch",
+      "label": "waitForTypeaheadMatch()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L862"
+    },
+    {
+      "id": "form_detect_fill_filllocationtypeahead",
+      "label": "fillLocationTypeahead()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L876"
+    },
+    {
+      "id": "form_detect_fill_fillradiogroup",
+      "label": "fillRadioGroup()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L914"
+    },
+    {
+      "id": "form_detect_fill_fillcheckbox",
+      "label": "fillCheckbox()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L958"
+    },
+    {
+      "id": "form_detect_fill_fillresult",
+      "label": "FillResult",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L969"
+    },
+    {
+      "id": "form_detect_fill_fillformfields",
+      "label": "fillFormFields()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L981"
+    },
+    {
+      "id": "form_detect_fill_emptyfieldaudit",
+      "label": "EmptyFieldAudit",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L1102"
+    },
+    {
+      "id": "form_detect_fill_assistfillscope",
+      "label": "AssistFillScope",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L1108"
+    },
+    {
+      "id": "form_detect_fill_isfieldemptyonpage",
+      "label": "isFieldEmptyOnPage()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L1111"
+    },
+    {
+      "id": "form_detect_fill_filterfieldsbyfillscope",
+      "label": "filterFieldsByFillScope()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L1173"
+    },
+    {
+      "id": "form_detect_fill_auditemptyrequiredfields",
+      "label": "auditEmptyRequiredFields()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L1182"
+    },
+    {
+      "id": "form_detect_fill_installhostclickshield",
+      "label": "installHostClickShield()",
+      "file_type": "code",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L1211"
+    },
+    {
+      "id": "src_shared_api_client_ts",
+      "label": "api-client.ts",
+      "file_type": "code",
+      "source_file": "src/shared/api-client.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "shared_api_client_extensionapierror",
+      "label": "ExtensionApiError",
+      "file_type": "code",
+      "source_file": "src/shared/api-client.ts",
+      "source_location": "L3"
+    },
+    {
+      "id": "shared_api_client_extensionapierror_constructor",
+      "label": ".constructor()",
+      "file_type": "code",
+      "source_file": "src/shared/api-client.ts",
+      "source_location": "L4"
+    },
+    {
+      "id": "shared_api_client_apirequest",
+      "label": "apiRequest()",
+      "file_type": "code",
+      "source_file": "src/shared/api-client.ts",
+      "source_location": "L13"
+    },
+    {
+      "id": "src_shared_messaging_ts",
+      "label": "messaging.ts",
+      "file_type": "code",
+      "source_file": "src/shared/messaging.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "shared_messaging_sendmessage",
+      "label": "sendMessage()",
+      "file_type": "code",
+      "source_file": "src/shared/messaging.ts",
+      "source_location": "L3"
+    },
+    {
+      "id": "src_shared_settings_ts",
+      "label": "settings.ts",
+      "file_type": "code",
+      "source_file": "src/shared/settings.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "shared_settings_default_settings",
+      "label": "DEFAULT_SETTINGS",
+      "file_type": "code",
+      "source_file": "src/shared/settings.ts",
+      "source_location": "L3"
+    },
+    {
+      "id": "shared_settings_getsettings",
+      "label": "getSettings()",
+      "file_type": "code",
+      "source_file": "src/shared/settings.ts",
+      "source_location": "L8"
+    },
+    {
+      "id": "shared_settings_savesettings",
+      "label": "saveSettings()",
+      "file_type": "code",
+      "source_file": "src/shared/settings.ts",
+      "source_location": "L23"
+    },
+    {
+      "id": "src_shared_types_ts",
+      "label": "types.ts",
+      "file_type": "code",
+      "source_file": "src/shared/types.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "shared_types_jobsite",
+      "label": "JobSite",
+      "file_type": "code",
+      "source_file": "src/shared/types.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "shared_types_normalizedfieldtype",
+      "label": "NormalizedFieldType",
+      "file_type": "code",
+      "source_file": "src/shared/types.ts",
+      "source_location": "L12"
+    },
+    {
+      "id": "shared_types_normalizedfield",
+      "label": "NormalizedField",
+      "file_type": "code",
+      "source_file": "src/shared/types.ts",
+      "source_location": "L26"
+    },
+    {
+      "id": "shared_types_applyfieldanswer",
+      "label": "ApplyFieldAnswer",
+      "file_type": "code",
+      "source_file": "src/shared/types.ts",
+      "source_location": "L36"
+    },
+    {
+      "id": "shared_types_applyaisuggestion",
+      "label": "ApplyAiSuggestion",
+      "file_type": "code",
+      "source_file": "src/shared/types.ts",
+      "source_location": "L44"
+    },
+    {
+      "id": "shared_types_jobpagemeta",
+      "label": "JobPageMeta",
+      "file_type": "code",
+      "source_file": "src/shared/types.ts",
+      "source_location": "L52"
+    },
+    {
+      "id": "shared_types_progressstep",
+      "label": "ProgressStep",
+      "file_type": "code",
+      "source_file": "src/shared/types.ts",
+      "source_location": "L62"
+    },
+    {
+      "id": "shared_types_extensionsettings",
+      "label": "ExtensionSettings",
+      "file_type": "code",
+      "source_file": "src/shared/types.ts",
+      "source_location": "L68"
+    },
+    {
+      "id": "shared_types_mapfieldsresult",
+      "label": "MapFieldsResult",
+      "file_type": "code",
+      "source_file": "src/shared/types.ts",
+      "source_location": "L73"
+    },
+    {
+      "id": "shared_types_assistsessionview",
+      "label": "AssistSessionView",
+      "file_type": "code",
+      "source_file": "src/shared/types.ts",
+      "source_location": "L80"
+    },
+    {
+      "id": "shared_types_extensionmessage",
+      "label": "ExtensionMessage",
+      "file_type": "code",
+      "source_file": "src/shared/types.ts",
+      "source_location": "L92"
+    },
+    {
+      "id": "shared_types_extensionresponse",
+      "label": "ExtensionResponse",
+      "file_type": "code",
+      "source_file": "src/shared/types.ts",
+      "source_location": "L98"
+    },
+    {
+      "id": "src_sites_detect_ts",
+      "label": "detect.ts",
+      "file_type": "code",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "sites_detect_textof",
+      "label": "textOf()",
+      "file_type": "code",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L3"
+    },
+    {
+      "id": "sites_detect_metacontent",
+      "label": "metaContent()",
+      "file_type": "code",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L8"
+    },
+    {
+      "id": "sites_detect_detectsite",
+      "label": "detectSite()",
+      "file_type": "code",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L15"
+    },
+    {
+      "id": "sites_detect_sourcelabel",
+      "label": "sourceLabel()",
+      "file_type": "code",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L49"
+    },
+    {
+      "id": "sites_detect_extractlinkedin",
+      "label": "extractLinkedIn()",
+      "file_type": "code",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L57"
+    },
+    {
+      "id": "sites_detect_extractnaukri",
+      "label": "extractNaukri()",
+      "file_type": "code",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L79"
+    },
+    {
+      "id": "sites_detect_extractindeed",
+      "label": "extractIndeed()",
+      "file_type": "code",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L114"
+    },
+    {
+      "id": "sites_detect_extractgreenhouse",
+      "label": "extractGreenhouse()",
+      "file_type": "code",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L126"
+    },
+    {
+      "id": "sites_detect_extractlever",
+      "label": "extractLever()",
+      "file_type": "code",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L135"
+    },
+    {
+      "id": "sites_detect_extractgeneric",
+      "label": "extractGeneric()",
+      "file_type": "code",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L144"
+    },
+    {
+      "id": "sites_detect_extractjobpagemeta",
+      "label": "extractJobPageMeta()",
+      "file_type": "code",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L162"
+    },
+    {
+      "id": "sites_detect_shouldinjectwidget",
+      "label": "shouldInjectWidget()",
+      "file_type": "code",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L217"
+    },
+    {
+      "id": "sites_detect_mapsitetoapplysource",
+      "label": "mapSiteToApplySource()",
+      "file_type": "code",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L221"
+    },
+    {
+      "id": "src_widget_jobcopilotwidget_tsx",
+      "label": "JobCopilotWidget.tsx",
+      "file_type": "code",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L1"
+    },
+    {
+      "id": "widget_jobcopilotwidget_props",
+      "label": "Props",
+      "file_type": "code",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L21"
+    },
+    {
+      "id": "widget_jobcopilotwidget_fitinsight",
+      "label": "FitInsight",
+      "file_type": "code",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L28"
+    },
+    {
+      "id": "widget_jobcopilotwidget_assiststage",
+      "label": "AssistStage",
+      "file_type": "code",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L36"
+    },
+    {
+      "id": "widget_jobcopilotwidget_confidencefor",
+      "label": "confidenceFor()",
+      "file_type": "code",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L38"
+    },
+    {
+      "id": "widget_jobcopilotwidget_isskippablefield",
+      "label": "isSkippableField()",
+      "file_type": "code",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L44"
+    },
+    {
+      "id": "widget_jobcopilotwidget_prioritizefields",
+      "label": "prioritizeFields()",
+      "file_type": "code",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L48"
+    },
+    {
+      "id": "widget_jobcopilotwidget_iconurl",
+      "label": "iconUrl()",
+      "file_type": "code",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L59"
+    },
+    {
+      "id": "widget_jobcopilotwidget_displaylabel",
+      "label": "displayLabel()",
+      "file_type": "code",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L68"
+    },
+    {
+      "id": "widget_jobcopilotwidget_sourcelabel",
+      "label": "sourceLabel()",
+      "file_type": "code",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L79"
+    },
+    {
+      "id": "widget_jobcopilotwidget_confidenceband",
+      "label": "confidenceBand()",
+      "file_type": "code",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L86"
+    },
+    {
+      "id": "widget_jobcopilotwidget_progresslist",
+      "label": "ProgressList()",
+      "file_type": "code",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L101"
+    },
+    {
+      "id": "widget_jobcopilotwidget_statussummary",
+      "label": "StatusSummary()",
+      "file_type": "code",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L120"
+    },
+    {
+      "id": "widget_jobcopilotwidget_stagestrip",
+      "label": "StageStrip()",
+      "file_type": "code",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L142"
+    },
+    {
+      "id": "widget_jobcopilotwidget_fitscorecard",
+      "label": "FitScoreCard()",
+      "file_type": "code",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L176"
+    },
+    {
+      "id": "widget_jobcopilotwidget_jobcopilotwidget",
+      "label": "JobCopilotWidget()",
+      "file_type": "code",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L213"
+    }
+  ],
+  "edges": [
+    {
+      "source": "package_json",
+      "target": "extension_package_name",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L2",
+      "weight": 1.0
+    },
+    {
+      "source": "package_json",
+      "target": "extension_package_version",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "package_json",
+      "target": "extension_package_private",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L4",
+      "weight": 1.0
+    },
+    {
+      "source": "package_json",
+      "target": "extension_package_type",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L5",
+      "weight": 1.0
+    },
+    {
+      "source": "package_json",
+      "target": "extension_package_scripts",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L6",
+      "weight": 1.0
+    },
+    {
+      "source": "extension_package_scripts",
+      "target": "extension_package_scripts_dev",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L7",
+      "weight": 1.0
+    },
+    {
+      "source": "extension_package_scripts",
+      "target": "extension_package_scripts_build",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L8",
+      "weight": 1.0
+    },
+    {
+      "source": "extension_package_scripts",
+      "target": "extension_package_scripts_zip",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L9",
+      "weight": 1.0
+    },
+    {
+      "source": "extension_package_scripts",
+      "target": "extension_package_scripts_compile",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L10",
+      "weight": 1.0
+    },
+    {
+      "source": "package_json",
+      "target": "extension_package_dependencies",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L12",
+      "weight": 1.0
+    },
+    {
+      "source": "extension_package_dependencies",
+      "target": "extension_package_dependencies_react",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L13",
+      "weight": 1.0
+    },
+    {
+      "source": "extension_package_dependencies_react",
+      "target": "react",
+      "relation": "imports",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L13",
+      "weight": 1.0,
+      "context": "import"
+    },
+    {
+      "source": "extension_package_dependencies",
+      "target": "extension_package_dependencies_react_dom",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L14",
+      "weight": 1.0
+    },
+    {
+      "source": "extension_package_dependencies_react_dom",
+      "target": "react_dom",
+      "relation": "imports",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L14",
+      "weight": 1.0,
+      "context": "import"
+    },
+    {
+      "source": "package_json",
+      "target": "extension_package_devdependencies",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L16",
+      "weight": 1.0
+    },
+    {
+      "source": "extension_package_devdependencies",
+      "target": "extension_package_devdependencies_types_chrome",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L17",
+      "weight": 1.0
+    },
+    {
+      "source": "extension_package_devdependencies_types_chrome",
+      "target": "types_chrome",
+      "relation": "imports",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L17",
+      "weight": 1.0,
+      "context": "import"
+    },
+    {
+      "source": "extension_package_devdependencies",
+      "target": "extension_package_devdependencies_types_react",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L18",
+      "weight": 1.0
+    },
+    {
+      "source": "extension_package_devdependencies_types_react",
+      "target": "types_react",
+      "relation": "imports",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L18",
+      "weight": 1.0,
+      "context": "import"
+    },
+    {
+      "source": "extension_package_devdependencies",
+      "target": "extension_package_devdependencies_types_react_dom",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L19",
+      "weight": 1.0
+    },
+    {
+      "source": "extension_package_devdependencies_types_react_dom",
+      "target": "types_react_dom",
+      "relation": "imports",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L19",
+      "weight": 1.0,
+      "context": "import"
+    },
+    {
+      "source": "extension_package_devdependencies",
+      "target": "extension_package_devdependencies_wxt_dev_module_react",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L20",
+      "weight": 1.0
+    },
+    {
+      "source": "extension_package_devdependencies_wxt_dev_module_react",
+      "target": "wxt_dev_module_react",
+      "relation": "imports",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L20",
+      "weight": 1.0,
+      "context": "import"
+    },
+    {
+      "source": "extension_package_devdependencies",
+      "target": "extension_package_devdependencies_typescript",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L21",
+      "weight": 1.0
+    },
+    {
+      "source": "extension_package_devdependencies_typescript",
+      "target": "typescript",
+      "relation": "imports",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L21",
+      "weight": 1.0,
+      "context": "import"
+    },
+    {
+      "source": "extension_package_devdependencies",
+      "target": "extension_package_devdependencies_wxt",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L22",
+      "weight": 1.0
+    },
+    {
+      "source": "extension_package_devdependencies_wxt",
+      "target": "wxt",
+      "relation": "imports",
+      "confidence": "EXTRACTED",
+      "source_file": "package.json",
+      "source_location": "L22",
+      "weight": 1.0,
+      "context": "import"
+    },
+    {
+      "source": "tsconfig_json",
+      "target": "extension_tsconfig_extends",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tsconfig.json",
+      "source_location": "L2",
+      "weight": 1.0
+    },
+    {
+      "source": "tsconfig_json",
+      "target": "ref_wxt_tsconfig_json",
+      "relation": "extends",
+      "confidence": "EXTRACTED",
+      "source_file": "tsconfig.json",
+      "source_location": "L2",
+      "weight": 1.0,
+      "context": "import"
+    },
+    {
+      "source": "tsconfig_json",
+      "target": "extension_tsconfig_compileroptions",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tsconfig.json",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "extension_tsconfig_compileroptions",
+      "target": "extension_tsconfig_compileroptions_jsx",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tsconfig.json",
+      "source_location": "L4",
+      "weight": 1.0
+    },
+    {
+      "source": "extension_tsconfig_compileroptions",
+      "target": "extension_tsconfig_compileroptions_strict",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tsconfig.json",
+      "source_location": "L5",
+      "weight": 1.0
+    },
+    {
+      "source": "extension_tsconfig_compileroptions",
+      "target": "extension_tsconfig_compileroptions_paths",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tsconfig.json",
+      "source_location": "L6",
+      "weight": 1.0
+    },
+    {
+      "source": "extension_tsconfig_compileroptions_paths",
+      "target": "extension_tsconfig_paths",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tsconfig.json",
+      "source_location": "L7",
+      "weight": 1.0
+    },
+    {
+      "source": "extension_tsconfig_paths",
+      "target": "ref",
+      "relation": "extends",
+      "confidence": "EXTRACTED",
+      "source_file": "tsconfig.json",
+      "source_location": "L7",
+      "weight": 1.0,
+      "context": "import"
+    },
+    {
+      "source": "tsconfig_json",
+      "target": "extension_tsconfig_include",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tsconfig.json",
+      "source_location": "L10",
+      "weight": 1.0
+    },
+    {
+      "source": "extension_tsconfig_include",
+      "target": "ref_ts",
+      "relation": "extends",
+      "confidence": "EXTRACTED",
+      "source_file": "tsconfig.json",
+      "source_location": "L10",
+      "weight": 1.0,
+      "context": "import"
+    },
+    {
+      "source": "extension_tsconfig_include",
+      "target": "ref_tsx",
+      "relation": "extends",
+      "confidence": "EXTRACTED",
+      "source_file": "tsconfig.json",
+      "source_location": "L10",
+      "weight": 1.0,
+      "context": "import"
+    },
+    {
+      "source": "wxt_config_ts",
+      "target": "wxt",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "wxt.config.ts",
+      "source_location": "L1",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_background_ts",
+      "target": "src_shared_api_client_ts",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/background.ts",
+      "source_location": "L1",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_background_ts",
+      "target": "shared_api_client_apirequest",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/background.ts",
+      "source_location": "L1",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_background_ts",
+      "target": "src_shared_types_ts",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/background.ts",
+      "source_location": "L2",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_background_ts",
+      "target": "shared_types_extensionmessage",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/background.ts",
+      "source_location": "L2",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_background_ts",
+      "target": "shared_types_extensionresponse",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/background.ts",
+      "source_location": "L2",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_background_ts",
+      "target": "src_shared_settings_ts",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/background.ts",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_background_ts",
+      "target": "shared_settings_getsettings",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/background.ts",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_background_ts",
+      "target": "shared_settings_savesettings",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/background.ts",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_content_index_tsx",
+      "target": "client",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/content/index.tsx",
+      "source_location": "L1",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_content_index_tsx",
+      "target": "src_form_detect_fill_ts",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/content/index.tsx",
+      "source_location": "L2",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_content_index_tsx",
+      "target": "form_detect_fill_installhostclickshield",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/content/index.tsx",
+      "source_location": "L2",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_content_index_tsx",
+      "target": "src_sites_detect_ts",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/content/index.tsx",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_content_index_tsx",
+      "target": "sites_detect_extractjobpagemeta",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/content/index.tsx",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_content_index_tsx",
+      "target": "sites_detect_shouldinjectwidget",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/content/index.tsx",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_content_index_tsx",
+      "target": "src_widget_jobcopilotwidget_tsx",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/content/index.tsx",
+      "source_location": "L4",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_content_index_tsx",
+      "target": "widget_jobcopilotwidget_jobcopilotwidget",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/content/index.tsx",
+      "source_location": "L4",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_content_index_tsx",
+      "target": "d_projects_jobcopilot_apps_extension_src_widget_widget_css",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/content/index.tsx",
+      "source_location": "L5",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_content_index_tsx",
+      "target": "content_index_main",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/content/index.tsx",
+      "source_location": "L21",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_popup_app_tsx",
+      "target": "react",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/popup/App.tsx",
+      "source_location": "L1",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_popup_app_tsx",
+      "target": "src_shared_api_client_ts",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/popup/App.tsx",
+      "source_location": "L2",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_popup_app_tsx",
+      "target": "shared_api_client_apirequest",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/popup/App.tsx",
+      "source_location": "L2",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_popup_app_tsx",
+      "target": "shared_api_client_extensionapierror",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/popup/App.tsx",
+      "source_location": "L2",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_popup_app_tsx",
+      "target": "src_shared_settings_ts",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/popup/App.tsx",
+      "source_location": "L6",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_popup_app_tsx",
+      "target": "shared_settings_getsettings",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/popup/App.tsx",
+      "source_location": "L6",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_popup_app_tsx",
+      "target": "shared_settings_savesettings",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/popup/App.tsx",
+      "source_location": "L6",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_popup_app_tsx",
+      "target": "src_shared_types_ts",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/popup/App.tsx",
+      "source_location": "L7",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_popup_app_tsx",
+      "target": "shared_types_extensionsettings",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/popup/App.tsx",
+      "source_location": "L7",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_popup_app_tsx",
+      "target": "popup_app_app",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/popup/App.tsx",
+      "source_location": "L9",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_popup_main_tsx",
+      "target": "react",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/popup/main.tsx",
+      "source_location": "L1",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_popup_main_tsx",
+      "target": "client",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/popup/main.tsx",
+      "source_location": "L2",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_popup_main_tsx",
+      "target": "entrypoints_popup_app_tsx",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/popup/main.tsx",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_popup_main_tsx",
+      "target": "popup_app_app",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/popup/main.tsx",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "entrypoints_popup_main_tsx",
+      "target": "d_projects_jobcopilot_apps_extension_entrypoints_popup_style_css",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "entrypoints/popup/main.tsx",
+      "source_location": "L4",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "src_shared_types_ts",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L1",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "shared_types_normalizedfield",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L1",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "shared_types_normalizedfieldtype",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L1",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_csspath",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_cleanlabeltext",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L42",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_sanitizefieldlabel",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L47",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_applicationquestionlabel",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L80",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_optionlabelfor",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L109",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_labelfor",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L124",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_iscountrycodecontrol",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L182",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_isphonefield",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L198",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_dedupephonefields",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L206",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_maptype",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L217",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_isourwidget",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L244",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_ispronounfield",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L249",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_isusenameonlycheckbox",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L263",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_apply_overlay_selector",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L268",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_apply_container_selector",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L278",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_elementisdisplayed",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L299",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_inapplysurface",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L308",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_labelorgroupvisible",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L328",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_isvisible",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L351",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_pushopenshadowroots",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L392",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_collectopenshadowroots",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L403",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_islikelyopenoverlay",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L417",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_collectroots",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L427",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_hasopenapplysurface",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L467",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_field_selector",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L473",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_pushfield",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L482",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_findyesnopair",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L495",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_detectcustomyesnotoggles",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L516",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_queryselectoralldeep",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L562",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_scanroot",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L579",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_detectformfields",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L692",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_detectformfieldswithretry",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L703",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_sleep",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L724",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_nextframe",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L728",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_setnativevalue",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L742",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_textfilloutcome",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L766",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_filltextcontrol",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L769",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_islocationfield",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L806",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_findtypeaheadoptions",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L811",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_picktypeaheadmatch",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L840",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_waitfortypeaheadmatch",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L862",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_filllocationtypeahead",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L876",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_fillradiogroup",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L914",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_fillcheckbox",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L958",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_fillresult",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L969",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_fillformfields",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L981",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_emptyfieldaudit",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L1102",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_assistfillscope",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L1108",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_isfieldemptyonpage",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L1111",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_filterfieldsbyfillscope",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L1173",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_auditemptyrequiredfields",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L1182",
+      "weight": 1.0
+    },
+    {
+      "source": "src_form_detect_fill_ts",
+      "target": "form_detect_fill_installhostclickshield",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L1211",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_sanitizefieldlabel",
+      "target": "form_detect_fill_cleanlabeltext",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L48",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_applicationquestionlabel",
+      "target": "form_detect_fill_sanitizefieldlabel",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L90",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_optionlabelfor",
+      "target": "form_detect_fill_cleanlabeltext",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L112",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_labelfor",
+      "target": "form_detect_fill_applicationquestionlabel",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L125",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_labelfor",
+      "target": "form_detect_fill_sanitizefieldlabel",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L132",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_labelorgroupvisible",
+      "target": "form_detect_fill_elementisdisplayed",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L332",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_isvisible",
+      "target": "form_detect_fill_isourwidget",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L352",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_isvisible",
+      "target": "form_detect_fill_inapplysurface",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L366",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_isvisible",
+      "target": "form_detect_fill_labelorgroupvisible",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L366",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_collectopenshadowroots",
+      "target": "form_detect_fill_pushopenshadowroots",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L411",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_islikelyopenoverlay",
+      "target": "form_detect_fill_isourwidget",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L418",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_collectroots",
+      "target": "form_detect_fill_collectopenshadowroots",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L458",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_pushfield",
+      "target": "form_detect_fill_sanitizefieldlabel",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L490",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_detectcustomyesnotoggles",
+      "target": "form_detect_fill_isourwidget",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L529",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_detectcustomyesnotoggles",
+      "target": "form_detect_fill_findyesnopair",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L533",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_detectcustomyesnotoggles",
+      "target": "form_detect_fill_sanitizefieldlabel",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L537",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_detectcustomyesnotoggles",
+      "target": "form_detect_fill_applicationquestionlabel",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L538",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_detectcustomyesnotoggles",
+      "target": "form_detect_fill_ispronounfield",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L544",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_detectcustomyesnotoggles",
+      "target": "form_detect_fill_pushfield",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L550",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_queryselectoralldeep",
+      "target": "form_detect_fill_collectopenshadowroots",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L566",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_scanroot",
+      "target": "form_detect_fill_queryselectoralldeep",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L581",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_scanroot",
+      "target": "form_detect_fill_isvisible",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L587",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_scanroot",
+      "target": "form_detect_fill_maptype",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L588",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_scanroot",
+      "target": "form_detect_fill_labelfor",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L591",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_scanroot",
+      "target": "form_detect_fill_iscountrycodecontrol",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L592",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_scanroot",
+      "target": "form_detect_fill_ispronounfield",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L613",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_scanroot",
+      "target": "form_detect_fill_pushfield",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L617",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_scanroot",
+      "target": "form_detect_fill_optionlabelfor",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L632",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_scanroot",
+      "target": "form_detect_fill_isusenameonlycheckbox",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L638",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_scanroot",
+      "target": "form_detect_fill_csspath",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L642",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_scanroot",
+      "target": "form_detect_fill_detectcustomyesnotoggles",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L688",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_detectformfields",
+      "target": "form_detect_fill_collectroots",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L695",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_detectformfields",
+      "target": "form_detect_fill_scanroot",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L697",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_detectformfields",
+      "target": "form_detect_fill_dedupephonefields",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L699",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_detectformfieldswithretry",
+      "target": "form_detect_fill_detectformfields",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L709",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_detectformfieldswithretry",
+      "target": "form_detect_fill_hasopenapplysurface",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L710",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_filltextcontrol",
+      "target": "form_detect_fill_setnativevalue",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L776",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_filltextcontrol",
+      "target": "form_detect_fill_nextframe",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L777",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_filltextcontrol",
+      "target": "form_detect_fill_sleep",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L781",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_findtypeaheadoptions",
+      "target": "form_detect_fill_isourwidget",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L829",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_picktypeaheadmatch",
+      "target": "form_detect_fill_findtypeaheadoptions",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L841",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_waitfortypeaheadmatch",
+      "target": "form_detect_fill_picktypeaheadmatch",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L869",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_waitfortypeaheadmatch",
+      "target": "form_detect_fill_sleep",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L871",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_filllocationtypeahead",
+      "target": "form_detect_fill_setnativevalue",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L885",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_filllocationtypeahead",
+      "target": "form_detect_fill_nextframe",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L886",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_filllocationtypeahead",
+      "target": "form_detect_fill_sleep",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L891",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_filllocationtypeahead",
+      "target": "form_detect_fill_waitfortypeaheadmatch",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L895",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_fillradiogroup",
+      "target": "form_detect_fill_queryselectoralldeep",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L917",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_fillradiogroup",
+      "target": "form_detect_fill_findyesnopair",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L919",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_fillformfields",
+      "target": "form_detect_fill_fillradiogroup",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L1006",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_fillformfields",
+      "target": "form_detect_fill_queryselectoralldeep",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L1014",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_fillformfields",
+      "target": "form_detect_fill_isourwidget",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L1015",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_fillformfields",
+      "target": "form_detect_fill_fillcheckbox",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L1057",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_fillformfields",
+      "target": "form_detect_fill_islocationfield",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L1076",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_fillformfields",
+      "target": "form_detect_fill_filllocationtypeahead",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L1078",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_fillformfields",
+      "target": "form_detect_fill_filltextcontrol",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L1086",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_isfieldemptyonpage",
+      "target": "form_detect_fill_queryselectoralldeep",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L1117",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_isfieldemptyonpage",
+      "target": "form_detect_fill_findyesnopair",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L1119",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_isfieldemptyonpage",
+      "target": "form_detect_fill_isourwidget",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L1140",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_auditemptyrequiredfields",
+      "target": "form_detect_fill_detectformfields",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L1185",
+      "weight": 1.0
+    },
+    {
+      "source": "form_detect_fill_auditemptyrequiredfields",
+      "target": "form_detect_fill_isfieldemptyonpage",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/form/detect-fill.ts",
+      "source_location": "L1194",
+      "weight": 1.0
+    },
+    {
+      "source": "src_shared_api_client_ts",
+      "target": "src_shared_settings_ts",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/shared/api-client.ts",
+      "source_location": "L1",
+      "weight": 1.0
+    },
+    {
+      "source": "src_shared_api_client_ts",
+      "target": "shared_settings_getsettings",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/shared/api-client.ts",
+      "source_location": "L1",
+      "weight": 1.0
+    },
+    {
+      "source": "src_shared_api_client_ts",
+      "target": "shared_api_client_extensionapierror",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/shared/api-client.ts",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "shared_api_client_extensionapierror",
+      "target": "shared_api_client_extensionapierror_constructor",
+      "relation": "method",
+      "confidence": "EXTRACTED",
+      "source_file": "src/shared/api-client.ts",
+      "source_location": "L4",
+      "weight": 1.0
+    },
+    {
+      "source": "src_shared_api_client_ts",
+      "target": "shared_api_client_apirequest",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/shared/api-client.ts",
+      "source_location": "L13",
+      "weight": 1.0
+    },
+    {
+      "source": "src_shared_messaging_ts",
+      "target": "src_shared_types_ts",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/shared/messaging.ts",
+      "source_location": "L1",
+      "weight": 1.0
+    },
+    {
+      "source": "src_shared_messaging_ts",
+      "target": "shared_types_extensionmessage",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/shared/messaging.ts",
+      "source_location": "L1",
+      "weight": 1.0
+    },
+    {
+      "source": "src_shared_messaging_ts",
+      "target": "shared_types_extensionresponse",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/shared/messaging.ts",
+      "source_location": "L1",
+      "weight": 1.0
+    },
+    {
+      "source": "src_shared_messaging_ts",
+      "target": "shared_messaging_sendmessage",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/shared/messaging.ts",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "src_shared_settings_ts",
+      "target": "src_shared_types_ts",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/shared/settings.ts",
+      "source_location": "L1",
+      "weight": 1.0
+    },
+    {
+      "source": "src_shared_settings_ts",
+      "target": "shared_types_extensionsettings",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/shared/settings.ts",
+      "source_location": "L1",
+      "weight": 1.0
+    },
+    {
+      "source": "src_shared_settings_ts",
+      "target": "shared_settings_default_settings",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/shared/settings.ts",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "src_shared_settings_ts",
+      "target": "shared_settings_getsettings",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/shared/settings.ts",
+      "source_location": "L8",
+      "weight": 1.0
+    },
+    {
+      "source": "src_shared_settings_ts",
+      "target": "shared_settings_savesettings",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/shared/settings.ts",
+      "source_location": "L23",
+      "weight": 1.0
+    },
+    {
+      "source": "src_shared_types_ts",
+      "target": "shared_types_jobsite",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/shared/types.ts",
+      "source_location": "L1",
+      "weight": 1.0
+    },
+    {
+      "source": "src_shared_types_ts",
+      "target": "shared_types_normalizedfieldtype",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/shared/types.ts",
+      "source_location": "L12",
+      "weight": 1.0
+    },
+    {
+      "source": "src_shared_types_ts",
+      "target": "shared_types_normalizedfield",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/shared/types.ts",
+      "source_location": "L26",
+      "weight": 1.0
+    },
+    {
+      "source": "src_shared_types_ts",
+      "target": "shared_types_applyfieldanswer",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/shared/types.ts",
+      "source_location": "L36",
+      "weight": 1.0
+    },
+    {
+      "source": "src_shared_types_ts",
+      "target": "shared_types_applyaisuggestion",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/shared/types.ts",
+      "source_location": "L44",
+      "weight": 1.0
+    },
+    {
+      "source": "src_shared_types_ts",
+      "target": "shared_types_jobpagemeta",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/shared/types.ts",
+      "source_location": "L52",
+      "weight": 1.0
+    },
+    {
+      "source": "src_shared_types_ts",
+      "target": "shared_types_progressstep",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/shared/types.ts",
+      "source_location": "L62",
+      "weight": 1.0
+    },
+    {
+      "source": "src_shared_types_ts",
+      "target": "shared_types_extensionsettings",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/shared/types.ts",
+      "source_location": "L68",
+      "weight": 1.0
+    },
+    {
+      "source": "src_shared_types_ts",
+      "target": "shared_types_mapfieldsresult",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/shared/types.ts",
+      "source_location": "L73",
+      "weight": 1.0
+    },
+    {
+      "source": "src_shared_types_ts",
+      "target": "shared_types_assistsessionview",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/shared/types.ts",
+      "source_location": "L80",
+      "weight": 1.0
+    },
+    {
+      "source": "src_shared_types_ts",
+      "target": "shared_types_extensionmessage",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/shared/types.ts",
+      "source_location": "L92",
+      "weight": 1.0
+    },
+    {
+      "source": "src_shared_types_ts",
+      "target": "shared_types_extensionresponse",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/shared/types.ts",
+      "source_location": "L98",
+      "weight": 1.0
+    },
+    {
+      "source": "src_sites_detect_ts",
+      "target": "src_shared_types_ts",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L1",
+      "weight": 1.0
+    },
+    {
+      "source": "src_sites_detect_ts",
+      "target": "shared_types_jobpagemeta",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L1",
+      "weight": 1.0
+    },
+    {
+      "source": "src_sites_detect_ts",
+      "target": "shared_types_jobsite",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L1",
+      "weight": 1.0
+    },
+    {
+      "source": "src_sites_detect_ts",
+      "target": "sites_detect_textof",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "src_sites_detect_ts",
+      "target": "sites_detect_metacontent",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L8",
+      "weight": 1.0
+    },
+    {
+      "source": "src_sites_detect_ts",
+      "target": "sites_detect_detectsite",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L15",
+      "weight": 1.0
+    },
+    {
+      "source": "src_sites_detect_ts",
+      "target": "sites_detect_sourcelabel",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L49",
+      "weight": 1.0
+    },
+    {
+      "source": "src_sites_detect_ts",
+      "target": "sites_detect_extractlinkedin",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L57",
+      "weight": 1.0
+    },
+    {
+      "source": "src_sites_detect_ts",
+      "target": "sites_detect_extractnaukri",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L79",
+      "weight": 1.0
+    },
+    {
+      "source": "src_sites_detect_ts",
+      "target": "sites_detect_extractindeed",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L114",
+      "weight": 1.0
+    },
+    {
+      "source": "src_sites_detect_ts",
+      "target": "sites_detect_extractgreenhouse",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L126",
+      "weight": 1.0
+    },
+    {
+      "source": "src_sites_detect_ts",
+      "target": "sites_detect_extractlever",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L135",
+      "weight": 1.0
+    },
+    {
+      "source": "src_sites_detect_ts",
+      "target": "sites_detect_extractgeneric",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L144",
+      "weight": 1.0
+    },
+    {
+      "source": "src_sites_detect_ts",
+      "target": "sites_detect_extractjobpagemeta",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L162",
+      "weight": 1.0
+    },
+    {
+      "source": "src_sites_detect_ts",
+      "target": "sites_detect_shouldinjectwidget",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L217",
+      "weight": 1.0
+    },
+    {
+      "source": "src_sites_detect_ts",
+      "target": "sites_detect_mapsitetoapplysource",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L221",
+      "weight": 1.0
+    },
+    {
+      "source": "sites_detect_extractlinkedin",
+      "target": "sites_detect_textof",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L60",
+      "weight": 1.0
+    },
+    {
+      "source": "sites_detect_extractnaukri",
+      "target": "sites_detect_textof",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L81",
+      "weight": 1.0
+    },
+    {
+      "source": "sites_detect_extractindeed",
+      "target": "sites_detect_textof",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L116",
+      "weight": 1.0
+    },
+    {
+      "source": "sites_detect_extractgreenhouse",
+      "target": "sites_detect_textof",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L128",
+      "weight": 1.0
+    },
+    {
+      "source": "sites_detect_extractgreenhouse",
+      "target": "sites_detect_metacontent",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L129",
+      "weight": 1.0
+    },
+    {
+      "source": "sites_detect_extractlever",
+      "target": "sites_detect_textof",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L137",
+      "weight": 1.0
+    },
+    {
+      "source": "sites_detect_extractlever",
+      "target": "sites_detect_metacontent",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L138",
+      "weight": 1.0
+    },
+    {
+      "source": "sites_detect_extractgeneric",
+      "target": "sites_detect_textof",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L146",
+      "weight": 1.0
+    },
+    {
+      "source": "sites_detect_extractgeneric",
+      "target": "sites_detect_metacontent",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L147",
+      "weight": 1.0
+    },
+    {
+      "source": "sites_detect_extractjobpagemeta",
+      "target": "sites_detect_detectsite",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L164",
+      "weight": 1.0
+    },
+    {
+      "source": "sites_detect_extractjobpagemeta",
+      "target": "sites_detect_extractgeneric",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L167",
+      "weight": 1.0
+    },
+    {
+      "source": "sites_detect_extractjobpagemeta",
+      "target": "sites_detect_extractlinkedin",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L176",
+      "weight": 1.0
+    },
+    {
+      "source": "sites_detect_extractjobpagemeta",
+      "target": "sites_detect_extractnaukri",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L179",
+      "weight": 1.0
+    },
+    {
+      "source": "sites_detect_extractjobpagemeta",
+      "target": "sites_detect_extractindeed",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L182",
+      "weight": 1.0
+    },
+    {
+      "source": "sites_detect_extractjobpagemeta",
+      "target": "sites_detect_extractgreenhouse",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L185",
+      "weight": 1.0
+    },
+    {
+      "source": "sites_detect_extractjobpagemeta",
+      "target": "sites_detect_extractlever",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L188",
+      "weight": 1.0
+    },
+    {
+      "source": "sites_detect_extractjobpagemeta",
+      "target": "sites_detect_sourcelabel",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L213",
+      "weight": 1.0
+    },
+    {
+      "source": "sites_detect_shouldinjectwidget",
+      "target": "sites_detect_extractjobpagemeta",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/sites/detect.ts",
+      "source_location": "L218",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "react",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L1",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "src_shared_api_client_ts",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L2",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "shared_api_client_apirequest",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L2",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "src_shared_types_ts",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "shared_types_applyfieldanswer",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "shared_types_assistsessionview",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "shared_types_jobpagemeta",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "shared_types_mapfieldsresult",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "shared_types_normalizedfield",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "shared_types_progressstep",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "src_form_detect_fill_ts",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L11",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "form_detect_fill_detectformfieldswithretry",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L11",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "form_detect_fill_fillformfields",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L11",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "form_detect_fill_auditemptyrequiredfields",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L11",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "form_detect_fill_filterfieldsbyfillscope",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L11",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "form_detect_fill_isfieldemptyonpage",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L11",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "form_detect_fill_assistfillscope",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L11",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "src_sites_detect_ts",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L19",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "sites_detect_extractjobpagemeta",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L19",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "sites_detect_mapsitetoapplysource",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L19",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "widget_jobcopilotwidget_props",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L21",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "widget_jobcopilotwidget_fitinsight",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L28",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "widget_jobcopilotwidget_assiststage",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L36",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "widget_jobcopilotwidget_confidencefor",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L38",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "widget_jobcopilotwidget_isskippablefield",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L44",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "widget_jobcopilotwidget_prioritizefields",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L48",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "widget_jobcopilotwidget_iconurl",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L59",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "widget_jobcopilotwidget_displaylabel",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L68",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "widget_jobcopilotwidget_sourcelabel",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L79",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "widget_jobcopilotwidget_confidenceband",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L86",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "widget_jobcopilotwidget_progresslist",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L101",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "widget_jobcopilotwidget_statussummary",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L120",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "widget_jobcopilotwidget_stagestrip",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L142",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "widget_jobcopilotwidget_fitscorecard",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L176",
+      "weight": 1.0
+    },
+    {
+      "source": "src_widget_jobcopilotwidget_tsx",
+      "target": "widget_jobcopilotwidget_jobcopilotwidget",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L213",
+      "weight": 1.0
+    },
+    {
+      "source": "widget_jobcopilotwidget_assistapply",
+      "target": "sites_detect_mapsitetoapplysource",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L506",
+      "weight": 1.0
+    },
+    {
+      "source": "widget_jobcopilotwidget_assistapply",
+      "target": "form_detect_fill_detectformfieldswithretry",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L519",
+      "weight": 1.0
+    },
+    {
+      "source": "widget_jobcopilotwidget_assistapply",
+      "target": "form_detect_fill_filterfieldsbyfillscope",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L523",
+      "weight": 1.0
+    },
+    {
+      "source": "widget_jobcopilotwidget_mapnextbatch",
+      "target": "form_detect_fill_isfieldemptyonpage",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L588",
+      "weight": 1.0
+    },
+    {
+      "source": "widget_jobcopilotwidget_confirmfill",
+      "target": "shared_api_client_apirequest",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L660",
+      "weight": 1.0
+    },
+    {
+      "source": "widget_jobcopilotwidget_confirmfill",
+      "target": "form_detect_fill_isfieldemptyonpage",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L682",
+      "weight": 1.0
+    },
+    {
+      "source": "widget_jobcopilotwidget_confirmfill",
+      "target": "form_detect_fill_fillformfields",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L706",
+      "weight": 1.0
+    },
+    {
+      "source": "widget_jobcopilotwidget_confirmfill",
+      "target": "form_detect_fill_auditemptyrequiredfields",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/widget/JobCopilotWidget.tsx",
+      "source_location": "L737",
+      "weight": 1.0
+    },
+    {
+      "source": "shared_api_client_apirequest",
+      "target": "shared_settings_getsettings",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "src/shared/api-client.ts",
+      "source_location": "L17",
+      "weight": 1.0
+    }
+  ],
+  "input_tokens": 0,
+  "output_tokens": 0
+}

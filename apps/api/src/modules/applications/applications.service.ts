@@ -1,4 +1,8 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ApplicationEntity } from './application.entity';
@@ -29,28 +33,32 @@ export class ApplicationsService {
     role: string;
     jobLink?: string;
   }) {
+    return (await this.findExistingApplication(args)) !== null;
+  }
+
+  async findExistingApplication(args: {
+    company: string;
+    role: string;
+    jobLink?: string;
+  }) {
     if (args.jobLink?.trim() && !args.jobLink.includes('recommendedjobs#')) {
       const byLink = await this.applicationsRepository.findOne({
         where: { jobLink: args.jobLink.trim() },
       });
-      if (byLink) {
-        return true;
-      }
+      if (byLink) return byLink;
     }
 
     const company = args.company.trim().toLowerCase();
     const role = args.role.trim().toLowerCase();
     if (!company || !role) {
-      return false;
+      return null;
     }
 
-    const matches = await this.applicationsRepository
+    return this.applicationsRepository
       .createQueryBuilder('application')
       .where('LOWER(application.company) = :company', { company })
       .andWhere('LOWER(application.role) = :role', { role })
-      .getCount();
-
-    return matches > 0;
+      .getOne();
   }
 
   async create(dto: CreateApplicationDto) {

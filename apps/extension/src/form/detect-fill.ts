@@ -1,15 +1,14 @@
-import type { NormalizedField, NormalizedFieldType } from '../shared/types';
+import type { NormalizedField, NormalizedFieldType } from "../shared/types";
 
 function cssPath(el: Element): string {
   if (el.id) {
     return `#${CSS.escape(el.id)}`;
   }
-  const name = el.getAttribute('name');
+  const name = el.getAttribute("name");
   const tag = el.tagName.toLowerCase();
   if (name && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement)) {
-    const type =
-      el instanceof HTMLInputElement ? (el.type || 'text').toLowerCase() : tag;
-    if (type === 'radio') {
+    const type = el instanceof HTMLInputElement ? (el.type || "text").toLowerCase() : tag;
+    if (type === "radio") {
       return `${tag}[type="radio"][name="${CSS.escape(name)}"]`;
     }
     return `${tag}[name="${CSS.escape(name)}"]`;
@@ -22,70 +21,63 @@ function cssPath(el: Element): string {
       part += `.${Array.from(node.classList)
         .slice(0, 2)
         .map((c) => CSS.escape(c))
-        .join('.')}`;
+        .join(".")}`;
     }
-    const parent = node.parentElement;
-    if (parent) {
-      const siblings = Array.from(parent.children).filter(
-        (child) => child.tagName === node!.tagName,
-      );
+    const parentElement: Element | null = node.parentElement;
+    if (parentElement) {
+      const siblings = Array.from(parentElement.children).filter((sibling: Element) => sibling.tagName === node!.tagName);
       if (siblings.length > 1) {
         part += `:nth-of-type(${siblings.indexOf(node) + 1})`;
       }
     }
     parts.unshift(part);
-    node = parent;
+    node = parentElement;
   }
-  return parts.join(' > ');
+  return parts.join(" > ");
 }
 
 function cleanLabelText(text: string): string {
-  return text.replace(/\s+/g, ' ').trim().slice(0, 240);
+  return text.replace(/\s+/g, " ").trim().slice(0, 240);
 }
 
 /** Strip intl-phone country dumps and prose that leaked into labels. */
 function sanitizeFieldLabel(raw: string): string {
   let text = cleanLabelText(raw);
-  if (!text) return 'Field';
+  if (!text) return "Field";
 
   // Intl phone widgets concatenate every country into the label.
   const plusCount = (text.match(/\+\d/g) || []).length;
-  if (
-    plusCount >= 2 ||
-    /\+91.*United States|\+1.*United Kingdom|United States\+1/i.test(text)
-  ) {
-    if (/phone|mobile|tel/i.test(text)) return 'Phone';
-    if (/email/i.test(text)) return 'Email';
+  if (plusCount >= 2 || /\+91.*United States|\+1.*United Kingdom|United States\+1/i.test(text)) {
+    if (/phone|mobile|tel/i.test(text)) return "Phone";
+    if (/email/i.test(text)) return "Email";
   }
 
   // "Summary (Optional)Senior Software Engineer with ~6 years..." → Summary
-  const summaryHead = text.match(
-    /^(summary(\s*\(optional\))?|professional\s*summary|about\s*(you|me)|short\s*bio)\b/i,
-  );
+  const summaryHead = text.match(/^(summary(\s*\(optional\))?|professional\s*summary|about\s*(you|me)|short\s*bio)\b/i);
   if (summaryHead) {
-    return summaryHead[1].replace(/\s+/g, ' ').trim();
+    return summaryHead[1].replace(/\s+/g, " ").trim();
   }
 
   // "Phone*+91United..." after partial clean
-  text = text.split(/\+\d{1,3}(?=[A-Z])/).join(' ').replace(/\s+/g, ' ').trim();
+  text = text
+    .split(/\+\d{1,3}(?=[A-Z])/)
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
   if (text.length > 100) {
     const cut = text.slice(0, 100);
     const stop = cut.search(/[.?!]/);
     text = stop > 20 ? cut.slice(0, stop) : cut;
   }
-  return text.slice(0, 120) || 'Field';
+  return text.slice(0, 120) || "Field";
 }
 
 /** Lever / Greenhouse / Ashby / LinkedIn Easy Apply style question wrappers. */
 function applicationQuestionLabel(el: HTMLElement): string | null {
-  const block = el.closest(
-    '.application-question, [class*="application-question"], fieldset, [data-qa*="question"], .form-group, .field, li, [class*="form-field"], .fb-dash-form-element, [class*="fb-dash-form"], .jobs-easy-apply-form-section__grouping, [class*="form-section__grouping"]',
-  );
+  const block = el.closest('.application-question, [class*="application-question"], fieldset, [data-qa*="question"], .form-group, .field, li, [class*="form-field"], .fb-dash-form-element, [class*="fb-dash-form"], .jobs-easy-apply-form-section__grouping, [class*="form-section__grouping"]');
   if (!block) return null;
 
-  const labelEl = block.querySelector(
-    '.application-label, [class*="application-label"], legend, .label, label.question, [class*="question-label"], [class*="field-label"], .fb-dash-form-element__label, [class*="fb-dash-form-element__label"], label',
-  );
+  const labelEl = block.querySelector('.application-label, [class*="application-label"], legend, .label, label.question, [class*="question-label"], [class*="field-label"], .fb-dash-form-element__label, [class*="fb-dash-form-element__label"], label');
   if (labelEl?.textContent) {
     const text = sanitizeFieldLabel(labelEl.textContent);
     if (text && !/^(yes|no)$/i.test(text) && text.length > 2) {
@@ -94,12 +86,8 @@ function applicationQuestionLabel(el: HTMLElement): string | null {
   }
 
   const clone = block.cloneNode(true) as HTMLElement;
-  clone
-    .querySelectorAll(
-      'input, textarea, select, button, .application-answer, [role="listbox"], [class*="dropdown"], [class*="country"]',
-    )
-    .forEach((node) => node.remove());
-  const text = sanitizeFieldLabel(clone.textContent || '');
+  clone.querySelectorAll('input, textarea, select, button, .application-answer, [role="listbox"], [class*="dropdown"], [class*="country"]').forEach((node) => node.remove());
+  const text = sanitizeFieldLabel(clone.textContent || "");
   if (text && text.length > 3 && text.length < 120 && !/^(yes|no)$/i.test(text)) {
     return text;
   }
@@ -107,25 +95,25 @@ function applicationQuestionLabel(el: HTMLElement): string | null {
 }
 
 function optionLabelFor(el: HTMLElement): string {
-  const wrapping = el.closest('label');
+  const wrapping = el.closest("label");
   if (wrapping?.textContent) {
     return cleanLabelText(wrapping.textContent);
   }
-  const id = el.getAttribute('id');
+  const id = el.getAttribute("id");
   if (id) {
     const byFor = document.querySelector(`label[for="${CSS.escape(id)}"]`);
     if (byFor?.textContent) {
       return cleanLabelText(byFor.textContent);
     }
   }
-  return (el.getAttribute('value') || '').trim();
+  return (el.getAttribute("value") || "").trim();
 }
 
 function labelFor(el: HTMLElement): string {
   const question = applicationQuestionLabel(el);
   if (question) return question;
 
-  const id = el.getAttribute('id');
+  const id = el.getAttribute("id");
   if (id) {
     const byFor = document.querySelector(`label[for="${CSS.escape(id)}"]`);
     if (byFor?.textContent) {
@@ -134,19 +122,17 @@ function labelFor(el: HTMLElement): string {
     }
   }
 
-  const wrapping = el.closest('label');
+  const wrapping = el.closest("label");
   if (wrapping?.textContent) {
     const text = sanitizeFieldLabel(wrapping.textContent);
-    if (
-      !(el instanceof HTMLInputElement && (el.type === 'radio' || el.type === 'checkbox'))
-    ) {
+    if (!(el instanceof HTMLInputElement && (el.type === "radio" || el.type === "checkbox"))) {
       return text;
     }
   }
 
-  const aria = el.getAttribute('aria-label');
+  const aria = el.getAttribute("aria-label");
   if (aria) return sanitizeFieldLabel(aria);
-  const labelledBy = el.getAttribute('aria-labelledby');
+  const labelledBy = el.getAttribute("aria-labelledby");
   if (labelledBy) {
     const labelEl = document.getElementById(labelledBy);
     if (labelEl?.textContent) {
@@ -160,27 +146,22 @@ function labelFor(el: HTMLElement): string {
   }
 
   const parentText =
-    el.parentElement?.innerText?.split('\n').map((l) => l.trim()).filter(Boolean) ??
-    [];
-  const questionish = [...parentText]
-    .reverse()
-    .find(
-      (line) =>
-        line.length > 8 &&
-        line.length < 180 &&
-        !/^(save|apply|submit|cancel|next|hi |yes|no)$/i.test(line),
-    );
+    el.parentElement?.innerText
+      ?.split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean) ?? [];
+  const questionish = [...parentText].reverse().find((line) => line.length > 8 && line.length < 180 && !/^(save|apply|submit|cancel|next|hi |yes|no)$/i.test(line));
   if (questionish) return sanitizeFieldLabel(questionish);
 
-  const placeholder = el.getAttribute('placeholder');
+  const placeholder = el.getAttribute("placeholder");
   if (placeholder) return sanitizeFieldLabel(placeholder);
-  const name = el.getAttribute('name');
-  if (name) return sanitizeFieldLabel(name.replace(/[_\[\]]+/g, ' '));
-  return 'Field';
+  const name = el.getAttribute("name");
+  if (name) return sanitizeFieldLabel(name.replace(/[_\[\]]+/g, " "));
+  return "Field";
 }
 
 function isCountryCodeControl(el: HTMLElement, label: string): boolean {
-  const name = (el.getAttribute('name') || '').toLowerCase();
+  const name = (el.getAttribute("name") || "").toLowerCase();
   const hay = `${label} ${name} ${el.className}`;
   if (/country.?code|dial.?code|phone.?country|calling.?code/i.test(hay)) {
     return true;
@@ -196,84 +177,65 @@ function isCountryCodeControl(el: HTMLElement, label: string): boolean {
 }
 
 function isPhoneField(field: NormalizedField): boolean {
-  return (
-    field.type === 'phone' ||
-    /^(phone|mobile|tel)\b/i.test(field.label) ||
-    /phone|mobile|tel/i.test(field.name ?? '')
-  );
+  return field.type === "phone" || /^(phone|mobile|tel)\b/i.test(field.label) || /phone|mobile|tel/i.test(field.name ?? "");
 }
 
 function dedupePhoneFields(fields: NormalizedField[]): NormalizedField[] {
   const phones = fields.filter((field) => isPhoneField(field));
   if (phones.length <= 1) return fields;
-  const keep =
-    phones.find((field) => field.type === 'phone') ||
-    phones.find((field) => /tel|phone|mobile/i.test(field.name ?? '')) ||
-    phones[0];
+  const keep = phones.find((field) => field.type === "phone") || phones.find((field) => /tel|phone|mobile/i.test(field.name ?? "")) || phones[0];
   const drop = new Set(phones.filter((field) => field !== keep).map((f) => f.id));
   return fields.filter((field) => !drop.has(field.id));
 }
 
 function mapType(el: HTMLElement): NormalizedFieldType {
-  if (el instanceof HTMLTextAreaElement) return 'textarea';
-  if (el instanceof HTMLSelectElement) return 'select';
+  const role = el.getAttribute("role");
+  if (role === "combobox" || role === "listbox") return "select";
+  if (role === "radio") return "radio";
+  if (role === "checkbox") return "checkbox";
+  if (el instanceof HTMLTextAreaElement) return "textarea";
+  if (el instanceof HTMLSelectElement) return "select";
   if (el instanceof HTMLInputElement) {
-    const t = (el.type || 'text').toLowerCase();
-    if (t === 'email') return 'email';
-    if (t === 'tel') return 'phone';
-    if (t === 'number') return 'number';
-    if (t === 'date') return 'date';
-    if (t === 'file') return 'file';
-    if (t === 'checkbox') return 'checkbox';
-    if (t === 'radio') return 'radio';
-    if (t === 'password') return 'password';
-    if (t === 'submit' || t === 'button' || t === 'image' || t === 'reset') {
-      return 'unknown';
+    const t = (el.type || "text").toLowerCase();
+    if (t === "email") return "email";
+    if (t === "tel") return "phone";
+    if (t === "number") return "number";
+    if (t === "date") return "date";
+    if (t === "file") return "file";
+    if (t === "checkbox") return "checkbox";
+    if (t === "radio") return "radio";
+    if (t === "password") return "password";
+    if (t === "submit" || t === "button" || t === "image" || t === "reset") {
+      return "unknown";
     }
-    return 'text';
+    return "text";
   }
-  if (el.getAttribute('role') === 'textbox' || el.isContentEditable) {
-    return 'textarea';
+  if (role === "textbox" || el.isContentEditable) {
+    return "textarea";
   }
-  if (el.getAttribute('role') === 'combobox' || el.getAttribute('role') === 'listbox') {
-    return 'select';
-  }
-  return 'unknown';
+  return "unknown";
 }
 
 function isOurWidget(el: Element): boolean {
-  return Boolean(el.closest('#jobcopilot-root, [data-jobcopilot-widget]'));
+  return Boolean(el.closest("#jobcopilot-root, [data-jobcopilot-widget]"));
 }
 
 /** Pronoun grids: skip all options except "Use name only". */
 function isPronounField(label: string, option?: string): boolean {
-  const opt = (option || '').trim();
+  const opt = (option || "").trim();
   if (/use\s*name\s*only/i.test(opt) || /use\s*name\s*only/i.test(label)) {
     return false; // keep — we map this checkbox
   }
   const hay = `${label} ${opt}`.toLowerCase();
-  return (
-    /\bpronoun/i.test(hay) ||
-    /^(he\/him|she\/her|they\/them|xe\/xem|ze\/zir|ey\/em|hir\/hir|fae\/faer|hu\/hu|custom)$/i.test(
-      opt,
-    )
-  );
+  return /\bpronoun/i.test(hay) || /^(he\/him|she\/her|they\/them|xe\/xem|ze\/zir|ey\/em|hir\/hir|fae\/faer|hu\/hu|custom)$/i.test(opt);
 }
 
 function isUseNameOnlyCheckbox(label: string, option?: string): boolean {
-  return /use\s*name\s*only/i.test(`${label} ${option ?? ''}`);
+  return /use\s*name\s*only/i.test(`${label} ${option ?? ""}`);
 }
 
 /** Surfaces where ATS / Easy Apply host the live questions. */
-const APPLY_OVERLAY_SELECTOR = [
-  '.jobs-easy-apply-modal',
-  '.jobs-easy-apply-content',
-  '[class*="jobs-easy-apply" i]',
-  '[class*="easy-apply" i]',
-  '[class*="EasyApply" i]',
-  '[aria-modal="true"]',
-  '[role="dialog"]',
-].join(', ');
+const APPLY_OVERLAY_SELECTOR = [".jobs-easy-apply-modal", ".jobs-easy-apply-content", '[class*="jobs-easy-apply" i]', '[class*="easy-apply" i]', '[class*="EasyApply" i]', '[aria-modal="true"]', '[role="dialog"]'].join(", ");
 
 const APPLY_CONTAINER_SELECTOR = [
   APPLY_OVERLAY_SELECTOR,
@@ -285,21 +247,21 @@ const APPLY_CONTAINER_SELECTOR = [
   '[class*="Chatbot" i]',
   '[class*="questionnaire" i]',
   '[class*="apply" i]',
-  'form',
+  "form",
   '[role="complementary"]',
-  'aside',
-  '.application-form',
-  '#application-form',
-  '.fb-dash-form-element',
+  "aside",
+  ".application-form",
+  "#application-form",
+  ".fb-dash-form-element",
   '[class*="fb-dash-form" i]',
-  '.jobs-easy-apply-form-section__grouping',
+  ".jobs-easy-apply-form-section__grouping",
   '[class*="form-section__grouping" i]',
-].join(', ');
+].join(", ");
 
 function elementIsDisplayed(el: HTMLElement): boolean {
   const style = window.getComputedStyle(el);
-  if (style.display === 'none' || style.visibility === 'hidden') return false;
-  if (el.getAttribute('aria-hidden') === 'true') return false;
+  if (style.display === "none" || style.visibility === "hidden") return false;
+  if (el.getAttribute("aria-hidden") === "true") return false;
   const rects = el.getClientRects();
   return rects.length > 0 && rects[0].width > 0 && rects[0].height > 0;
 }
@@ -315,50 +277,32 @@ function inApplySurface(el: Element): boolean {
         '[class*="Modal" i]',
         '[class*="chatbot" i]',
         '[class*="questionnaire" i]',
-        '.application-form',
-        '#application-form',
-        'details[open]',
+        ".application-form",
+        "#application-form",
+        "details[open]",
         '[class*="accordion" i][aria-expanded="true"]',
         '[class*="Accordion" i][aria-expanded="true"]',
-      ].join(', '),
+      ].join(", "),
     ),
   );
 }
 
 function labelOrGroupVisible(el: HTMLElement): boolean {
-  const label =
-    el.closest('label') ||
-    (el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null);
+  const label = el.closest("label") || (el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null);
   if (label instanceof HTMLElement && elementIsDisplayed(label)) return true;
 
-  const group = el.closest(
-    [
-      'fieldset',
-      '.fb-dash-form-element',
-      '[class*="fb-dash-form" i]',
-      '.jobs-easy-apply-form-section__grouping',
-      '[class*="form-section__grouping" i]',
-      '.application-question',
-      '[class*="application-question"]',
-      '[class*="form-field"]',
-      '.form-group',
-      'li',
-    ].join(', '),
-  );
+  const group = el.closest(["fieldset", ".fb-dash-form-element", '[class*="fb-dash-form" i]', ".jobs-easy-apply-form-section__grouping", '[class*="form-section__grouping" i]', ".application-question", '[class*="application-question"]', '[class*="form-field"]', ".form-group", "li"].join(", "));
   return group instanceof HTMLElement && elementIsDisplayed(group);
 }
 
 function isVisible(el: HTMLElement): boolean {
   if (isOurWidget(el)) return false;
-  if (el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true') {
+  if (el.hasAttribute("disabled") || el.getAttribute("aria-disabled") === "true") {
     return false;
   }
 
   const style = window.getComputedStyle(el);
-  const hiddenByCss =
-    style.display === 'none' ||
-    style.visibility === 'hidden' ||
-    el.getAttribute('aria-hidden') === 'true';
+  const hiddenByCss = style.display === "none" || style.visibility === "hidden" || el.getAttribute("aria-hidden") === "true";
 
   if (hiddenByCss) {
     // LinkedIn / ATS often nest live controls under aria-hidden wrappers while
@@ -369,11 +313,11 @@ function isVisible(el: HTMLElement): boolean {
   }
 
   // Native radios/checkboxes are often visually tiny or opacity-styled — still fillable.
-  if (el instanceof HTMLInputElement && (el.type === 'radio' || el.type === 'checkbox')) {
+  if (el instanceof HTMLInputElement && (el.type === "radio" || el.type === "checkbox")) {
     const rects = el.getClientRects();
     if (!rects.length) {
       if (labelOrGroupVisible(el)) return true;
-      return el.offsetParent !== null || style.position === 'fixed';
+      return el.offsetParent !== null || style.position === "fixed";
     }
     return true;
   }
@@ -383,7 +327,7 @@ function isVisible(el: HTMLElement): boolean {
     return true;
   }
 
-  if (style.opacity === '0') return false;
+  if (style.opacity === "0") return false;
   const rects = el.getClientRects();
   if (!rects.length) return false;
   return rects[0].width >= 2 && rects[0].height >= 2;
@@ -393,7 +337,7 @@ function pushOpenShadowRoots(host: Element, into: ParentNode[]) {
   const root = host.shadowRoot;
   if (!root) return;
   into.push(root);
-  for (const nested of Array.from(root.querySelectorAll('*'))) {
+  for (const nested of Array.from(root.querySelectorAll("*"))) {
     if (nested instanceof Element && nested.shadowRoot) {
       pushOpenShadowRoots(nested, into);
     }
@@ -402,11 +346,8 @@ function pushOpenShadowRoots(host: Element, into: ParentNode[]) {
 
 function collectOpenShadowRoots(from: ParentNode): ParentNode[] {
   const roots: ParentNode[] = [];
-  const scope =
-    from instanceof Document || from instanceof ShadowRoot || from instanceof Element
-      ? from
-      : document;
-  for (const el of Array.from(scope.querySelectorAll('*'))) {
+  const scope = from instanceof Document || from instanceof ShadowRoot || from instanceof Element ? from : document;
+  for (const el of Array.from(scope.querySelectorAll("*"))) {
     if (el instanceof Element && el.shadowRoot) {
       pushOpenShadowRoots(el, roots);
     }
@@ -416,38 +357,24 @@ function collectOpenShadowRoots(from: ParentNode): ParentNode[] {
 
 function isLikelyOpenOverlay(node: Element): boolean {
   if (!(node instanceof HTMLElement) || isOurWidget(node)) return false;
-  if (node.getAttribute('aria-hidden') === 'true') return false;
+  if (node.getAttribute("aria-hidden") === "true") return false;
   const style = window.getComputedStyle(node);
-  if (style.display === 'none' || style.visibility === 'hidden') return false;
+  if (style.display === "none" || style.visibility === "hidden") return false;
   // Prefer overlays that actually paint something (modals / drawers).
   const rect = node.getBoundingClientRect();
   return rect.width >= 80 && rect.height >= 80;
 }
 
 function collectRoots(): ParentNode[] {
-  const easyApply = Array.from(
-    document.querySelectorAll(
-      [
-        '.jobs-easy-apply-modal',
-        '.jobs-easy-apply-content',
-        '[class*="jobs-easy-apply" i]',
-        '[class*="easy-apply" i]',
-        '[class*="EasyApply" i]',
-      ].join(', '),
-    ),
-  ).filter(isLikelyOpenOverlay);
+  const easyApply = Array.from(document.querySelectorAll([".jobs-easy-apply-modal", ".jobs-easy-apply-content", '[class*="jobs-easy-apply" i]', '[class*="easy-apply" i]', '[class*="EasyApply" i]'].join(", "))).filter(isLikelyOpenOverlay);
 
-  const dialogs = Array.from(
-    document.querySelectorAll('[aria-modal="true"], [role="dialog"]'),
-  ).filter(isLikelyOpenOverlay);
+  const dialogs = Array.from(document.querySelectorAll('[aria-modal="true"], [role="dialog"]')).filter(isLikelyOpenOverlay);
 
   // Prefer Easy Apply surfaces; otherwise any open dialog/modal.
   const preferApplyOnly = easyApply.length ? easyApply : dialogs;
 
   // When Easy Apply / a dialog is open, scope to it so job-search chrome is ignored.
-  const primary: ParentNode[] = preferApplyOnly.length
-    ? preferApplyOnly
-    : [document, ...Array.from(document.querySelectorAll(APPLY_CONTAINER_SELECTOR))];
+  const primary: ParentNode[] = preferApplyOnly.length ? preferApplyOnly : [document, ...Array.from(document.querySelectorAll(APPLY_CONTAINER_SELECTOR))];
 
   const roots: ParentNode[] = [];
   const seen = new Set<ParentNode>();
@@ -465,25 +392,12 @@ function collectRoots(): ParentNode[] {
 }
 
 export function hasOpenApplySurface(): boolean {
-  return Array.from(document.querySelectorAll(APPLY_OVERLAY_SELECTOR)).some(
-    isLikelyOpenOverlay,
-  );
+  return Array.from(document.querySelectorAll(APPLY_OVERLAY_SELECTOR)).some(isLikelyOpenOverlay);
 }
 
-const FIELD_SELECTOR = [
-  'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"])',
-  'textarea',
-  'select',
-  '[contenteditable="true"]',
-  '[role="textbox"]',
-  '[role="combobox"]',
-].join(', ');
+const FIELD_SELECTOR = ['input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"])', "textarea", "select", '[contenteditable="true"]', '[role="textbox"]', '[role="combobox"]', '[role="radio"]', '[role="checkbox"]'].join(", ");
 
-function pushField(
-  fields: NormalizedField[],
-  index: number,
-  partial: Omit<NormalizedField, 'id'>,
-): number {
+function pushField(fields: NormalizedField[], index: number, partial: Omit<NormalizedField, "id">): number {
   fields.push({
     ...partial,
     id: `field-${index}`,
@@ -493,31 +407,19 @@ function pushField(
 }
 
 function findYesNoPair(block: Element): { yes: HTMLElement; no: HTMLElement } | null {
-  const clickables = Array.from(
-    block.querySelectorAll<HTMLElement>(
-      'button, [role="button"], [role="radio"], [role="checkbox"], label, span[tabindex], div[tabindex], a',
-    ),
-  ).filter((node) => !isOurWidget(node) && isVisible(node));
+  const clickables = Array.from(block.querySelectorAll<HTMLElement>('button, [role="button"], [role="radio"], [role="checkbox"], label, span[tabindex], div[tabindex], a')).filter((node) => !isOurWidget(node) && isVisible(node));
 
-  const yes = clickables.find((node) =>
-    /^(yes|y)$/i.test((node.textContent || '').trim()),
-  );
-  const no = clickables.find((node) =>
-    /^(no|n)$/i.test((node.textContent || '').trim()),
-  );
+  const yes = clickables.find((node) => /^(yes|y)$/i.test((node.textContent || "").trim()));
+  const no = clickables.find((node) => /^(no|n)$/i.test((node.textContent || "").trim()));
   if (!yes || !no || yes === no) return null;
   // Avoid treating submit rows as yes/no.
-  if (/submit|apply|save|continue/i.test((yes.textContent || '') + (no.textContent || ''))) {
+  if (/submit|apply|save|continue/i.test((yes.textContent || "") + (no.textContent || ""))) {
     return null;
   }
   return { yes, no };
 }
 
-function detectCustomYesNoToggles(
-  root: ParentNode,
-  fields: NormalizedField[],
-  indexStart: number,
-): number {
+function detectCustomYesNoToggles(root: ParentNode, fields: NormalizedField[], indexStart: number): number {
   let index = indexStart;
   const blocks = Array.from(
     (root as ParentNode & { querySelectorAll: typeof document.querySelectorAll }).querySelectorAll(
@@ -533,36 +435,27 @@ function detectCustomYesNoToggles(
     const pair = findYesNoPair(block);
     if (!pair) continue;
 
-    const label =
-      sanitizeFieldLabel(
-        applicationQuestionLabel(pair.yes) ||
-          block.querySelector('.application-label, legend, label, [class*="label"]')
-            ?.textContent ||
-          'Yes / No question',
-      ) || 'Yes / No question';
+    const label = sanitizeFieldLabel(applicationQuestionLabel(pair.yes) || block.querySelector('.application-label, legend, label, [class*="label"]')?.textContent || "Yes / No question") || "Yes / No question";
 
     if (isPronounField(label)) continue;
-    if (fields.some((f) => f.label === label && f.type === 'radio')) continue;
+    if (fields.some((f) => f.label === label && f.type === "radio")) continue;
 
     const marker = `jc-yesno-${index}`;
-    block.setAttribute('data-jc-yesno', marker);
+    block.setAttribute("data-jc-yesno", marker);
 
     index = pushField(fields, index, {
       name: undefined,
       selector: `[data-jc-yesno="${marker}"]`,
-      type: 'radio',
+      type: "radio",
       label,
       required: /\*/.test(label) || /required/i.test(block.className),
-      options: ['Yes', 'No'],
+      options: ["Yes", "No"],
     });
   }
   return index;
 }
 
-function querySelectorAllDeep(
-  selector: string,
-  from: ParentNode = document,
-): HTMLElement[] {
+function querySelectorAllDeep(selector: string, from: ParentNode = document): HTMLElement[] {
   const roots: ParentNode[] = [from, ...collectOpenShadowRoots(from)];
   const found: HTMLElement[] = [];
   const seen = new Set<Element>();
@@ -580,13 +473,14 @@ function scanRoot(root: ParentNode, fields: NormalizedField[], indexStart: numbe
   let index = indexStart;
   const nodes = querySelectorAllDeep(FIELD_SELECTOR, root);
   const seenRadioNames = new Set<string>();
+  const seenCustomRadioGroups = new Set<Element>();
   const seenElements = new WeakSet<Element>();
 
   for (const el of nodes) {
     if (seenElements.has(el)) continue;
     if (!isVisible(el)) continue;
     const type = mapType(el);
-    if (type === 'password' || type === 'unknown') continue;
+    if (type === "password" || type === "unknown") continue;
 
     const earlyLabel = labelFor(el);
     if (isCountryCodeControl(el, earlyLabel)) {
@@ -595,40 +489,63 @@ function scanRoot(root: ParentNode, fields: NormalizedField[], indexStart: numbe
     }
 
     // Group radios by name into one field with Yes/No (or other) options.
-    if (el instanceof HTMLInputElement && el.type === 'radio') {
-      const name = el.getAttribute('name');
+    if (el instanceof HTMLInputElement && el.type === "radio") {
+      const name = el.getAttribute("name");
       if (!name || seenRadioNames.has(name)) continue;
       seenRadioNames.add(name);
 
-      const group = querySelectorAllDeep(
-        `input[type="radio"][name="${CSS.escape(name)}"]`,
-        root,
-      ).filter((node): node is HTMLInputElement => node instanceof HTMLInputElement);
+      const group = querySelectorAllDeep(`input[type="radio"][name="${CSS.escape(name)}"]`, root).filter((node): node is HTMLInputElement => node instanceof HTMLInputElement);
       group.forEach((node) => seenElements.add(node));
 
-      const options = group
-        .map((node) => optionLabelFor(node) || node.value)
-        .filter(Boolean);
+      const options = group.map((node) => optionLabelFor(node) || node.value).filter(Boolean);
       const label = labelFor(el);
-      if (isPronounField(label, options.join(' '))) {
+      if (isPronounField(label, options.join(" "))) {
         continue;
       }
 
       index = pushField(fields, index, {
         name,
         selector: `input[type="radio"][name="${CSS.escape(name)}"]`,
-        type: 'radio',
+        type: "radio",
         label,
-        required:
-          el.hasAttribute('required') ||
-          el.getAttribute('aria-required') === 'true' ||
-          /\*/.test(label),
+        required: el.hasAttribute("required") || el.getAttribute("aria-required") === "true" || /\*/.test(label),
         options,
       });
       continue;
     }
 
-    if (el instanceof HTMLInputElement && el.type === 'checkbox') {
+    if (el.getAttribute("role") === "radio") {
+      const group = el.closest('[role="radiogroup"]') ?? el.parentElement;
+      if (!group || seenCustomRadioGroups.has(group)) continue;
+      seenCustomRadioGroups.add(group);
+      const marker = `jc-radiogroup-${index}`;
+      group.setAttribute("data-jc-radiogroup", marker);
+      const options = Array.from(group.querySelectorAll<HTMLElement>('[role="radio"]'))
+        .map((option) => option.getAttribute("aria-label") || option.innerText || "")
+        .map((option) => option.trim())
+        .filter(Boolean);
+      const label =
+        group.getAttribute("aria-label") ||
+        group
+          .getAttribute("aria-labelledby")
+          ?.split(/\s+/)
+          .map((id) => document.getElementById(id)?.textContent || "")
+          .join(" ") ||
+        labelFor(el);
+      if (isPronounField(label, options.join(" "))) continue;
+      Array.from(group.querySelectorAll('[role="radio"]')).forEach((radio) => seenElements.add(radio));
+      index = pushField(fields, index, {
+        name: undefined,
+        selector: `[data-jc-radiogroup="${marker}"] [role="radio"]`,
+        type: "radio",
+        label,
+        required: group.getAttribute("aria-required") === "true" || /\*/.test(label),
+        options,
+      });
+      continue;
+    }
+
+    if (el instanceof HTMLInputElement && el.type === "checkbox") {
       const option = optionLabelFor(el);
       const label = labelFor(el);
       if (isPronounField(label, option)) {
@@ -638,12 +555,12 @@ function scanRoot(root: ParentNode, fields: NormalizedField[], indexStart: numbe
       if (isUseNameOnlyCheckbox(label, option)) {
         seenElements.add(el);
         index = pushField(fields, index, {
-          name: el.getAttribute('name') ?? undefined,
+          name: el.getAttribute("name") ?? undefined,
           selector: cssPath(el),
-          type: 'checkbox',
-          label: 'Use name only',
+          type: "checkbox",
+          label: "Use name only",
           required: false,
-          options: ['Yes', 'No'],
+          options: ["Yes", "No"],
         });
         continue;
       }
@@ -663,11 +580,8 @@ function scanRoot(root: ParentNode, fields: NormalizedField[], indexStart: numbe
 
     seenElements.add(el);
     const label = labelFor(el);
-    const name = el.getAttribute('name') ?? undefined;
-    const required =
-      el.hasAttribute('required') ||
-      el.getAttribute('aria-required') === 'true' ||
-      /\*/.test(label);
+    const name = el.getAttribute("name") ?? undefined;
+    const required = el.hasAttribute("required") || el.getAttribute("aria-required") === "true" || /\*/.test(label);
     const options =
       el instanceof HTMLSelectElement
         ? Array.from(el.options)
@@ -700,10 +614,7 @@ export function detectFormFields(): NormalizedField[] {
 }
 
 /** Retry detection while drawers/chat apply panels animate in. */
-export async function detectFormFieldsWithRetry(
-  attempts = 5,
-  delayMs = 200,
-): Promise<NormalizedField[]> {
+export async function detectFormFieldsWithRetry(attempts = 5, delayMs = 200): Promise<NormalizedField[]> {
   let last: NormalizedField[] = [];
   for (let i = 0; i < attempts; i += 1) {
     last = detectFormFields();
@@ -727,7 +638,7 @@ function sleep(ms: number) {
 
 function nextFrame(): Promise<void> {
   return new Promise((resolve) => {
-    if (typeof requestAnimationFrame === 'function') {
+    if (typeof requestAnimationFrame === "function") {
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {
           resolve();
@@ -740,25 +651,22 @@ function nextFrame(): Promise<void> {
 }
 
 function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
-  const proto =
-    el instanceof HTMLTextAreaElement
-      ? HTMLTextAreaElement.prototype
-      : HTMLInputElement.prototype;
-  const nativeSetter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  const nativeSetter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
   nativeSetter?.call(el, value);
   el.value = value;
-  el.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
-  el.dispatchEvent(new Event('change', { bubbles: true, cancelable: true }));
+  el.dispatchEvent(new Event("input", { bubbles: true, cancelable: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true, cancelable: true }));
   el.dispatchEvent(
-    new InputEvent('input', {
+    new InputEvent("input", {
       bubbles: true,
       cancelable: true,
       data: value,
-      inputType: 'insertText',
+      inputType: "insertText",
     }),
   );
-  el.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Unidentified' }));
-  el.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: 'Unidentified' }));
+  el.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Unidentified" }));
+  el.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "Unidentified" }));
 }
 
 const CHAR_FALLBACK_CAP = 80;
@@ -766,27 +674,24 @@ const CHAR_FALLBACK_CAP = 80;
 type TextFillOutcome = { ok: boolean; usedFallback: boolean; fallbackChars: number };
 
 /** Stronger fill for React/Lever controlled inputs; returns whether value stuck. */
-async function fillTextControl(
-  el: HTMLInputElement | HTMLTextAreaElement,
-  value: string,
-): Promise<TextFillOutcome> {
+async function fillTextControl(el: HTMLInputElement | HTMLTextAreaElement, value: string): Promise<TextFillOutcome> {
   el.focus();
   el.click();
   // Clear first so autofill does not win.
-  setNativeValue(el, '');
+  setNativeValue(el, "");
   await nextFrame();
   setNativeValue(el, value);
   await nextFrame();
   // Brief yield so React can commit before we verify.
   await sleep(10);
 
-  if ((el.value || '').trim() === value.trim()) {
+  if ((el.value || "").trim() === value.trim()) {
     return { ok: true, usedFallback: false, fallbackChars: 0 };
   }
 
   // Character-by-character fallback for stubborn controlled inputs.
   // Cap typed length so long cover letters do not take seconds; then bulk-set rest.
-  setNativeValue(el, '');
+  setNativeValue(el, "");
   const typedLen = Math.min(value.length, CHAR_FALLBACK_CAP);
   for (let i = 0; i < typedLen; i += 1) {
     setNativeValue(el, value.slice(0, i + 1));
@@ -796,15 +701,13 @@ async function fillTextControl(
     setNativeValue(el, value);
   }
   el.blur();
-  el.dispatchEvent(new Event('change', { bubbles: true }));
-  const ok =
-    (el.value || '').trim() === value.trim() ||
-    (el.value || '').includes(value.slice(0, 8));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+  const ok = (el.value || "").trim() === value.trim() || (el.value || "").includes(value.slice(0, 8));
   return { ok, usedFallback: true, fallbackChars: typedLen };
 }
 
 function isLocationField(meta?: NormalizedField, el?: HTMLElement): boolean {
-  const label = `${meta?.label ?? ''} ${meta?.name ?? ''} ${el?.getAttribute('name') ?? ''} ${el?.getAttribute('placeholder') ?? ''}`.toLowerCase();
+  const label = `${meta?.label ?? ""} ${meta?.name ?? ""} ${el?.getAttribute("name") ?? ""} ${el?.getAttribute("placeholder") ?? ""}`.toLowerCase();
   return /location|city|where.*based|current\s*location/i.test(label);
 }
 
@@ -812,7 +715,7 @@ function findTypeaheadOptions(): HTMLElement[] {
   const selectors = [
     '[role="option"]',
     '[role="listbox"] [role="option"]',
-    '.pac-item',
+    ".pac-item",
     '[class*="dropdown"] li',
     '[class*="Dropdown"] li',
     '[class*="location"] li',
@@ -827,7 +730,7 @@ function findTypeaheadOptions(): HTMLElement[] {
   for (const selector of selectors) {
     for (const node of Array.from(document.querySelectorAll<HTMLElement>(selector))) {
       if (isOurWidget(node)) continue;
-      const text = (node.textContent || '').trim();
+      const text = (node.textContent || "").trim();
       if (text.length < 2 || text.length > 120) continue;
       const rects = node.getClientRects();
       if (!rects.length || rects[0].height < 1) continue;
@@ -841,29 +744,10 @@ function pickTypeaheadMatch(query: string): HTMLElement | null {
   const options = findTypeaheadOptions();
   if (!options.length) return null;
   const needle = query.toLowerCase();
-  return (
-    options.find((opt) =>
-      (opt.textContent || '').toLowerCase().includes(needle),
-    ) ||
-    options.find((opt) =>
-      needle
-        .split(/\s+/)
-        .some(
-          (part) =>
-            part.length > 2 &&
-            (opt.textContent || '').toLowerCase().includes(part),
-        ),
-    ) ||
-    options[0] ||
-    null
-  );
+  return options.find((opt) => (opt.textContent || "").toLowerCase().includes(needle)) || options.find((opt) => needle.split(/\s+/).some((part) => part.length > 2 && (opt.textContent || "").toLowerCase().includes(part))) || options[0] || null;
 }
 
-async function waitForTypeaheadMatch(
-  query: string,
-  timeoutMs = 400,
-  intervalMs = 40,
-): Promise<HTMLElement | null> {
+async function waitForTypeaheadMatch(query: string, timeoutMs = 400, intervalMs = 40): Promise<HTMLElement | null> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const match = pickTypeaheadMatch(query);
@@ -873,16 +757,13 @@ async function waitForTypeaheadMatch(
   return pickTypeaheadMatch(query);
 }
 
-async function fillLocationTypeahead(
-  el: HTMLInputElement | HTMLTextAreaElement,
-  value: string,
-): Promise<boolean> {
+async function fillLocationTypeahead(el: HTMLInputElement | HTMLTextAreaElement, value: string): Promise<boolean> {
   // Prefer a city-ish query Lever can resolve (e.g. "Pune" from "Pune, India").
-  const query = value.split(',')[0]?.trim() || value.trim();
+  const query = value.split(",")[0]?.trim() || value.trim();
   const chunk = 3;
   el.focus();
   el.click();
-  setNativeValue(el, '');
+  setNativeValue(el, "");
   await nextFrame();
 
   // Type in short chunks (faster than per-char) to trigger autocomplete.
@@ -895,64 +776,94 @@ async function fillLocationTypeahead(
   const match = await waitForTypeaheadMatch(query);
 
   if (match) {
-    match.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    match.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     match.click();
     await sleep(50);
-    el.dispatchEvent(new Event('change', { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
     return true;
   }
 
   // Fallback: commit typed value with Enter.
   setNativeValue(el, value);
-  el.dispatchEvent(
-    new KeyboardEvent('keydown', { bubbles: true, key: 'Enter', code: 'Enter' }),
-  );
+  el.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter", code: "Enter" }));
   el.blur();
-  return (el.value || '').trim().length > 0;
+  return (el.value || "").trim().length > 0;
 }
 
 function fillRadioGroup(nameSelector: string, value: string): boolean {
   // Custom Yes/No toggle containers marked during detection.
-  if (nameSelector.includes('data-jc-yesno')) {
+  if (nameSelector.includes("data-jc-yesno")) {
     const root = querySelectorAllDeep(nameSelector)[0] ?? null;
     if (!root) return false;
     const pair = findYesNoPair(root);
     if (!pair) return false;
     const target = /^(yes|y|true|1)$/i.test(value.trim()) ? pair.yes : pair.no;
     target.click();
-    target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-    target.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-    target.dispatchEvent(new Event('change', { bubbles: true }));
+    target.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    target.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    target.dispatchEvent(new Event("change", { bubbles: true }));
     return true;
   }
 
-  const radios = querySelectorAllDeep(nameSelector).filter(
-    (node): node is HTMLInputElement => node instanceof HTMLInputElement,
-  );
+  const controls = querySelectorAllDeep(nameSelector);
+  const customRadios = controls.filter((node) => node.getAttribute("role") === "radio");
+  if (customRadios.length) {
+    const normalizedValue = value.trim().toLowerCase();
+    const match = customRadios.find((radio) => {
+      const option = (radio.getAttribute("aria-label") || radio.innerText || "").toLowerCase().trim();
+      return option === normalizedValue || option.includes(normalizedValue) || normalizedValue.includes(option);
+    });
+    if (!match) return false;
+    match.click();
+    match.dispatchEvent(new Event("input", { bubbles: true }));
+    match.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  }
+
+  const radios = controls.filter((node): node is HTMLInputElement => node instanceof HTMLInputElement);
   if (!radios.length) return false;
 
   const normalized = value.trim().toLowerCase();
   const match =
     radios.find((radio) => {
       const opt = optionLabelFor(radio).toLowerCase();
-      const val = (radio.value || '').toLowerCase();
-      return (
-        opt === normalized ||
-        val === normalized ||
-        opt.includes(normalized) ||
-        normalized.includes(opt) ||
-        (normalized === 'no' && (val === 'false' || opt === 'no')) ||
-        (normalized === 'yes' && (val === 'true' || opt === 'yes'))
-      );
+      const val = (radio.value || "").toLowerCase();
+      return opt === normalized || val === normalized || opt.includes(normalized) || normalized.includes(opt) || (normalized === "no" && (val === "false" || opt === "no")) || (normalized === "yes" && (val === "true" || opt === "yes"));
     }) || null;
 
   if (!match) return false;
   match.focus();
   match.checked = true;
   match.click();
-  match.dispatchEvent(new Event('input', { bubbles: true }));
-  match.dispatchEvent(new Event('change', { bubbles: true }));
+  match.dispatchEvent(new Event("input", { bubbles: true }));
+  match.dispatchEvent(new Event("change", { bubbles: true }));
   return match.checked;
+}
+
+async function fillCustomCombobox(el: HTMLElement, value: string): Promise<boolean> {
+  const normalizedValue = value.trim().toLowerCase();
+  if (!normalizedValue) return false;
+  el.click();
+  await nextFrame();
+  const controlledListbox = el
+    .getAttribute("aria-controls")
+    ?.split(/\s+/)
+    .map((id) => document.getElementById(id))
+    .find((node): node is HTMLElement => node instanceof HTMLElement);
+  const controlledOptions = controlledListbox ? Array.from(controlledListbox.querySelectorAll<HTMLElement>('[role="option"], li, [role="button"]')).filter(isVisible) : [];
+  const options = (controlledOptions.length ? controlledOptions : querySelectorAllDeep('[role="option"], [role="listbox"] li, [role="listbox"] [role="button"]')).filter(isVisible);
+  const optionText = (option: HTMLElement) => (option.innerText || option.textContent || "").trim().toLowerCase();
+  const match =
+    options.find((option) => optionText(option) === normalizedValue) ||
+    options.find((option) => {
+      const text = optionText(option);
+      return text.length >= 4 && (text.includes(normalizedValue) || normalizedValue.includes(text));
+    });
+  if (!match) return false;
+  match.click();
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+  return true;
 }
 
 function fillCheckbox(el: HTMLInputElement, value: string): boolean {
@@ -961,13 +872,14 @@ function fillCheckbox(el: HTMLInputElement, value: string): boolean {
     el.click();
   }
   el.checked = shouldCheck;
-  el.dispatchEvent(new Event('input', { bubbles: true }));
-  el.dispatchEvent(new Event('change', { bubbles: true }));
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
   return el.checked === shouldCheck;
 }
 
 export type FillResult = {
   filled: string[];
+  filledFieldIds: string[];
   skippedFiles: string[];
   failed: string[];
   /** Counts only — no field values / PII. */
@@ -978,15 +890,17 @@ export type FillResult = {
   };
 };
 
-export async function fillFormFields(
-  answers: Array<{ fieldId: string; selector?: string; value: string }>,
-  fields: NormalizedField[],
-): Promise<FillResult> {
+export async function fillFormFields(answers: Array<{ fieldId: string; selector?: string; value: string }>, fields: NormalizedField[]): Promise<FillResult> {
   const filled: string[] = [];
+  const filledFieldIds: string[] = [];
   const skippedFiles: string[] = [];
   const failed: string[] = [];
   const stats = { text: 0, location: 0, fallbackChars: 0 };
   const byId = new Map(fields.map((f) => [f.id, f]));
+  const markFilled = (fieldId: string, label: string) => {
+    filled.push(label);
+    filledFieldIds.push(fieldId);
+  };
 
   for (const answer of answers) {
     const meta = byId.get(answer.fieldId);
@@ -997,14 +911,14 @@ export async function fillFormFields(
       continue;
     }
 
-    if (meta?.type === 'file' || /type=["']?file/i.test(selector)) {
+    if (meta?.type === "file" || /type=["']?file/i.test(selector)) {
       skippedFiles.push(label);
       continue;
     }
 
-    if (meta?.type === 'radio' || /\[type=["']?radio["']?\]/i.test(selector)) {
+    if (meta?.type === "radio" || /\[type=["']?radio["']?\]/i.test(selector)) {
       if (fillRadioGroup(selector, answer.value)) {
-        filled.push(label);
+        markFilled(answer.fieldId, label);
       } else {
         failed.push(label);
       }
@@ -1017,15 +931,20 @@ export async function fillFormFields(
       continue;
     }
 
-    if (
-      el instanceof HTMLButtonElement ||
-      (el instanceof HTMLInputElement &&
-        ['submit', 'button', 'image'].includes(el.type))
-    ) {
+    if (meta?.type === "select" && el.getAttribute("role") === "combobox") {
+      if (await fillCustomCombobox(el, answer.value)) {
+        markFilled(answer.fieldId, label);
+      } else {
+        failed.push(label);
+      }
       continue;
     }
 
-    if (el instanceof HTMLInputElement && el.type === 'file') {
+    if (el instanceof HTMLButtonElement || (el instanceof HTMLInputElement && ["submit", "button", "image"].includes(el.type))) {
+      continue;
+    }
+
+    if (el instanceof HTMLInputElement && el.type === "file") {
       skippedFiles.push(label);
       continue;
     }
@@ -1033,42 +952,47 @@ export async function fillFormFields(
     if (el instanceof HTMLSelectElement) {
       const needle = answer.value.toLowerCase().trim();
       const match = Array.from(el.options).find((opt) => {
-        const text = (opt.textContent || '').trim().toLowerCase();
+        const text = (opt.textContent || "").trim().toLowerCase();
         const val = opt.value.toLowerCase();
-        return (
-          val === needle ||
-          text === needle ||
-          text.includes(needle) ||
-          needle.includes(text)
-        );
+        return val === needle || text === needle || text.includes(needle) || needle.includes(text);
       });
       if (match) {
         el.value = match.value;
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-        el.dispatchEvent(new Event('change', { bubbles: true }));
-        filled.push(label);
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+        markFilled(answer.fieldId, label);
       } else {
         failed.push(label);
       }
       continue;
     }
 
-    if (el instanceof HTMLInputElement && el.type === 'checkbox') {
+    if (el instanceof HTMLInputElement && el.type === "checkbox") {
       if (fillCheckbox(el, answer.value)) {
-        filled.push(label);
+        markFilled(answer.fieldId, label);
       } else {
         failed.push(label);
       }
       continue;
     }
 
-    if (el.isContentEditable || el.getAttribute('role') === 'textbox') {
+    if (el.getAttribute("role") === "checkbox") {
+      const shouldCheck = /^(true|yes|1|on|checked)$/i.test(answer.value.trim());
+      const isChecked = el.getAttribute("aria-checked") === "true";
+      if (isChecked !== shouldCheck) el.click();
+      if (el.getAttribute("aria-checked") === String(shouldCheck) || isChecked === shouldCheck) {
+        markFilled(answer.fieldId, label);
+      } else {
+        failed.push(label);
+      }
+      continue;
+    }
+
+    if (el.isContentEditable || el.getAttribute("role") === "textbox") {
       el.focus();
       el.textContent = answer.value;
-      el.dispatchEvent(
-        new InputEvent('input', { bubbles: true, data: answer.value }),
-      );
-      filled.push(label);
+      el.dispatchEvent(new InputEvent("input", { bubbles: true, data: answer.value }));
+      markFilled(answer.fieldId, label);
       continue;
     }
 
@@ -1077,7 +1001,7 @@ export async function fillFormFields(
         stats.location += 1;
         const ok = await fillLocationTypeahead(el, answer.value);
         if (ok) {
-          filled.push(label);
+          markFilled(answer.fieldId, label);
         } else {
           failed.push(label);
         }
@@ -1088,7 +1012,7 @@ export async function fillFormFields(
           stats.fallbackChars += outcome.fallbackChars;
         }
         if (outcome.ok) {
-          filled.push(label);
+          markFilled(answer.fieldId, label);
         } else {
           failed.push(label);
         }
@@ -1096,7 +1020,7 @@ export async function fillFormFields(
     }
   }
 
-  return { filled, skippedFiles, failed, stats };
+  return { filled, filledFieldIds, skippedFiles, failed, stats };
 }
 
 export type EmptyFieldAudit = {
@@ -1105,53 +1029,58 @@ export type EmptyFieldAudit = {
   type: string;
 };
 
-export type AssistFillScope = 'all' | 'unfilled';
+export type AssistFillScope = "all" | "unfilled";
 
 /** True when the live control has no meaningful value (site resume autofill left it blank). */
 export function isFieldEmptyOnPage(field: NormalizedField): boolean {
   try {
-    if (field.type === 'file') return false;
+    if (field.type === "file") return false;
 
-    if (field.type === 'radio') {
-      if (field.selector.includes('data-jc-yesno')) {
+    if (field.type === "radio") {
+      if (field.selector.includes("data-jc-yesno")) {
         const root = querySelectorAllDeep(field.selector)[0] ?? null;
         if (!root) return true;
         const pair = findYesNoPair(root);
         if (!pair) return true;
         const selected =
-          pair.yes.getAttribute('aria-pressed') === 'true' ||
-          pair.yes.getAttribute('aria-checked') === 'true' ||
-          pair.yes.className.toLowerCase().includes('selected') ||
-          pair.yes.className.toLowerCase().includes('active') ||
-          pair.no.getAttribute('aria-pressed') === 'true' ||
-          pair.no.getAttribute('aria-checked') === 'true' ||
-          pair.no.className.toLowerCase().includes('selected') ||
-          pair.no.className.toLowerCase().includes('active');
+          pair.yes.getAttribute("aria-pressed") === "true" ||
+          pair.yes.getAttribute("aria-checked") === "true" ||
+          pair.yes.className.toLowerCase().includes("selected") ||
+          pair.yes.className.toLowerCase().includes("active") ||
+          pair.no.getAttribute("aria-pressed") === "true" ||
+          pair.no.getAttribute("aria-checked") === "true" ||
+          pair.no.className.toLowerCase().includes("selected") ||
+          pair.no.className.toLowerCase().includes("active");
         return !selected;
       }
-      const radios = querySelectorAllDeep(field.selector).filter(
-        (node): node is HTMLInputElement => node instanceof HTMLInputElement,
-      );
-      if (!radios.length) return true;
+      const radios = querySelectorAllDeep(field.selector).filter((node): node is HTMLInputElement => node instanceof HTMLInputElement);
+      if (!radios.length) {
+        const customRadios = querySelectorAllDeep(field.selector).filter((node) => node.getAttribute("role") === "radio");
+        return !customRadios.some((radio) => radio.getAttribute("aria-checked") === "true" || radio.getAttribute("aria-pressed") === "true" || /selected|checked|active/i.test(radio.className));
+      }
       return !radios.some((radio) => radio.checked);
     }
 
     const el = querySelectorAllDeep(field.selector)[0] ?? null;
     if (!el || isOurWidget(el)) return true;
 
-    if (el instanceof HTMLInputElement && el.type === 'checkbox') {
+    if (el instanceof HTMLInputElement && el.type === "checkbox") {
       // Unchecked optional checkboxes count as empty (we may still want "Use name only").
       return !el.checked;
     }
 
+    if (el.getAttribute("role") === "checkbox") {
+      return el.getAttribute("aria-checked") !== "true";
+    }
+
     if (el instanceof HTMLSelectElement) {
-      const value = (el.value || '').trim();
-      const text = (el.selectedOptions[0]?.textContent || '').trim();
+      const value = (el.value || "").trim();
+      const text = (el.selectedOptions[0]?.textContent || "").trim();
       return !value || /^(select|choose|pick|--)/i.test(text);
     }
 
     if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
-      const value = (el.value || '').trim();
+      const value = (el.value || "").trim();
       if (!value) return true;
       if (/^(select|choose|pick|n\/a|--)/i.test(value) && value.length < 8) {
         return true;
@@ -1159,8 +1088,8 @@ export function isFieldEmptyOnPage(field: NormalizedField): boolean {
       return false;
     }
 
-    if (el.isContentEditable || el.getAttribute('role') === 'textbox') {
-      return !(el.textContent || '').trim();
+    if (el.isContentEditable || el.getAttribute("role") === "textbox") {
+      return !(el.textContent || "").trim();
     }
 
     return true;
@@ -1170,23 +1099,18 @@ export function isFieldEmptyOnPage(field: NormalizedField): boolean {
 }
 
 /** Keep only fields that still need a value when scope is `unfilled`. */
-export function filterFieldsByFillScope(
-  fields: NormalizedField[],
-  scope: AssistFillScope,
-): NormalizedField[] {
-  if (scope === 'all') return fields;
+export function filterFieldsByFillScope(fields: NormalizedField[], scope: AssistFillScope): NormalizedField[] {
+  if (scope === "all") return fields;
   return fields.filter((field) => isFieldEmptyOnPage(field));
 }
 
 /** Scan the live form for empty required (and notable optional) controls after fill. */
-export function auditEmptyRequiredFields(
-  knownFields?: NormalizedField[],
-): EmptyFieldAudit[] {
+export function auditEmptyRequiredFields(knownFields?: NormalizedField[]): EmptyFieldAudit[] {
   const detected = knownFields?.length ? knownFields : detectFormFields();
   const empty: EmptyFieldAudit[] = [];
 
   for (const field of detected) {
-    if (field.type === 'file') continue;
+    if (field.type === "file") continue;
     if (/pronoun/i.test(field.label) && !/use\s*name\s*only/i.test(field.label)) {
       continue;
     }
@@ -1212,13 +1136,7 @@ export function installHostClickShield(host: HTMLElement) {
   const stop = (event: Event) => {
     event.stopPropagation();
   };
-  for (const type of [
-    'click',
-    'mousedown',
-    'mouseup',
-    'pointerdown',
-    'pointerup',
-  ] as const) {
+  for (const type of ["click", "mousedown", "mouseup", "pointerdown", "pointerup"] as const) {
     host.addEventListener(type, stop, false);
   }
 }

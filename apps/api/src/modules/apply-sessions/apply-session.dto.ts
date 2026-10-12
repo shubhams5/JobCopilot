@@ -182,6 +182,11 @@ export class ResumeApplySessionDto {
   answerBank?: Record<string, string>;
 }
 
+export class ConfirmApplySessionItemDto {
+  @IsIn(['applied', 'not_applied'])
+  outcome: 'applied' | 'not_applied';
+}
+
 export class ReviewApplySessionDto {
   @IsOptional()
   @IsArray()

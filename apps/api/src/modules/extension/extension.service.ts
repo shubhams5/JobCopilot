@@ -148,6 +148,13 @@ export class ExtensionService {
       Offer: ApplicationStatus.OFFER,
       Rejected: ApplicationStatus.REJECTED,
     };
+    const existing = await this.applicationsService.findExistingApplication({
+      company: dto.company,
+      role: dto.role,
+      jobLink: dto.jobLink,
+    });
+    if (existing) return existing;
+
     return this.applicationsService.create({
       company: dto.company,
       role: dto.role,
@@ -225,10 +232,10 @@ export class ExtensionService {
   async ingestFields(sessionId: string, dto: ExtensionAssistFieldsDto) {
     const session = await this.requireExtensionSession(sessionId);
     const item = await this.requireItem(sessionId);
+    const wasAwaitingReview = item.status === 'AwaitingReview';
 
     const mapped = await this.fieldMapper.mapFields(dto.fields);
-    let coverLetter =
-      mapped.coverLetter?.trim() || session.coverLetter || null;
+    let coverLetter = mapped.coverLetter?.trim() || session.coverLetter || null;
     if (mapped.coverLetterRequired && !coverLetter?.trim()) {
       coverLetter =
         (await this.coverLetterService.generate({
@@ -275,7 +282,7 @@ export class ExtensionService {
     ];
     session.stats = {
       ...session.stats,
-      paused: session.stats.paused + 1,
+      paused: session.stats.paused + (wasAwaitingReview ? 0 : 1),
     };
 
     await this.itemsRepository.save(item);
@@ -315,6 +322,12 @@ export class ExtensionService {
       throw new BadRequestException('answers are required');
     }
 
+    if (item.status === 'AwaitingReview') {
+      session.stats = {
+        ...session.stats,
+        paused: Math.max(0, session.stats.paused - 1),
+      };
+    }
     item.answers = dto.answers.map((answer) => ({
       ...answer,
       source: answer.source === 'user' ? 'user' : answer.source,
@@ -333,7 +346,10 @@ export class ExtensionService {
     session.status = 'Running';
     session.logs = [
       ...session.logs,
-      createApplyLog('info', 'User confirmed fill answers for extension assist'),
+      createApplyLog(
+        'info',
+        'User confirmed fill answers for extension assist',
+      ),
     ];
 
     await this.itemsRepository.save(item);
@@ -444,7 +460,9 @@ export class ExtensionService {
       throw new NotFoundException(`Apply session ${id} not found`);
     }
     if (session.criteria.executionMode !== 'extension') {
-      throw new BadRequestException('Session is not an extension assist session');
+      throw new BadRequestException(
+        'Session is not an extension assist session',
+      );
     }
     return session;
   }

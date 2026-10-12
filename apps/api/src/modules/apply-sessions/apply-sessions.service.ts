@@ -14,15 +14,9 @@ import { CandidateMemoryService } from '../candidate-memory/candidate-memory.ser
 import { FitScoringService } from '../fit-scoring/fit-scoring.service';
 import { JobLeadsService } from '../job-discovery/job-leads.service';
 import { FitScoreCriteriaDto } from '../job-discovery/job-lead.dto';
-import {
-  JobLeadEntity,
-  JobLeadSource,
-} from '../job-discovery/job-lead.entity';
+import { JobLeadEntity, JobLeadSource } from '../job-discovery/job-lead.entity';
 import { AiFieldMapperService } from './ai-field-mapper.service';
-import {
-  ApplyProgressEvent,
-  ApplyProgressHub,
-} from './apply-progress.hub';
+import { ApplyProgressEvent, ApplyProgressHub } from './apply-progress.hub';
 import {
   CreateApplySessionDto,
   ResumeApplySessionDto,
@@ -244,7 +238,8 @@ export class ApplySessionsService {
     if (dto.resumePath !== undefined) {
       const resume = await this.resumeSelector.recommend({
         jobTitle: item.title,
-        jobDescription: item.jobLead?.description ?? session.criteria.jobDescription,
+        jobDescription:
+          item.jobLead?.description ?? session.criteria.jobDescription,
         overridePath: dto.resumePath,
       });
       item.resume = resume;
@@ -345,7 +340,8 @@ export class ApplySessionsService {
       ];
       session.logs = [...session.logs, ...opened.logs];
 
-      const fields = item.formState?.fields ?? (await this.formDetector.detect(page));
+      const fields =
+        item.formState?.fields ?? (await this.formDetector.detect(page));
       const resumePath =
         item.resume?.path ?? session.resume?.path ?? session.profile.resumePath;
       const coverLetter =
@@ -371,10 +367,7 @@ export class ApplySessionsService {
         };
         await this.itemsRepository.save(item);
         await this.bumpStat(id, 'failed');
-        session.logs = [
-          ...session.logs,
-          createApplyLog('error', item.notes),
-        ];
+        session.logs = [...session.logs, createApplyLog('error', item.notes)];
         await this.sessionsRepository.save(session);
         this.progressHub.emit(id, {
           type: 'error',
@@ -414,6 +407,56 @@ export class ApplySessionsService {
         await browser.close().catch(() => undefined);
       }
     }
+  }
+
+  async confirmBulkItem(
+    sessionId: string,
+    itemId: string,
+    dto: { outcome: 'applied' | 'not_applied' },
+  ) {
+    const session = await this.requireSession(sessionId);
+    const item = session.items?.find((candidate) => candidate.id === itemId);
+    if (!item || item.status !== 'AwaitingConfirmation') {
+      throw new BadRequestException(
+        `Apply session item ${itemId} is not awaiting confirmation`,
+      );
+    }
+
+    if (dto.outcome === 'applied') {
+      if (!item.jobLead) {
+        throw new BadRequestException(
+          `Apply session item ${itemId} is missing a job lead`,
+        );
+      }
+      await this.markItemSubmitted(session, item, item.jobLead);
+    } else {
+      item.status = 'Failed';
+      item.notes = 'User confirmed the application was not submitted';
+      item.progress = {
+        step: 'Failed',
+        percent: 100,
+        message: item.notes,
+      };
+      await this.itemsRepository.save(item);
+      await this.bumpStat(sessionId, 'failed');
+    }
+
+    const updated = await this.requireSession(sessionId);
+    updated.stats = {
+      ...updated.stats,
+      paused: Math.max(0, updated.stats.paused - 1),
+    };
+    const hasUnconfirmedItems = updated.items?.some(
+      (candidate) => candidate.status === 'AwaitingConfirmation',
+    );
+    updated.status = hasUnconfirmedItems ? 'Paused' : 'Running';
+    await this.sessionsRepository.save(updated);
+
+    if (!hasUnconfirmedItems) {
+      await this.completeIfDone(sessionId);
+    }
+
+    return this.findOne(sessionId);
   }
 
   async cancel(id: string) {
@@ -550,7 +593,9 @@ export class ApplySessionsService {
       this.progressHub.emit(sessionId, {
         type: 'status',
         status: 'Running',
-        message: options.resume ? 'Resuming apply session' : 'Running apply session',
+        message: options.resume
+          ? 'Resuming apply session'
+          : 'Running apply session',
       });
 
       const adapter = getJobApplyAdapter(session.source);
@@ -861,19 +906,19 @@ export class ApplySessionsService {
         eligibleItems.length > 0 &&
         !options.resume
       ) {
-        // Naukri UI allows selecting at most 5 jobs per Apply click — batch the full queue.
+        // Select in Naukri-sized batches, but leave final submission to the user.
         const batchSize = 5;
         sessionForBulk.logs = [
           ...sessionForBulk.logs,
           createApplyLog(
             'info',
-            `Attempting Naukri recommended apply for ${eligibleItems.length} queued jobs in batches of ${batchSize}`,
+            `Preparing ${eligibleItems.length} Naukri jobs for manual submission in batches of ${batchSize}`,
           ),
         ];
         await this.sessionsRepository.save(sessionForBulk);
         this.progressHub.emit(sessionId, {
           type: 'log',
-          message: `Attempting Naukri recommended apply for ${eligibleItems.length} queued jobs in batches of ${batchSize}`,
+          message: `Preparing ${eligibleItems.length} Naukri jobs for manual submission in batches of ${batchSize}`,
         });
 
         const toListing = (item: ApplySessionItemEntity) => {
@@ -888,6 +933,7 @@ export class ApplySessionsService {
           };
         };
 
+        let awaitingConfirmation = false;
         for (
           let offset = 0;
           offset < eligibleItems.length;
@@ -913,66 +959,65 @@ export class ApplySessionsService {
             page,
             listings: batch.map(toListing),
           });
-          sessionForBulk.logs = [
-            ...(await this.requireSession(sessionId)).logs,
-            ...bulk.logs,
-          ];
+          const latestSession = await this.requireSession(sessionId);
+          sessionForBulk.logs = [...latestSession.logs, ...bulk.logs];
+          sessionForBulk.stats = latestSession.stats;
           await this.sessionsRepository.save(sessionForBulk);
 
-          if (bulk.applied) {
+          if (bulk.selected) {
             matched = new Set(
               (bulk.matchedListings ?? []).map(
                 (listing) =>
                   `${listing.company.trim().toLowerCase()}::${listing.title.trim().toLowerCase()}`,
               ),
             );
-          } else if (adapter.applyOnRecommendedPage) {
-            const sequential = await adapter.applyOnRecommendedPage({
-              page,
-              listings: batch.map(toListing),
-            });
-            sessionForBulk.logs = [
-              ...(await this.requireSession(sessionId)).logs,
-              ...sequential.logs,
-            ];
-            await this.sessionsRepository.save(sessionForBulk);
-            matched = new Set(
-              sequential.results
-                .filter((entry) => entry.applied)
-                .map((entry) => {
-                  const item = batch.find((row) => row.title === entry.title);
-                  if (!item) {
-                    return '';
-                  }
-                  return `${item.company.trim().toLowerCase()}::${item.title.trim().toLowerCase()}`;
-                })
-                .filter(Boolean),
-            );
           }
 
           for (const item of batch) {
             const key = `${item.company.trim().toLowerCase()}::${item.title.trim().toLowerCase()}`;
             if (matched.has(key) && item.jobLead) {
-              await this.markItemSubmitted(sessionForBulk, item, item.jobLead);
+              awaitingConfirmation = true;
+              item.status = 'AwaitingConfirmation';
+              item.notes =
+                'Selected in Naukri; submit manually, then confirm the result before tracking';
+              item.progress = {
+                step: 'AwaitingConfirmation',
+                percent: 95,
+                message:
+                  'Submit on Naukri, then confirm the application result',
+              };
+              await this.itemsRepository.save(item);
+              sessionForBulk.stats = {
+                ...sessionForBulk.stats,
+                paused: sessionForBulk.stats.paused + 1,
+              };
               continue;
             }
             item.status = 'Failed';
             item.notes =
               matched.size === 0
-                ? 'Naukri recommended Apply failed (checkbox/Apply UI)'
-                : 'Queued but not selected on Naukri recommended page (avoided unrelated card)';
+                ? 'Could not select the matching Naukri job card'
+                : 'Not selected on Naukri recommended page (avoided unrelated card)';
             await this.itemsRepository.save(item);
-            await this.bumpStat(sessionId, 'failed');
+            sessionForBulk.stats = {
+              ...sessionForBulk.stats,
+              failed: sessionForBulk.stats.failed + 1,
+            };
           }
 
-          // Brief pause so Naukri can settle before the next 5-select Apply.
+          // Brief pause so Naukri can settle before the next selection batch.
+          await this.sessionsRepository.save(sessionForBulk);
           await page.waitForTimeout(800).catch(() => undefined);
         }
 
+        sessionForBulk.status = awaitingConfirmation ? 'Paused' : 'Running';
+        await this.sessionsRepository.save(sessionForBulk);
         this.progressHub.emit(sessionId, {
           type: 'status',
-          status: 'Submitted',
-          message: 'Naukri recommended apply batches completed',
+          status: awaitingConfirmation ? 'Paused' : 'Running',
+          message: awaitingConfirmation
+            ? 'Confirm Naukri application outcomes in Apply Sessions'
+            : 'No Naukri jobs selected for manual submission',
         });
         await this.completeIfDone(sessionId);
         return;
@@ -1395,7 +1440,8 @@ export class ApplySessionsService {
     const clearlyOtherStack =
       /(\bjava\b(?!\s*script)|\.net\b|golang|go developer|\bc\+\+|ruby on rails|php\b|salesforce|servicenow|sap\b)/i.test(
         title,
-      ) && !/node|typescript|javascript|react|full\s*-?\s*stack/.test(titleText);
+      ) &&
+      !/node|typescript|javascript|react|full\s*-?\s*stack/.test(titleText);
 
     const pythonOnly =
       /\bpython\b/i.test(title) &&
@@ -1488,11 +1534,7 @@ export class ApplySessionsService {
 
     // Only skip frontend titles with zero skill overlap and no frontend in profile.
     // TCS "React JS Developer" / "Frontend Developers…" with React+TS tags must pass.
-    if (
-      frontendOnlyTitle &&
-      !profileHasFrontend &&
-      skillHits.length === 0
-    ) {
+    if (frontendOnlyTitle && !profileHasFrontend && skillHits.length === 0) {
       return {
         eligible: false,
         reason: `Skipped unrelated frontend role: ${title}`,
@@ -1582,14 +1624,20 @@ export class ApplySessionsService {
     item: ApplySessionItemEntity,
     jobLead: JobLeadEntity,
   ) {
-    const application = await this.applicationsService.create({
-      company: jobLead.company,
-      role: jobLead.title,
-      status: ApplicationStatus.APPLIED,
-      jobLink: jobLead.url,
-      notes: `Applied via apply session ${session.id}`,
-      autoFollowup: session.autoFollowup ?? undefined,
-    });
+    const application =
+      (await this.applicationsService.findExistingApplication({
+        company: jobLead.company,
+        role: jobLead.title,
+        jobLink: jobLead.url,
+      })) ??
+      (await this.applicationsService.create({
+        company: jobLead.company,
+        role: jobLead.title,
+        status: ApplicationStatus.APPLIED,
+        jobLink: jobLead.url,
+        notes: `Applied via apply session ${session.id}`,
+        autoFollowup: session.autoFollowup ?? undefined,
+      }));
 
     await this.jobLeadsService.updateStatus(jobLead.id, { status: 'Applied' });
 
@@ -1629,6 +1677,7 @@ export class ApplySessionsService {
         { session: { id: sessionId }, status: 'Queued' },
         { session: { id: sessionId }, status: 'Filling' },
         { session: { id: sessionId }, status: 'PausedForQuestions' },
+        { session: { id: sessionId }, status: 'AwaitingConfirmation' },
         { session: { id: sessionId }, status: 'AwaitingReview' },
       ],
     });
@@ -1989,7 +2038,9 @@ async function detectLoginWall(
     const onLoginPage =
       url.includes('/nlogin') ||
       url.includes('mnjuser/login') ||
-      (url.includes('/login') && !url.includes('recommended') && !url.includes('job'));
+      (url.includes('/login') &&
+        !url.includes('recommended') &&
+        !url.includes('job'));
     if (onLoginPage) {
       return 'Naukri appears to require login. Re-export APPLY_SESSIONS_NAUKRI_STORAGE_STATE_PATH with playwright codegen while logged in. Session marked Failed — not Completed.';
     }

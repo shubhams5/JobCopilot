@@ -10,11 +10,11 @@ AI career assistant that runs inside Chrome/Edge: floating widget on job pages, 
 
 ## Ports (important)
 
-| App | Port | Role |
-|-----|------|------|
-| `web` | **3000** | Next.js dashboard |
-| `api` | **3001** | Nest API (extension must call this) |
-| `extension` | **3002** | WXT HMR / chrome runner only |
+| App         | Port     | Role                                |
+| ----------- | -------- | ----------------------------------- |
+| `web`       | **3000** | Next.js dashboard                   |
+| `api`       | **3001** | Nest API (extension must call this) |
+| `extension` | **3002** | WXT HMR / chrome runner only        |
 
 Do **not** set the extension popup API base URL to `:3000` or `:3002`. Use:
 
@@ -47,9 +47,9 @@ You should see `API is running on http://localhost:3001`.
 
 `http://localhost:3001/extension/health`
 
-- **200 JSON** → API is correct  
-- **404** → wrong process (often Next.js on `:3000`) or API not restarted after pulling extension code  
-- **Connection refused** → API is not running  
+- **200 JSON** → API is correct
+- **404** → wrong process (often Next.js on `:3000`) or API not restarted after pulling extension code
+- **Connection refused** → API is not running
 
 3. Install and run the extension:
 
@@ -66,14 +66,14 @@ Load unpacked: `apps/extension/.output/chrome-mv3`
 
 ## Widget actions
 
-| Action | Behavior |
-|--------|----------|
-| Analyze Job | JD analysis + fit vs Candidate Memory |
-| Fit Score | Fit score / recommendation |
-| Generate Summary | Short JD summary |
-| Save Job | Creates a job lead |
-| Track Application | Creates an application row |
-| Assist Apply | Detect form → map answers → review → fill on confirm |
+| Action           | Behavior                                                                                                            |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Analyze Job      | JD analysis + fit vs Candidate Memory                                                                               |
+| Fit Score        | Fit score / recommendation                                                                                          |
+| Generate Summary | Short JD summary                                                                                                    |
+| Save Job         | Creates a job lead                                                                                                  |
+| Check submission | Detects a success message; if none is found, offers explicit manual confirmation before creating an application row |
+| Assist Apply     | Detect form → map answers → review → fill on confirm                                                                |
 
 **Assist Apply never clicks Submit/Apply** on the host page. Resume file inputs must be selected manually (browser security).
 

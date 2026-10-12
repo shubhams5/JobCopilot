@@ -255,19 +255,10 @@ export default function Dashboard() {
     <div className="min-h-screen bg-background p-8 relative">
       <div className="mb-6 flex items-start justify-between gap-4">
         <div className="flex items-center gap-3">
-          <Image
-            src="/brand/logo.png"
-            alt="JobCopilot"
-            width={48}
-            height={48}
-            className="size-12 rounded-xl shadow-sm"
-            priority
-          />
+          <Image src="/brand/logo.png" alt="JobCopilot" width={48} height={48} className="size-12 rounded-xl shadow-sm" priority />
           <div>
             <p className="text-sm font-medium text-muted-foreground">JobCopilot</p>
-            <h1 className="text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl">
-              Job Application Dashboard
-            </h1>
+            <h1 className="text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl">Job Application Dashboard</h1>
           </div>
         </div>
         <div className="absolute top-8 right-8">
@@ -276,8 +267,8 @@ export default function Dashboard() {
       </div>
 
       <div className="sticky top-4 z-20 mb-8 flex justify-center">
-        <nav aria-label="Dashboard sections" className="max-w-full overflow-x-auto rounded-full border border-border/70 bg-background/80 p-1.5 shadow-lg shadow-black/5 backdrop-blur-md">
-          <div className="flex min-w-max items-center gap-1">
+        <nav aria-label="Dashboard sections" className="w-full max-w-md rounded-2xl border border-border/70 bg-background/80 p-2 shadow-lg shadow-black/5 backdrop-blur-md md:flex md:w-fit md:max-w-full md:overflow-x-auto md:rounded-full md:p-1.5">
+          <div className="grid w-full grid-cols-2 items-center gap-1 md:flex md:min-w-max md:w-auto">
             {DASHBOARD_TABS.map((tab) => {
               const isActive = activeTab === tab.id;
               return (
@@ -285,7 +276,7 @@ export default function Dashboard() {
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={cn("rounded-full px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors", isActive ? "bg-foreground text-background shadow-sm" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground")}
+                  className={cn("min-h-10 rounded-full px-2 py-2 text-xs font-medium transition-colors md:min-h-0 md:px-4 md:text-sm md:whitespace-nowrap", isActive ? "bg-foreground text-background shadow-sm" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground")}
                   aria-current={isActive ? "page" : undefined}
                 >
                   {tab.label}
