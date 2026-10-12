@@ -842,19 +842,18 @@ export default function ApplySessionsOverview() {
                             type="checkbox"
                             className="size-4 accent-primary"
                             checked={session.items.every((item) => (selectedSessionItemIds[session.id] ?? []).includes(item.id))}
-                            onChange={() => toggleAllSessionItems(session.id, session.items.map((item) => item.id))}
+                            onChange={() =>
+                              toggleAllSessionItems(
+                                session.id,
+                                session.items.map((item) => item.id),
+                              )
+                            }
                             aria-label={`Select all jobs in ${session.source} session`}
                           />
                           Select all {session.items.length} jobs
                         </label>
                         {(selectedSessionItemIds[session.id] ?? []).length ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="destructive"
-                            onClick={() => void handleRemoveSessionItems(session.id, selectedSessionItemIds[session.id] ?? [])}
-                            disabled={removeSessionItems.isPending}
-                          >
+                          <Button type="button" size="sm" variant="destructive" onClick={() => void handleRemoveSessionItems(session.id, selectedSessionItemIds[session.id] ?? [])} disabled={removeSessionItems.isPending}>
                             {removeSessionItems.isPending ? "Removing..." : `Remove selected (${selectedItemIds.length})`}
                           </Button>
                         ) : null}
@@ -863,55 +862,49 @@ export default function ApplySessionsOverview() {
                       <div className="text-xs text-muted-foreground">Cancel or finish this session before removing its job entries.</div>
                     )}
                     <ul className="grid gap-2">
-                    {session.items.map((item) => (
-                      <li key={item.id} className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2 text-sm">
-                        {!["Pending", "Running", "Paused"].includes(session.status) ? (
-                          <label className="mb-2 inline-flex items-center gap-2 text-xs text-muted-foreground">
-                            <input
-                              type="checkbox"
-                              className="size-4 accent-primary"
-                              checked={(selectedSessionItemIds[session.id] ?? []).includes(item.id)}
-                              onChange={() => toggleSessionItemSelection(session.id, item.id)}
-                              aria-label={`Select ${item.company} - ${item.title}`}
-                            />
-                            Select job
-                          </label>
-                        ) : null}
-                        <div className="font-medium">
-                          {item.company} - {item.title}
-                        </div>
-                        <div className="text-xs text-muted-foreground">
-                          {item.status}
-                          {item.fitScore != null ? ` · fit ${item.fitScore}` : ""}
-                          {item.notes ? ` · ${item.notes}` : ""}
-                        </div>
-                        {item.status === "AwaitingConfirmation" ? (
-                          <a className="mt-1 inline-block text-xs text-primary underline underline-offset-2" href={item.externalUrl} target="_blank" rel="noreferrer">
-                            Open job to submit manually
-                          </a>
-                        ) : null}
-                        {item.progress?.message ? <div className="mt-1 text-xs text-muted-foreground">{item.progress.message}</div> : null}
-                        {item.status === "AwaitingConfirmation" ? (
-                          <div className="mt-2 flex flex-wrap gap-2">
-                            <Button type="button" size="sm" onClick={() => void handleConfirmApplyItem(session.id, item.id, "applied")} disabled={confirmApplyItem.isPending}>
-                              Confirm applied
-                            </Button>
-                            <Button type="button" size="sm" variant="outline" onClick={() => void handleConfirmApplyItem(session.id, item.id, "not_applied")} disabled={confirmApplyItem.isPending}>
-                              Not applied
-                            </Button>
+                      {session.items.map((item) => (
+                        <li key={item.id} className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2 text-sm">
+                          {!["Pending", "Running", "Paused"].includes(session.status) ? (
+                            <label className="mb-2 inline-flex items-center gap-2 text-xs text-muted-foreground">
+                              <input type="checkbox" className="size-4 accent-primary" checked={(selectedSessionItemIds[session.id] ?? []).includes(item.id)} onChange={() => toggleSessionItemSelection(session.id, item.id)} aria-label={`Select ${item.company} - ${item.title}`} />
+                              Select job
+                            </label>
+                          ) : null}
+                          <div className="font-medium">
+                            {item.company} - {item.title}
                           </div>
-                        ) : null}
-                        {item.questions.some((question) => question.status === "unanswered") ? (
-                          <div className="mt-1 text-xs text-amber-700 dark:text-amber-200">
-                            Unanswered:{" "}
-                            {item.questions
-                              .filter((question) => question.status === "unanswered")
-                              .map((question) => question.prompt)
-                              .join("; ")}
+                          <div className="text-xs text-muted-foreground">
+                            {item.status}
+                            {item.fitScore != null ? ` · fit ${item.fitScore}` : ""}
+                            {item.notes ? ` · ${item.notes}` : ""}
                           </div>
-                        ) : null}
-                      </li>
-                    ))}
+                          {item.status === "AwaitingConfirmation" ? (
+                            <a className="mt-1 inline-block text-xs text-primary underline underline-offset-2" href={item.externalUrl} target="_blank" rel="noreferrer">
+                              Open job to submit manually
+                            </a>
+                          ) : null}
+                          {item.progress?.message ? <div className="mt-1 text-xs text-muted-foreground">{item.progress.message}</div> : null}
+                          {item.status === "AwaitingConfirmation" ? (
+                            <div className="mt-2 flex flex-wrap gap-2">
+                              <Button type="button" size="sm" onClick={() => void handleConfirmApplyItem(session.id, item.id, "applied")} disabled={confirmApplyItem.isPending}>
+                                Confirm applied
+                              </Button>
+                              <Button type="button" size="sm" variant="outline" onClick={() => void handleConfirmApplyItem(session.id, item.id, "not_applied")} disabled={confirmApplyItem.isPending}>
+                                Not applied
+                              </Button>
+                            </div>
+                          ) : null}
+                          {item.questions.some((question) => question.status === "unanswered") ? (
+                            <div className="mt-1 text-xs text-amber-700 dark:text-amber-200">
+                              Unanswered:{" "}
+                              {item.questions
+                                .filter((question) => question.status === "unanswered")
+                                .map((question) => question.prompt)
+                                .join("; ")}
+                            </div>
+                          ) : null}
+                        </li>
+                      ))}
                     </ul>
                   </div>
                 ) : null}

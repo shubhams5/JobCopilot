@@ -269,17 +269,13 @@ export default function JobLeadsOverview() {
   }
 
   function toggleLeadSelection(id: string) {
-    setSelectedLeadIds((current) =>
-      current.includes(id) ? current.filter((selectedId) => selectedId !== id) : [...current, id],
-    );
+    setSelectedLeadIds((current) => (current.includes(id) ? current.filter((selectedId) => selectedId !== id) : [...current, id]));
   }
 
   function toggleAllVisibleLeads() {
     const visibleIds = jobLeads.map((lead) => lead.id);
     const allVisibleSelected = visibleIds.every((id) => selectedLeadIds.includes(id));
-    setSelectedLeadIds((current) =>
-      allVisibleSelected ? current.filter((id) => !visibleIds.includes(id)) : [...new Set([...current, ...visibleIds])],
-    );
+    setSelectedLeadIds((current) => (allVisibleSelected ? current.filter((id) => !visibleIds.includes(id)) : [...new Set([...current, ...visibleIds])]));
   }
 
   async function handleRemoveSelectedLeads() {
@@ -495,13 +491,7 @@ export default function JobLeadsOverview() {
           <div className="grid gap-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <label className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-                <input
-                  type="checkbox"
-                  className="size-4 accent-primary"
-                  checked={jobLeads.every((lead) => selectedLeadIds.includes(lead.id))}
-                  onChange={toggleAllVisibleLeads}
-                  aria-label="Select all visible saved jobs"
-                />
+                <input type="checkbox" className="size-4 accent-primary" checked={jobLeads.every((lead) => selectedLeadIds.includes(lead.id))} onChange={toggleAllVisibleLeads} aria-label="Select all visible saved jobs" />
                 Select all {jobLeads.length} loaded jobs
               </label>
               {selectedLeadIds.length ? (
@@ -516,13 +506,7 @@ export default function JobLeadsOverview() {
               return (
                 <div key={lead.id} className="rounded-xl border border-border bg-background/60 p-4 shadow-sm">
                   <label className="mb-3 inline-flex items-center gap-2 text-xs text-muted-foreground">
-                    <input
-                      type="checkbox"
-                      className="size-4 accent-primary"
-                      checked={selectedLeadIds.includes(lead.id)}
-                      onChange={() => toggleLeadSelection(lead.id)}
-                      aria-label={`Select ${lead.company} - ${lead.title}`}
-                    />
+                    <input type="checkbox" className="size-4 accent-primary" checked={selectedLeadIds.includes(lead.id)} onChange={() => toggleLeadSelection(lead.id)} aria-label={`Select ${lead.company} - ${lead.title}`} />
                     Select job
                   </label>
                   <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">

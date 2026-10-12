@@ -351,10 +351,12 @@ describe('ApplySessionsService bulk item removal', () => {
   it('removes only selected entries from a completed session', async () => {
     const { service, internals } = createRemovalService('Completed');
 
-    await expect(service.removeItems('session-1', ['item-2'])).resolves.toEqual({
-      deleted: 1,
-      sessionId: 'session-1',
-    });
+    await expect(service.removeItems('session-1', ['item-2'])).resolves.toEqual(
+      {
+        deleted: 1,
+        sessionId: 'session-1',
+      },
+    );
     expect(internals.itemsRepository.delete).toHaveBeenCalledWith(['item-2']);
   });
 
@@ -373,9 +375,9 @@ describe('ApplySessionsService bulk item removal', () => {
   it('rejects entries that do not belong to the selected session', async () => {
     const { service, internals } = createRemovalService('Completed');
 
-    await expect(
-      service.removeItems('session-1', ['item-3']),
-    ).rejects.toThrow('One or more selected jobs were not found');
+    await expect(service.removeItems('session-1', ['item-3'])).rejects.toThrow(
+      'One or more selected jobs were not found',
+    );
     expect(internals.itemsRepository.delete).not.toHaveBeenCalled();
   });
 });

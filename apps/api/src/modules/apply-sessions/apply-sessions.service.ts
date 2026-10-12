@@ -1662,7 +1662,9 @@ export class ApplySessionsService {
       }));
 
     if (jobLead) {
-      await this.jobLeadsService.updateStatus(jobLead.id, { status: 'Applied' });
+      await this.jobLeadsService.updateStatus(jobLead.id, {
+        status: 'Applied',
+      });
     }
 
     item.status = 'Submitted';
