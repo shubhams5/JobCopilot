@@ -956,6 +956,20 @@ export function useRemoveApplySessionItems() {
   });
 }
 
+export function useRemoveAllApplySessionItems() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (id: string) =>
+      request<{ deleted: number; sessionId: string }>(`/apply-sessions/${id}/items/all`, {
+        method: "DELETE",
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["applySessions"] });
+    },
+  });
+}
+
 export function useCandidateMemory() {
   return useQuery({
     queryKey: ["candidateMemory"],

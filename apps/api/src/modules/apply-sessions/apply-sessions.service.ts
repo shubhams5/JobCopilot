@@ -486,6 +486,23 @@ export class ApplySessionsService {
     return { deleted: selectedItems.length, sessionId };
   }
 
+  async removeAllItems(sessionId: string) {
+    const session = await this.requireSession(sessionId);
+    if (
+      this.activeSessionIds.has(sessionId) ||
+      ['Pending', 'Running', 'Paused'].includes(session.status)
+    ) {
+      throw new BadRequestException(
+        'Cancel or finish the apply session before deleting all job entries',
+      );
+    }
+
+    const result = await this.itemsRepository.delete({
+      session: { id: sessionId },
+    });
+    return { deleted: result.affected ?? 0, sessionId };
+  }
+
   async cancel(id: string) {
     const session = await this.requireSession(id);
     if (session.status === 'Completed' || session.status === 'Cancelled') {

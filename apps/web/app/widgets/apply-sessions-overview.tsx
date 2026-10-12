@@ -25,6 +25,7 @@ import {
   useConfirmApplySessionItem,
   useCreateApplySession,
   useDeleteApplySession,
+  useRemoveAllApplySessionItems,
   useRemoveApplySessionItems,
   usePatchCandidateMemory,
   useResumeApplySession,
@@ -123,6 +124,7 @@ export default function ApplySessionsOverview() {
   const cancelSession = useCancelApplySession();
   const deleteSession = useDeleteApplySession();
   const removeSessionItems = useRemoveApplySessionItems();
+  const removeAllSessionItems = useRemoveAllApplySessionItems();
   const reviewSession = useReviewApplySession();
   const submitSession = useSubmitApplySession();
   const confirmApplyItem = useConfirmApplySessionItem();
@@ -159,7 +161,8 @@ export default function ApplySessionsOverview() {
   }, [profileQuery.data, profileLoaded]);
 
   const sessions = sessionsQuery.data ?? [];
-  const activeSession = useMemo(() => sessions.find((session) => session.status === "Running" || session.status === "Paused" || session.status === "Pending"), [sessions]);
+  const activeSessions = useMemo(() => sessions.filter((session) => ["Running", "Paused", "Pending"].includes(session.status)), [sessions]);
+  const activeSession = activeSessions[0];
   const isDirectMode = form.mode === "direct";
 
   useEffect(() => {
@@ -431,6 +434,44 @@ export default function ApplySessionsOverview() {
     }
   }
 
+  async function handleCancelActiveSessions() {
+    if (!activeSessions.length) return;
+
+    const approved = await confirm({
+      title: `Cancel ${activeSessions.length} active session${activeSessions.length === 1 ? "" : "s"}?`,
+      description: "This stops remaining work in each session. Applications already created stay in the Applications list.",
+      confirmLabel: "Cancel sessions",
+      variant: "destructive",
+    });
+    if (!approved) return;
+
+    let cancelled = 0;
+    let firstError: unknown;
+    for (const session of activeSessions) {
+      try {
+        await cancelSession.mutateAsync(session.id);
+        cancelled += 1;
+      } catch (error) {
+        firstError ??= error;
+      }
+    }
+
+    if (firstError) {
+      toast({
+        title: `Cancelled ${cancelled} of ${activeSessions.length} sessions`,
+        description: getErrorMessage(firstError, "Retry remaining sessions from their session cards."),
+        variant: "error",
+      });
+      return;
+    }
+
+    toast({
+      title: "Active sessions cancelled",
+      description: "You can now bulk-delete their job entries.",
+      variant: "success",
+    });
+  }
+
   async function handleDelete(id: string) {
     try {
       await deleteSession.mutateAsync(id);
@@ -494,6 +535,32 @@ export default function ApplySessionsOverview() {
       toast({
         title: "Could not remove apply session jobs",
         description: getErrorMessage(error, "Try again in a moment."),
+        variant: "error",
+      });
+    }
+  }
+
+  async function handleRemoveAllSessionItems(sessionId: string) {
+    const approved = await confirm({
+      title: "Delete all jobs from this session?",
+      description: "This removes only this session's job entries. Records in the Applications list remain unchanged.",
+      confirmLabel: "Delete all jobs",
+      variant: "destructive",
+    });
+    if (!approved) return;
+
+    try {
+      const result = await removeAllSessionItems.mutateAsync(sessionId);
+      setSelectedSessionItemIds((current) => ({ ...current, [sessionId]: [] }));
+      toast({
+        title: "Session jobs deleted",
+        description: `${result.deleted} job entr${result.deleted === 1 ? "y was" : "ies were"} deleted.`,
+        variant: "success",
+      });
+    } catch (error) {
+      toast({
+        title: "Could not delete session jobs",
+        description: getErrorMessage(error, "Try again after the session stops."),
         variant: "error",
       });
     }
@@ -722,8 +789,8 @@ export default function ApplySessionsOverview() {
             {createSession.isPending ? "Starting..." : activeSession ? `Session ${activeSession.status}` : "Start Apply Session"}
           </Button>
           {activeSession ? (
-            <Button type="button" variant="destructive" onClick={() => void handleCancel(activeSession.id)} disabled={cancelSession.isPending}>
-              {cancelSession.isPending ? "Cancelling..." : "Cancel session"}
+            <Button type="button" variant="destructive" onClick={() => void handleCancelActiveSessions()} disabled={cancelSession.isPending}>
+              {cancelSession.isPending ? "Cancelling..." : activeSessions.length === 1 ? "Cancel session" : "Cancel all sessions"}
             </Button>
           ) : null}
         </div>
@@ -785,6 +852,11 @@ export default function ApplySessionsOverview() {
                     {session.status === "Running" || session.status === "Paused" || session.status === "Pending" ? (
                       <Button type="button" size="sm" variant="destructive" onClick={() => void handleCancel(session.id)} disabled={cancelSession.isPending}>
                         Cancel session
+                      </Button>
+                    ) : null}
+                    {!isActiveSession && (session.items.length > 0 || session.stats.discovered > 0) ? (
+                      <Button type="button" size="sm" variant="destructive" onClick={() => void handleRemoveAllSessionItems(session.id)} disabled={removeAllSessionItems.isPending}>
+                        {removeAllSessionItems.isPending ? "Deleting..." : "Delete all jobs"}
                       </Button>
                     ) : null}
                     {session.status !== "Running" && session.status !== "Pending" ? (

@@ -67,6 +67,11 @@ export class ApplySessionsController {
     return this.applySessionsService.confirmBulkItem(id, itemId, dto);
   }
 
+  @Delete(':id/items/all')
+  async removeAllItems(@Param('id') id: string) {
+    return this.applySessionsService.removeAllItems(id);
+  }
+
   @Delete(':id/items')
   async removeItems(
     @Param('id') id: string,

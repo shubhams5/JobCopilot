@@ -365,6 +365,28 @@ describe('ApplySessionsService bulk item removal', () => {
     expect(internals.itemsRepository.delete).toHaveBeenCalledWith(['item-2']);
   });
 
+  it('removes all entries from a cancelled session', async () => {
+    const { service, internals } = createRemovalService('Cancelled');
+    internals.itemsRepository.delete.mockResolvedValue({ affected: 2 });
+
+    await expect(service.removeAllItems('session-1')).resolves.toEqual({
+      deleted: 2,
+      sessionId: 'session-1',
+    });
+    expect(internals.itemsRepository.delete).toHaveBeenCalledWith({
+      session: { id: 'session-1' },
+    });
+  });
+
+  it('blocks deleting all entries from an active session', async () => {
+    const { service, internals } = createRemovalService('Running');
+
+    await expect(service.removeAllItems('session-1')).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(internals.itemsRepository.delete).not.toHaveBeenCalled();
+  });
+
   it.each(['Pending', 'Running', 'Paused'] as const)(
     'blocks removal from a %s non-extension session',
     async (status) => {
