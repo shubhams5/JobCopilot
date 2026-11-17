@@ -81,8 +81,9 @@ function prioritizeFields(fields: NormalizedField[]): NormalizedField[] {
 
 function iconUrl(file: string) {
   try {
+    if (!browser?.runtime?.id) return "";
     const getURL = browser.runtime.getURL as (path: string) => string;
-    return getURL(`icons/${file}`);
+    return getURL(`/icons/${file}`);
   } catch {
     return "";
   }

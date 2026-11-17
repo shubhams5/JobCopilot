@@ -26,53 +26,75 @@ export function hasJobCopilotRoot() {
 }
 
 export function removeDuplicateJobCopilotHosts() {
-  const hosts = Array.from(document.querySelectorAll(`[id="${ROOT_ID}"], [data-jobcopilot-host="true"]`));
+  const hosts = Array.from(
+    document.querySelectorAll(`[id="${ROOT_ID}"], [data-jobcopilot-host="true"]`),
+  );
   hosts.slice(1).forEach((node) => node.remove());
   return hosts[0] as HTMLElement | undefined;
 }
 
-function styleHostForTopLayer(host: HTMLElement) {
-  host.style.position = 'fixed';
-  host.style.top = '0';
-  host.style.left = '0';
-  host.style.right = 'auto';
-  host.style.bottom = 'auto';
-  host.style.width = 'auto';
-  host.style.height = 'auto';
-  host.style.margin = '0';
-  host.style.padding = '0';
-  host.style.border = '0';
-  host.style.overflow = 'visible';
-  host.style.zIndex = '2147483647';
-  host.style.pointerEvents = 'none';
-  host.style.display = '';
-  host.style.background = 'transparent';
-  try {
-    // Top-layer beats LinkedIn Easy Apply dialog stacking.
-    if (!host.hasAttribute('popover')) {
-      host.setAttribute('popover', 'manual');
+function findOpenApplySurface(): HTMLElement | null {
+  const candidates = Array.from(
+    document.querySelectorAll<HTMLElement>(
+      '.jobs-easy-apply-modal, [class*="jobs-easy-apply-modal" i], [aria-modal="true"], dialog[open], [role="dialog"]',
+    ),
+  );
+  for (const node of candidates) {
+    if (node.id === ROOT_ID || node.closest(`#${ROOT_ID}`)) continue;
+    const style = getComputedStyle(node);
+    const rect = node.getBoundingClientRect();
+    if (
+      style.display === 'none' ||
+      style.visibility === 'hidden' ||
+      rect.width < 80 ||
+      rect.height < 80
+    ) {
+      continue;
     }
-    const popoverHost = host as HTMLElement & {
-      showPopover?: () => void;
-      matches?: (selector: string) => boolean;
-    };
-    if (!popoverHost.matches?.(':popover-open')) {
-      popoverHost.showPopover?.();
-    }
-  } catch {
-    // Popover API unavailable or already open — fixed max z-index still helps.
+    return node;
   }
+  return null;
+}
+
+function styleHostVisible(host: HTMLElement) {
+  // Never use the Popover API here — [popover] defaults to display:none and
+  // made the launcher disappear when showPopover did not stick.
+  host.removeAttribute('popover');
+  host.style.setProperty('position', 'fixed', 'important');
+  host.style.setProperty('top', '0', 'important');
+  host.style.setProperty('left', '0', 'important');
+  host.style.setProperty('right', 'auto', 'important');
+  host.style.setProperty('bottom', 'auto', 'important');
+  host.style.setProperty('width', 'auto', 'important');
+  host.style.setProperty('height', 'auto', 'important');
+  host.style.setProperty('margin', '0', 'important');
+  host.style.setProperty('padding', '0', 'important');
+  host.style.setProperty('border', '0', 'important');
+  host.style.setProperty('overflow', 'visible', 'important');
+  host.style.setProperty('z-index', '2147483647', 'important');
+  host.style.setProperty('pointer-events', 'none', 'important');
+  host.style.setProperty('display', 'block', 'important');
+  host.style.setProperty('visibility', 'visible', 'important');
+  host.style.setProperty('opacity', '1', 'important');
+  host.style.setProperty('background', 'transparent', 'important');
+  host.style.setProperty('transform', 'none', 'important');
+  host.style.setProperty('clip', 'auto', 'important');
+  host.style.setProperty('clip-path', 'none', 'important');
 }
 
 export function raiseJobCopilotAbovePage() {
   const host = removeDuplicateJobCopilotHosts();
   if (!host) return;
-  styleHostForTopLayer(host);
-  // Keep host as the last child so sibling stacking loses less often.
-  if (host.parentElement === document.documentElement) {
+  styleHostVisible(host);
+
+  const surface = findOpenApplySurface();
+  if (surface && host.parentElement !== surface) {
+    // Sit inside the open Easy Apply / dialog stacking context.
+    surface.appendChild(host);
+  } else if (!surface) {
     document.documentElement.appendChild(host);
   } else {
-    document.documentElement.appendChild(host);
+    surface.appendChild(host);
   }
 }
 
@@ -81,13 +103,13 @@ export function setJobCopilotHostHidden(hidden: boolean) {
   const host = document.getElementById(ROOT_ID);
   if (!host) return;
   host.dataset.jcHidden = hidden ? 'true' : 'false';
-  // Never display:none the whole host — keep the compact launcher recoverable.
   if (hidden) {
     window.dispatchEvent(
       new CustomEvent('jobcopilot:widget-command', { detail: { type: 'MINIMIZE' } }),
     );
   } else {
-    styleHostForTopLayer(host);
+    styleHostVisible(host);
+    raiseJobCopilotAbovePage();
     window.dispatchEvent(
       new CustomEvent('jobcopilot:widget-command', { detail: { type: 'SHOW' } }),
     );
@@ -115,12 +137,17 @@ async function shouldMount(force = false): Promise<boolean> {
   }
   if (hiddenThisDocument) return false;
   if (!shouldInjectWidget()) return false;
-  const prefs = await getWidgetPrefs();
-  return shouldAutoShowLauncher({
-    prefs,
-    hostname: location.hostname,
-    pageEligible: true,
-  });
+  try {
+    const prefs = await getWidgetPrefs();
+    return shouldAutoShowLauncher({
+      prefs,
+      hostname: location.hostname,
+      pageEligible: true,
+    });
+  } catch {
+    // Prefer showing the launcher over failing closed on storage errors.
+    return true;
+  }
 }
 
 function jobKey(job: JobPageMeta) {
@@ -144,7 +171,7 @@ function renderWidget(job: JobPageMeta, expand: boolean) {
     reactRoot = ReactDOM.createRoot(app);
   }
 
-  styleHostForTopLayer(host);
+  styleHostVisible(host);
   const app = host.querySelector(`#${APP_ID}`) ?? host;
   if (!reactRoot) {
     reactRoot = ReactDOM.createRoot(app);
@@ -215,8 +242,9 @@ export function mountJobCopilotWidget(options: {
 function watchApplySurfaces() {
   const refresh = () => {
     raiseJobCopilotAbovePage();
-    // LinkedIn SPA job switches: reuse one host, refresh job meta.
     if (hasJobCopilotRoot() && !hiddenThisDocument) {
+      void mountJobCopilotWidget();
+    } else if (!hasJobCopilotRoot() && !hiddenThisDocument) {
       void mountJobCopilotWidget();
     }
   };
@@ -229,10 +257,10 @@ function watchApplySurfaces() {
         if (node.id === ROOT_ID || node.getAttribute?.('data-jobcopilot-host')) continue;
         if (
           node.matches?.(
-            '[aria-modal="true"], [role="dialog"], .jobs-easy-apply-modal, [class*="easy-apply" i]',
+            '[aria-modal="true"], [role="dialog"], dialog, .jobs-easy-apply-modal, [class*="easy-apply" i]',
           ) ||
           node.querySelector?.(
-            '[aria-modal="true"], [role="dialog"], .jobs-easy-apply-modal, [class*="easy-apply" i]',
+            '[aria-modal="true"], [role="dialog"], dialog, .jobs-easy-apply-modal, [class*="easy-apply" i]',
           )
         ) {
           return true;
@@ -240,10 +268,8 @@ function watchApplySurfaces() {
       }
       return false;
     });
-    if (meaningful) {
+    if (meaningful || !hasJobCopilotRoot()) {
       refresh();
-    } else if (!hasJobCopilotRoot() && !hiddenThisDocument) {
-      void mountJobCopilotWidget();
     }
   });
 
@@ -260,12 +286,19 @@ function watchApplySurfaces() {
 
 export function installJobCopilotContentRuntime() {
   if (runtimeInstalled) {
-    void mountJobCopilotWidget();
+    void mountJobCopilotWidget({ force: false });
     return;
   }
   runtimeInstalled = true;
   hiddenThisDocument = false;
-  void clearStalePersistentHideFlags().then(() => mountJobCopilotWidget());
+  void (async () => {
+    try {
+      await clearStalePersistentHideFlags();
+    } catch {
+      // ignore
+    }
+    await mountJobCopilotWidget();
+  })();
 
   browser.runtime.onMessage.addListener((message: ExtensionMessage) => {
     if (message.type === 'SHOW_WIDGET') {
