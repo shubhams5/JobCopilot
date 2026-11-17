@@ -1180,16 +1180,70 @@ export function auditEmptyRequiredFields(knownFields?: NormalizedField[]): Empty
   return empty;
 }
 
+const OUTSIDE_CLICK_SURFACE =
+  '[role="dialog"], [aria-modal="true"], dialog[open], [class*="chatbot" i], [class*="Chatbot" i], .jobs-easy-apply-modal, [class*="jobs-easy-apply" i]';
+
+let containsPatchInstalled = false;
+let shieldHosts = new WeakSet<HTMLElement>();
+/** While true, apply-surface.contains(widgetNode) returns true so outside-click does not close drawers. */
+let treatWidgetAsInsideApplySurface = false;
+
+function installContainsPatchForApplySurfaces() {
+  if (containsPatchInstalled) return;
+  containsPatchInstalled = true;
+  const nativeContains = Element.prototype.contains;
+  Element.prototype.contains = function containsPatched(other: Node | null): boolean {
+    if (
+      treatWidgetAsInsideApplySurface &&
+      other instanceof Node &&
+      this instanceof Element &&
+      this.matches?.(OUTSIDE_CLICK_SURFACE)
+    ) {
+      for (const host of document.querySelectorAll<HTMLElement>("#jobcopilot-root, [data-jobcopilot-host]")) {
+        if (shieldHosts.has(host) && nativeContains.call(host, other)) {
+          return true;
+        }
+      }
+    }
+    return nativeContains.call(this, other);
+  };
+}
+
 /**
  * Stop widget clicks from bubbling to the host page (e.g. Naukri Apply under the FAB).
  * Must be attached to a host element *outside* the React root, in the *bubble* phase —
  * otherwise React never receives the click and the panel won't open.
+ *
+ * Also marks apply-surface.contains(widget) true during the gesture so capture-phase
+ * outside-click handlers (Naukri chat) do not close the question sidebar.
  */
 export function installHostClickShield(host: HTMLElement) {
-  const stop = (event: Event) => {
+  shieldHosts.add(host);
+  installContainsPatchForApplySurfaces();
+
+  const stopBubble = (event: Event) => {
     event.stopPropagation();
   };
-  for (const type of ["click", "mousedown", "mouseup", "pointerdown", "pointerup"] as const) {
-    host.addEventListener(type, stop, false);
+  const armInside = (event: Event) => {
+    if (event.target instanceof Node && host.contains(event.target)) {
+      treatWidgetAsInsideApplySurface = true;
+    }
+  };
+  const clearInside = () => {
+    // After document capture + bubble listeners finish for this gesture.
+    queueMicrotask(() => {
+      treatWidgetAsInsideApplySurface = false;
+    });
+  };
+
+  for (const type of ["click", "mousedown", "mouseup", "pointerdown", "pointerup", "touchstart", "touchend"] as const) {
+    host.addEventListener(type, stopBubble, false);
+  }
+  // Window capture runs before document capture — arm flag before Naukri outside-click.
+  for (const type of ["mousedown", "pointerdown", "touchstart", "click"] as const) {
+    window.addEventListener(type, armInside, true);
+  }
+  for (const type of ["mouseup", "pointerup", "touchend"] as const) {
+    window.addEventListener(type, clearInside, true);
   }
 }

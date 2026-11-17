@@ -33,10 +33,18 @@ export function removeDuplicateJobCopilotHosts() {
   return hosts[0] as HTMLElement | undefined;
 }
 
-function findOpenApplySurface(): HTMLElement | null {
+/**
+ * Only LinkedIn Easy Apply may host the widget for stacking.
+ * Never reparent into Naukri chat/question sidebars or generic [role=dialog] —
+ * moving our node into those trees closes the drawer and fails the apply.
+ */
+function findSafeStackingHost(): HTMLElement | null {
+  if (!location.hostname.toLowerCase().includes('linkedin.com')) {
+    return null;
+  }
   const candidates = Array.from(
     document.querySelectorAll<HTMLElement>(
-      '.jobs-easy-apply-modal, [class*="jobs-easy-apply-modal" i], [aria-modal="true"], dialog[open], [role="dialog"]',
+      '.jobs-easy-apply-modal, .jobs-easy-apply-content, [class*="jobs-easy-apply-modal" i]',
     ),
   );
   for (const node of candidates) {
@@ -87,14 +95,17 @@ export function raiseJobCopilotAbovePage() {
   if (!host) return;
   styleHostVisible(host);
 
-  const surface = findOpenApplySurface();
-  if (surface && host.parentElement !== surface) {
-    // Sit inside the open Easy Apply / dialog stacking context.
-    surface.appendChild(host);
-  } else if (!surface) {
+  const linkedInModal = findSafeStackingHost();
+  if (linkedInModal) {
+    if (host.parentElement !== linkedInModal) {
+      linkedInModal.appendChild(host);
+    }
+    return;
+  }
+
+  // Naukri / Workday / others: stay on <html>. Do not touch page drawers.
+  if (host.parentElement !== document.documentElement) {
     document.documentElement.appendChild(host);
-  } else {
-    surface.appendChild(host);
   }
 }
 
@@ -240,35 +251,50 @@ export function mountJobCopilotWidget(options: {
 }
 
 function watchApplySurfaces() {
+  let timer = 0;
   const refresh = () => {
-    raiseJobCopilotAbovePage();
-    if (hasJobCopilotRoot() && !hiddenThisDocument) {
-      void mountJobCopilotWidget();
-    } else if (!hasJobCopilotRoot() && !hiddenThisDocument) {
-      void mountJobCopilotWidget();
-    }
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => {
+      removeDuplicateJobCopilotHosts();
+      raiseJobCopilotAbovePage();
+      // Remount only if host was removed — never thrash Naukri drawers.
+      if (!hasJobCopilotRoot() && !hiddenThisDocument) {
+        void mountJobCopilotWidget();
+      }
+    }, 250);
   };
 
   const observer = new MutationObserver((mutations) => {
-    removeDuplicateJobCopilotHosts();
-    const meaningful = mutations.some((mutation) => {
+    const hostTouched = mutations.some((mutation) => {
       for (const node of [...mutation.addedNodes, ...mutation.removedNodes]) {
         if (!(node instanceof Element)) continue;
-        if (node.id === ROOT_ID || node.getAttribute?.('data-jobcopilot-host')) continue;
+        if (node.id === ROOT_ID || node.getAttribute?.('data-jobcopilot-host')) {
+          return true;
+        }
+      }
+      return false;
+    });
+    if (hostTouched || !hasJobCopilotRoot()) {
+      refresh();
+      return;
+    }
+    // LinkedIn Easy Apply open/close only — ignore generic dialog churn (Naukri chat).
+    if (!location.hostname.toLowerCase().includes('linkedin.com')) {
+      return;
+    }
+    const easyApplyChanged = mutations.some((mutation) => {
+      for (const node of [...mutation.addedNodes, ...mutation.removedNodes]) {
+        if (!(node instanceof Element)) continue;
         if (
-          node.matches?.(
-            '[aria-modal="true"], [role="dialog"], dialog, .jobs-easy-apply-modal, [class*="easy-apply" i]',
-          ) ||
-          node.querySelector?.(
-            '[aria-modal="true"], [role="dialog"], dialog, .jobs-easy-apply-modal, [class*="easy-apply" i]',
-          )
+          node.matches?.('.jobs-easy-apply-modal, [class*="jobs-easy-apply" i]') ||
+          node.querySelector?.('.jobs-easy-apply-modal, [class*="jobs-easy-apply" i]')
         ) {
           return true;
         }
       }
       return false;
     });
-    if (meaningful || !hasJobCopilotRoot()) {
+    if (easyApplyChanged) {
       refresh();
     }
   });
