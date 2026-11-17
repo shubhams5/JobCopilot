@@ -1,12 +1,56 @@
 .jc-root {
   position: fixed;
-  /* Left side — Naukri apply/questions drawer is on the right */
   left: 16px;
   right: auto;
   bottom: 16px;
   z-index: 2147483646;
   font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif;
+  pointer-events: none;
+  max-width: calc(100vw - 16px);
+}
+
+.jc-root > * {
   pointer-events: auto;
+}
+
+.jc-drag-handle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -4px -4px 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(148, 163, 184, 0.12);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.jc-drag-handle:active {
+  cursor: grabbing;
+}
+
+.jc-drag-grip {
+  width: 18px;
+  height: 10px;
+  border-radius: 999px;
+  background:
+    linear-gradient(#94a3b8 0 2px, transparent 2px 4px, #94a3b8 4px 6px, transparent 6px 8px, #94a3b8 8px 10px);
+  opacity: 0.9;
+}
+
+.jc-drag-label {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #94a3b8;
+  font-weight: 700;
+}
+
+.jc-chrome-actions {
+  display: flex;
+  gap: 4px;
+  align-items: flex-start;
 }
 
 .jc-fab {
@@ -54,7 +98,7 @@
 }
 
 .jc-panel {
-  width: min(380px, calc(100vw - 32px));
+  width: min(380px, calc(100vw - 24px));
   max-height: min(70vh, 640px);
   overflow: auto;
   margin-bottom: 12px;
@@ -502,6 +546,21 @@
 
 .jc-source {
   color: #93c5fd;
+}
+
+.jc-source.is-verified {
+  color: #86efac;
+}
+
+.jc-source.is-ai-draft,
+.jc-source.is-missing {
+  color: #fcd34d;
+}
+
+.jc-field-reason {
+  color: #94a3b8;
+  font-size: 11px;
+  line-height: 1.35;
 }
 
 .jc-confidence {

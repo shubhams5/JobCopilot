@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AiModule } from '../ai/ai.module';
+import { CandidateMemoryModule } from '../candidate-memory/candidate-memory.module';
 import { ApplicationsModule } from '../applications/applications.module';
 import { ApplySessionsModule } from '../apply-sessions/apply-sessions.module';
 import { ApplySessionEntity } from '../apply-sessions/apply-session.entity';
@@ -15,6 +16,7 @@ import { ExtensionService } from './extension.service';
     TypeOrmModule.forFeature([ApplySessionEntity, ApplySessionItemEntity]),
     AiModule,
     ApplicationsModule,
+    CandidateMemoryModule,
     ApplySessionsModule,
     JobDiscoveryModule,
     JdAnalysisModule,

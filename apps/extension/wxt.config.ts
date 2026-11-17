@@ -19,15 +19,20 @@ export default defineConfig({
       'http://localhost:3001/*',
       'http://127.0.0.1:3001/*',
       'https://www.linkedin.com/*',
+      'https://*.linkedin.com/*',
       'https://www.naukri.com/*',
+      'https://*.naukri.com/*',
       'https://www.indeed.com/*',
-      'https://in.indeed.com/*',
+      'https://*.indeed.com/*',
       'https://boards.greenhouse.io/*',
+      'https://*.greenhouse.io/*',
       'https://jobs.lever.co/*',
+      'https://*.lever.co/*',
       'https://*.myworkdayjobs.com/*',
       'https://jobs.ashbyhq.com/*',
-      'https://*/*',
+      'https://*.ashbyhq.com/*',
     ],
+    optional_host_permissions: ['https://*/*', 'http://*/*'],
     icons: {
       '16': 'icons/icon-16.png',
       '48': 'icons/icon-48.png',
@@ -43,6 +48,7 @@ export default defineConfig({
     },
     web_accessible_resources: [
       {
+        // Icons only — does not grant page content access.
         resources: ['icons/*'],
         matches: ['<all_urls>'],
       },

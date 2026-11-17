@@ -9,6 +9,11 @@ import {
   UpdateCandidateMemoryDto,
 } from './candidate-memory.dto';
 import { CandidateMemoryEntity } from './candidate-memory.entity';
+import {
+  resolveQuestionBatch,
+  upsertScreeningAnswer,
+  type FullTextHit,
+} from './screening-answer.engine';
 
 type JsonObject = Record<string, unknown>;
 
@@ -75,6 +80,55 @@ export class CandidateMemoryService {
       ),
     });
 
+    if (dto.fullName || dto.email || dto.phone || dto.location) {
+      candidate.factProvenance = {
+        ...(candidate.factProvenance ?? {}),
+        profileVerified: true,
+      };
+    }
+    if (dto.currentCTC != null || dto.expectedCTC != null) {
+      candidate.factProvenance = {
+        ...(candidate.factProvenance ?? {}),
+        compensationVerified: true,
+      };
+    }
+    if (dto.noticePeriodDays != null) {
+      candidate.factProvenance = {
+        ...(candidate.factProvenance ?? {}),
+        noticeVerified: true,
+      };
+    }
+    if (dto.totalExperienceMonths != null) {
+      candidate.factProvenance = {
+        ...(candidate.factProvenance ?? {}),
+        experienceVerified: true,
+      };
+    }
+    if (dto.allowRelocation != null) {
+      candidate.factProvenance = {
+        ...(candidate.factProvenance ?? {}),
+        relocationVerified: true,
+      };
+    }
+    if (dto.resumeText || dto.resumePath || dto.resumeVersion) {
+      candidate.factProvenance = {
+        ...(candidate.factProvenance ?? {}),
+        resumeSource: 'user',
+        resumeVerified: true,
+      };
+    }
+    if (dto.screeningAnswers) {
+      const meta = { ...(candidate.screeningAnswerMeta ?? {}) };
+      for (const key of Object.keys(candidate.screeningAnswers ?? {})) {
+        meta[key] = {
+          source: 'user',
+          verified: true,
+          updatedAt: new Date().toISOString(),
+        };
+      }
+      candidate.screeningAnswerMeta = meta;
+    }
+
     const saved = await this.candidateMemoryRepository.save(candidate);
     return this.toResponse(saved);
   }
@@ -86,52 +140,109 @@ export class CandidateMemoryService {
       cleanNullableText(candidate.resumePath) ||
       DEFAULT_RESUME_PATH;
 
-    const resumeText =
-      dto.resumeText?.trim() ||
-      readResumeTextFromPath(resumePath) ||
-      CURRENT_RESUME_TEXT;
-
+    const fromDisk = readResumeTextFromPath(resumePath);
+    const providedText = dto.resumeText?.trim() || fromDisk || '';
+    const resumeText = providedText || candidate.resumeText || CURRENT_RESUME_TEXT;
+    const resumeVerified = Boolean(providedText);
     const imported = extractFromResume(resumeText);
 
-    Object.assign(candidate, {
-      ...imported,
-      resumeText,
-      resumePath,
-      resumeVersion:
-        dto.resumeVersion?.trim() ||
-        `resume-import-${new Date().toISOString().slice(0, 10)}`,
-      screeningAnswers: mergeScreeningAnswers(
-        candidate.screeningAnswers ?? {},
-        imported.screeningAnswers ?? {},
-      ),
-    });
+    if (imported.professionalSummary) {
+      candidate.professionalSummary = imported.professionalSummary;
+    }
+    if (imported.backendSkills?.length) candidate.backendSkills = imported.backendSkills;
+    if (imported.frontendSkills?.length) candidate.frontendSkills = imported.frontendSkills;
+    if (imported.databaseSkills?.length) candidate.databaseSkills = imported.databaseSkills;
+    if (imported.cloudSkills?.length) candidate.cloudSkills = imported.cloudSkills;
+    if (imported.devopsSkills?.length) candidate.devopsSkills = imported.devopsSkills;
+    if (imported.aiSkills?.length) candidate.aiSkills = imported.aiSkills;
+    candidate.resumeText = resumeText;
+    candidate.resumePath = resumePath;
+    candidate.resumeVersion =
+      dto.resumeVersion?.trim() ||
+      `resume-import-${new Date().toISOString().slice(0, 10)}`;
+    candidate.screeningAnswers = mergeScreeningAnswers(
+      candidate.screeningAnswers ?? {},
+      imported.screeningAnswers ?? {},
+    );
+    const importedMeta = { ...(candidate.screeningAnswerMeta ?? {}) };
+    for (const key of Object.keys(imported.screeningAnswers ?? {})) {
+      if (importedMeta[key]?.verified) continue;
+      importedMeta[key] = {
+        source: 'import',
+        verified: false,
+        updatedAt: new Date().toISOString(),
+      };
+    }
+    candidate.screeningAnswerMeta = importedMeta;
+    candidate.factProvenance = {
+      ...(candidate.factProvenance ?? {}),
+      resumeSource: resumeVerified ? 'import' : 'bundled-default',
+      resumeVerified,
+    };
 
     const saved = await this.candidateMemoryRepository.save(candidate);
     return this.toResponse(saved);
   }
 
   async getScreeningAnswer(question: string) {
+    const [resolved] = await this.resolveQuestions([question]);
+    return resolved?.answer ?? null;
+  }
+
+  async resolveQuestions(questions: string[]) {
     const candidate = await this.ensureCandidate();
-    const key = normalizeQuestion(question);
-    return candidate.screeningAnswers?.[key] ?? null;
+    const fullTextHits: Record<string, FullTextHit[]> = {};
+    const semanticAvailable = await this.hasPgVector();
+    if (candidate.id) {
+      const hits = await this.searchScreeningFullText(questions, candidate.id);
+      for (const hit of hits) {
+        const bucket = fullTextHits[hit.question] ?? [];
+        bucket.push({ key: hit.key, answer: hit.answer, rank: hit.rank });
+        fullTextHits[hit.question] = bucket;
+      }
+    }
+    return resolveQuestionBatch(
+      questions,
+      {
+        ...candidate,
+        screeningAnswers: candidate.screeningAnswers ?? {},
+        screeningAnswerMeta: candidate.screeningAnswerMeta ?? {},
+        factProvenance: candidate.factProvenance ?? {},
+      },
+      { fullTextHits, semanticAvailable },
+    );
   }
 
   async saveScreeningAnswer(dto: SaveScreeningAnswerDto) {
     const candidate = await this.ensureCandidate();
-    const key = normalizeQuestion(dto.question);
-    const answer = dto.answer.trim();
+    const savedState = upsertScreeningAnswer(
+      candidate.screeningAnswers ?? {},
+      candidate.screeningAnswerMeta ?? {},
+      dto.question,
+      dto.answer,
+      { overwrite: dto.overwrite === true, source: 'user' },
+    );
+    if (savedState.conflict) {
+      return {
+        question: savedState.key,
+        answer: savedState.conflict.existing,
+        conflict: true,
+        existingAnswer: savedState.conflict.existing,
+        screeningAnswers: candidate.screeningAnswers ?? {},
+        screeningAnswerMeta: candidate.screeningAnswerMeta ?? {},
+      };
+    }
 
-    candidate.screeningAnswers = {
-      ...(candidate.screeningAnswers ?? {}),
-      [key]: answer,
-    };
-
+    candidate.screeningAnswers = savedState.bank;
+    candidate.screeningAnswerMeta = savedState.meta;
     const saved = await this.candidateMemoryRepository.save(candidate);
 
     return {
-      question: key,
-      answer: saved.screeningAnswers[key],
+      question: savedState.key,
+      answer: saved.screeningAnswers[savedState.key],
+      conflict: false,
       screeningAnswers: saved.screeningAnswers,
+      screeningAnswerMeta: saved.screeningAnswerMeta,
     };
   }
 
@@ -164,6 +275,37 @@ export class CandidateMemoryService {
     return candidate.professionalSummary ?? '';
   }
 
+  private async hasPgVector() {
+    try {
+      const rows = (await this.candidateMemoryRepository.query(
+        `SELECT 1 FROM pg_extension WHERE extname = 'vector' LIMIT 1`,
+      )) as unknown[];
+      return rows.length > 0;
+    } catch {
+      return false;
+    }
+  }
+
+  private async searchScreeningFullText(questions: string[], candidateId: string) {
+    const usable = questions.map((question) => question.trim()).filter(Boolean);
+    if (!usable.length) return [] as Array<{ question: string; key: string; answer: string; rank: number }>;
+    try {
+      return (await this.candidateMemoryRepository.query(
+        `SELECT q.question, e.key, e.value AS answer,
+                ts_rank(to_tsvector('simple', e.key), plainto_tsquery('simple', q.question)) AS rank
+         FROM unnest($1::text[]) AS q(question)
+         JOIN candidate_memory memory ON memory.id = $2
+         CROSS JOIN LATERAL jsonb_each_text(COALESCE(memory."screeningAnswers", '{}'::jsonb)) AS e(key, value)
+         WHERE to_tsvector('simple', e.key) @@ plainto_tsquery('simple', q.question)
+         ORDER BY rank DESC
+         LIMIT 50`,
+        [usable, candidateId],
+      )) as Array<{ question: string; key: string; answer: string; rank: number }>;
+    } catch {
+      return [] as Array<{ question: string; key: string; answer: string; rank: number }>;
+    }
+  }
+
   private async ensureCandidate() {
     const existing = await this.candidateMemoryRepository
       .find({
@@ -173,54 +315,25 @@ export class CandidateMemoryService {
       .then((rows) => rows[0] ?? null);
 
     if (existing) {
-      let dirty = false;
-      if (!existing.resumePath?.trim()) {
-        existing.resumePath = DEFAULT_RESUME_PATH;
-        dirty = true;
-      }
-      if (!existing.resumeText?.trim()) {
-        existing.resumeText = CURRENT_RESUME_TEXT;
-        dirty = true;
-      }
-      const mergedScreening = mergeScreeningAnswers(
-        existing.screeningAnswers ?? {},
-        {},
-      );
-      if (
-        JSON.stringify(mergedScreening) !==
-        JSON.stringify(existing.screeningAnswers ?? {})
-      ) {
-        existing.screeningAnswers = mergedScreening;
-        dirty = true;
-      }
-      if (
-        !Array.isArray(existing.workHistory) ||
-        existing.workHistory.length === 0
-      ) {
-        existing.workHistory = DEFAULT_CANDIDATE_MEMORY.workHistory ?? [];
-        dirty = true;
-      }
-      if (existing.noticePeriodDays == null) {
-        existing.noticePeriodDays = 30;
-        dirty = true;
-      }
-      if (existing.currentCTC == null) {
-        existing.currentCTC = 14.5;
-        dirty = true;
-      }
-      if (existing.expectedCTC == null) {
-        existing.expectedCTC = 28;
-        dirty = true;
-      }
-      if (dirty) {
-        return this.candidateMemoryRepository.save(existing);
-      }
+      existing.screeningAnswerMeta = existing.screeningAnswerMeta ?? {};
+      existing.factProvenance = existing.factProvenance ?? {};
       return existing;
     }
 
-    const seed = this.candidateMemoryRepository.create(
-      DEFAULT_CANDIDATE_MEMORY,
-    );
+    const seed = this.candidateMemoryRepository.create({
+      ...DEFAULT_CANDIDATE_MEMORY,
+      screeningAnswerMeta: seedAnswerMeta(DEFAULT_SCREENING_ANSWERS),
+      factProvenance: {
+        seeded: true,
+        profileVerified: false,
+        compensationVerified: false,
+        noticeVerified: false,
+        experienceVerified: false,
+        relocationVerified: false,
+        resumeSource: 'bundled-default',
+        resumeVerified: false,
+      },
+    });
     return this.candidateMemoryRepository.save(seed);
   }
 
@@ -259,6 +372,8 @@ export class CandidateMemoryService {
       resumeText: candidate.resumeText ?? null,
       resumeVersion: candidate.resumeVersion ?? null,
       screeningAnswers: candidate.screeningAnswers ?? {},
+      screeningAnswerMeta: candidate.screeningAnswerMeta ?? {},
+      factProvenance: candidate.factProvenance ?? {},
       allowRemote: candidate.allowRemote,
       allowHybrid: candidate.allowHybrid,
       allowRelocation: candidate.allowRelocation,
@@ -326,11 +441,19 @@ const DEFAULT_RESUME_PATH = 'docs/Shubham_Suryawanshi_Resume.pdf';
  * Prefer existing non-empty answers; never overwrite a filled answer with "".
  * Empty existing values do not wipe non-empty defaults.
  */
+function seedAnswerMeta(answers: Record<string, string>) {
+  const meta: CandidateMemoryEntity['screeningAnswerMeta'] = {};
+  for (const key of Object.keys(answers)) {
+    meta[key] = { source: 'seed', verified: false };
+  }
+  return meta;
+}
+
 function mergeScreeningAnswers(
   existing: Record<string, string>,
   imported: Record<string, string>,
 ): Record<string, string> {
-  const merged: Record<string, string> = { ...DEFAULT_SCREENING_ANSWERS };
+  const merged: Record<string, string> = {};
 
   for (const [key, value] of Object.entries(existing)) {
     const normalizedKey = normalizeQuestion(key);
@@ -417,44 +540,28 @@ function extractFromResume(resumeText: string) {
     ['OpenAI', 'HuggingFace', 'RAG'].includes(skill),
   );
 
+  const screeningAnswers: Record<string, string> = {};
+  if (devopsSkills.some((skill) => /docker/i.test(skill))) {
+    screeningAnswers['Docker experience'] = 'Yes';
+  }
+  if (devopsSkills.some((skill) => /kubernetes/i.test(skill))) {
+    screeningAnswers['Kubernetes experience'] = 'Yes';
+  }
+
   return {
-    ...DEFAULT_CANDIDATE_MEMORY,
-    professionalSummary:
-      summary || DEFAULT_CANDIDATE_MEMORY.professionalSummary,
-    backendSkills: backend.length
-      ? backend
-      : DEFAULT_CANDIDATE_MEMORY.backendSkills,
-    frontendSkills: frontend.length
-      ? frontend
-      : DEFAULT_CANDIDATE_MEMORY.frontendSkills,
-    databaseSkills: databaseSkills.length
-      ? databaseSkills
-      : DEFAULT_CANDIDATE_MEMORY.databaseSkills,
+    professionalSummary: summary || undefined,
+    backendSkills: backend,
+    frontendSkills: frontend,
+    databaseSkills,
     cloudSkills: devopsAi.filter((skill) =>
       ['AWS', 'Azure', 'GCP', 'Cloud'].includes(skill),
     ),
-    devopsSkills: devopsSkills.length
-      ? devopsSkills
-      : DEFAULT_CANDIDATE_MEMORY.devopsSkills,
-    aiSkills: aiSkills.length ? aiSkills : DEFAULT_CANDIDATE_MEMORY.aiSkills,
-    softSkills: ['Ownership', 'Cross-team collaboration', 'Reliability'],
-    // Structured work history / education stay authoritative for Assist Apply.
-    workHistory: DEFAULT_CANDIDATE_MEMORY.workHistory,
-    education: DEFAULT_CANDIDATE_MEMORY.education,
+    devopsSkills,
+    aiSkills,
     achievements: achievements.length
       ? achievements.map((value) => ({ highlight: value }))
-      : DEFAULT_CANDIDATE_MEMORY.achievements,
-    resumePath: DEFAULT_RESUME_PATH,
-    screeningAnswers: buildImportedScreeningAnswers(),
-  };
-}
-
-function buildImportedScreeningAnswers(): Record<string, string> {
-  return {
-    ...DEFAULT_SCREENING_ANSWERS,
-    'Docker experience': 'Yes — hands-on in production workflows.',
-    'Kubernetes experience':
-      'Yes — hands-on supporting deployments and scaling.',
+      : [],
+    screeningAnswers,
   };
 }
 

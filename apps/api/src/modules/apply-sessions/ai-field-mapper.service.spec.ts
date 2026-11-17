@@ -186,6 +186,54 @@ describe('AiFieldMapperService', () => {
     expect(result.aiSuggestions).toHaveLength(0);
   });
 
+  it('does not send unknown technology years to the AI', async () => {
+    const result = await mapper.mapFields([
+      field({
+        id: 'cosmos',
+        label: 'Years of Cosmos DB experience?',
+        type: 'number',
+      }),
+      field({ id: 'f1', label: 'Full Name' }),
+    ]);
+
+    expect(generateJson).not.toHaveBeenCalled();
+    expect(result.answers.find((row) => row.fieldId === 'cosmos')?.value).toBe(
+      '',
+    );
+    expect(
+      result.answers.find((row) => row.fieldId === 'cosmos')?.requiresReview,
+    ).toBe(true);
+  });
+
+  it('reuses equivalent backend experience without an AI call', async () => {
+    const memory = {
+      getCandidate: jest.fn(async () => ({
+        ...candidate,
+        screeningAnswers: {
+          ...candidate.screeningAnswers,
+          'Backend experience': '5 years',
+        },
+        screeningAnswerMeta: {
+          'Backend experience': { source: 'user', verified: true },
+        },
+      })),
+    } as unknown as CandidateMemoryService;
+    const local = new AiFieldMapperService(
+      memory,
+      { generateJson } as unknown as AiService,
+    );
+    const result = await local.mapFields([
+      field({
+        id: 'be',
+        label: 'How long have you worked as a backend developer?',
+      }),
+    ]);
+    expect(generateJson).not.toHaveBeenCalled();
+    expect(result.answers[0]).toEqual(
+      expect.objectContaining({ value: '5 years', verified: true }),
+    );
+  });
+
   it('cover-letter-only forms still make exactly one AI request', async () => {
     generateJson.mockResolvedValue({
       provider: 'groq',

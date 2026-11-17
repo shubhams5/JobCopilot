@@ -93,3 +93,34 @@ button.secondary {
   margin-top: 12px;
   line-height: 1.45;
 }
+
+.prefs {
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.prefs legend {
+  padding: 0 4px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.choice {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-weight: 500;
+}
+
+.choice input {
+  margin-top: 2px;
+}
+
+.actions.stacked {
+  margin-top: 12px;
+  flex-direction: column;
+  align-items: stretch;
+}

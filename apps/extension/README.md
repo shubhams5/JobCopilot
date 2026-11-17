@@ -63,6 +63,27 @@ Load unpacked: `apps/extension/.output/chrome-mv3`
    - API base URL: `http://localhost:3001` (not `:3000`)
    - Extension token: same as `JOBCOPILOT_EXTENSION_TOKEN`
    - **Test connection**
+   - Launch mode: automatic on supported application pages, or manual only
+   - Per-domain enable/disable for LinkedIn, Naukri, Indeed, Greenhouse, Lever, Workday, Ashby
+   - **Activate JobCopilot on this page** for the current tab
+
+## Website permissions
+
+- Built-in job sites use required MV3 `host_permissions` listed in `wxt.config.ts`.
+- The extension does **not** request blanket page access through a required `<all_urls>` host permission.
+- Generic company career portals use `optional_host_permissions`. Chrome asks for that origin when you activate JobCopilot there.
+- If permission is denied, the widget stays hidden. JobCopilot never bypasses Chrome’s decision.
+- Unsupported or unrelated websites stay hidden unless you activate and grant access.
+
+## Widget controls
+
+| Control | Behavior |
+| --- | --- |
+| Drag handle | Moves the floating widget. Small pointer jitter does not click controls. |
+| Minimize | Collapses to the compact launcher. Assist session stays. |
+| Hide / Close | Hides the widget without ending the assist session. Activate again to restore. |
+| Edge docking | Snaps near left/right/bottom edges and restores after reload. |
+| Position | Saved in `chrome.storage.local` with minimize/dock prefs. Session answers stay in assist storage, not widget prefs. |
 
 ## Widget actions
 
@@ -76,6 +97,40 @@ Load unpacked: `apps/extension/.output/chrome-mv3`
 | Assist Apply     | Detect form → map answers → review → fill on confirm                                                                |
 
 **Assist Apply never clicks Submit/Apply** on the host page. Resume file inputs must be selected manually (browser security).
+
+## Assist Apply
+
+1. Open a job application while logged into that site in Chrome.
+2. Open the JobCopilot widget and click **Assist Apply**.
+3. The extension detects fields, including questions that appear together (Naukri collective screening) or across steps (LinkedIn Easy Apply, Workday, Greenhouse, generic career pages).
+4. The API resolves answers from Candidate Memory in one batch:
+   - confirmed screening answer
+   - structured fact, only when the question is about that fact
+   - equivalent wording for the same fact
+   - PostgreSQL full text when the database is available
+   - one AI draft batch for unresolved narrative questions
+5. Review every row. Verified answers, candidate facts, AI drafts, and missing facts are labeled separately. Compensation and skill years from defaults stay unconfirmed until you save them.
+6. Fill approved answers. **Unfilled only** is the default and leaves existing values alone. **Fill all** asks for a second click before overwrite.
+7. Submit the application yourself. JobCopilot records it only after **Check submission** finds a confirmation, or after you click **I submitted successfully**.
+
+Candidate Memory is the only profile store (`/candidate-memory`). Import a resume with `POST /candidate-memory/import-resume`. A bundled resume sample is not treated as the current confirmed resume. Total experience is not reused as Node.js, NestJS, MongoDB, or Cosmos DB experience.
+
+### Browser limits
+
+- File inputs cannot be filled silently. Choose the resume yourself.
+- Cross-origin iframes are reported as manual.
+- Same-origin iframes and open shadow roots are scanned.
+- New questions after a step change are detected, then you click Assist again. The extension does not loop a full-page scan.
+
+### Local fixtures
+
+`apps/extension/fixtures/` holds mock application pages. They are not live LinkedIn or Naukri accounts. Final submit controls are marked manual.
+
+```bash
+corepack pnpm --filter extension test
+corepack pnpm --filter extension compile
+corepack pnpm --filter extension build
+```
 
 ## Build / zip
 

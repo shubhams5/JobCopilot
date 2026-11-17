@@ -3,28 +3,45 @@ import {
   apiRequest,
   ExtensionApiError,
 } from '../../src/shared/api-client';
+import { sendMessage } from '../../src/shared/messaging';
 import { getSettings, saveSettings } from '../../src/shared/settings';
-import type { ExtensionSettings } from '../../src/shared/types';
+import type { ExtensionSettings, WidgetPrefs } from '../../src/shared/types';
+import {
+  BUILTIN_DOMAIN_KEYS,
+  BUILTIN_DOMAIN_LABELS,
+  type BuiltinDomainKey,
+} from '../../src/sites/supported';
+import { getWidgetPrefs, saveWidgetPrefs } from '../../src/shared/widget-prefs';
 
 export function App() {
   const [settings, setSettings] = useState<ExtensionSettings>({
     apiBaseUrl: 'http://localhost:3001',
     extensionToken: '',
   });
+  const [prefs, setPrefs] = useState<WidgetPrefs | null>(null);
   const [status, setStatus] = useState<string>('Loading…');
   const [health, setHealth] = useState<string>('');
+  const [activateStatus, setActivateStatus] = useState<string>('');
 
   useEffect(() => {
-    void getSettings().then((value) => {
-      setSettings(value);
+    void (async () => {
+      const [nextSettings, nextPrefs] = await Promise.all([
+        getSettings(),
+        getWidgetPrefs(),
+      ]);
+      setSettings(nextSettings);
+      setPrefs(nextPrefs);
       setStatus('Ready');
-    });
+    })();
   }, []);
 
   async function onSave(event: FormEvent) {
     event.preventDefault();
     setStatus('Saving…');
     await saveSettings(settings);
+    if (prefs) {
+      await saveWidgetPrefs(prefs);
+    }
     setStatus('Saved');
   }
 
@@ -58,10 +75,10 @@ export function App() {
       }
       setHealth(parts.join(' · '));
     } catch (error) {
-      const status =
+      const statusCode =
         error instanceof ExtensionApiError ? error.status : undefined;
       const base = settings.apiBaseUrl.trim().replace(/\/$/, '');
-      if (status === 404) {
+      if (statusCode === 404) {
         setHealth(
           `404 at ${base}/extension/health — that server does not have the extension routes. Restart the API from D:\\Projects\\JobCopilot (port 3001), not the Next.js web app (3000) and not an old D:\\JobCopilot build.`,
         );
@@ -71,6 +88,32 @@ export function App() {
         `${error instanceof Error ? error.message : String(error)} · tried ${base}/extension/health`,
       );
     }
+  }
+
+  async function activateOnPage() {
+    setActivateStatus('Requesting page access if needed…');
+    const response = await sendMessage({ type: 'ACTIVATE_WIDGET' });
+    if (!response.ok) {
+      setActivateStatus(response.error);
+      return;
+    }
+    setActivateStatus(
+      'Widget activated on this tab. Assist session stays if one was already open.',
+    );
+  }
+
+  function updateDomain(key: BuiltinDomainKey, enabled: boolean) {
+    setPrefs((current) =>
+      current
+        ? {
+            ...current,
+            domainEnabled: {
+              ...current.domainEnabled,
+              [key]: enabled,
+            },
+          }
+        : current,
+    );
   }
 
   return (
@@ -112,6 +155,56 @@ export function App() {
             required
           />
         </label>
+
+        <fieldset className="prefs">
+          <legend>Widget visibility</legend>
+          <p className="hint">
+            The floating widget stays hidden on unrelated sites. Built-in job sites
+            can auto-launch. Generic career portals need an explicit activate and
+            Chrome host permission for that origin only.
+          </p>
+          <label className="choice">
+            <input
+              type="radio"
+              name="launchMode"
+              checked={prefs?.launchMode === 'auto'}
+              onChange={() =>
+                setPrefs((current) =>
+                  current ? { ...current, launchMode: 'auto' } : current,
+                )
+              }
+            />
+            <span>Automatic launcher on supported application pages</span>
+          </label>
+          <label className="choice">
+            <input
+              type="radio"
+              name="launchMode"
+              checked={prefs?.launchMode === 'manual'}
+              onChange={() =>
+                setPrefs((current) =>
+                  current ? { ...current, launchMode: 'manual' } : current,
+                )
+              }
+            />
+            <span>Manual activation only</span>
+          </label>
+        </fieldset>
+
+        <fieldset className="prefs">
+          <legend>Supported domains</legend>
+          {BUILTIN_DOMAIN_KEYS.map((key) => (
+            <label key={key} className="choice">
+              <input
+                type="checkbox"
+                checked={prefs?.domainEnabled[key] !== false}
+                onChange={(event) => updateDomain(key, event.target.checked)}
+              />
+              <span>{BUILTIN_DOMAIN_LABELS[key]}</span>
+            </label>
+          ))}
+        </fieldset>
+
         <div className="actions">
           <button type="submit">Save</button>
           <button type="button" className="secondary" onClick={checkHealth}>
@@ -120,11 +213,22 @@ export function App() {
         </div>
       </form>
 
+      <div className="actions stacked">
+        <button type="button" onClick={activateOnPage}>
+          Activate JobCopilot on this page
+        </button>
+        <p className="hint">
+          Chrome may ask for host access on company career sites so the widget can
+          read the application form. JobCopilot never bypasses a denied permission.
+        </p>
+      </div>
+
       <p className="status">{status}</p>
       {health ? <p className="health">{health}</p> : null}
+      {activateStatus ? <p className="health">{activateStatus}</p> : null}
       <p className="hint">
-        Open a job page on LinkedIn, Naukri, Indeed, Greenhouse, Lever, Workday,
-        or Ashby to use the floating widget. Assist Apply never auto-submits.
+        Drag the handle to move. Minimize to a compact launcher. Hide keeps the
+        assist session. Assist Apply never auto-submits.
       </p>
     </main>
   );

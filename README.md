@@ -144,12 +144,13 @@ corepack pnpm --filter web dev
 
 #### Browser extension
 
-1. Open your Chromium browser extensions page.
-2. Enable developer mode.
-3. Choose `Load unpacked`.
-4. Select the `apps/extension` folder.
+1. Build or run the extension (`corepack pnpm --filter extension build` or `dev`).
+2. Open your Chromium browser extensions page.
+3. Enable developer mode.
+4. Choose `Load unpacked`.
+5. Select `apps/extension/.output/chrome-mv3`.
 
-The extension expects the API at `http://localhost:3001` by default.
+The extension expects the API at `http://localhost:3001` by default. The floating widget auto-launches only on supported application pages (or after **Activate JobCopilot on this page**). Generic career sites use optional host permissions. See `apps/extension/README.md` for widget controls and permission behaviour.
 
 #### Playwright automation
 
@@ -208,7 +209,8 @@ PostgreSQL  Redis    Ollama/OpenAI
 - Browser popup for capturing the current tab into the API
 - Job leads, fit scoring, and dashboard review UI
 - Opt-in Playwright job discovery for LinkedIn, Indeed, and Naukri
-- Opt-in Playwright application form filling with automation run history
+- Chrome extension Assist Apply for LinkedIn, Naukri, Workday, and other career portals
+- Opt-in Playwright form filling for non-LinkedIn/non-Naukri fixtures, with no automated final submit on LinkedIn or Naukri
 - Automatic follow-up scheduling on application create
 - Manual recruiter response tracking
 - Deterministic next-action suggestions

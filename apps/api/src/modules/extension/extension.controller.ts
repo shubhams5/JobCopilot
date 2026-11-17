@@ -6,6 +6,7 @@ import {
   ExtensionConfirmFillDto,
   ExtensionJobDto,
   ExtensionMapFieldsDto,
+  ExtensionResolveAnswersDto,
   ExtensionSaveJobDto,
   ExtensionSummarizeDto,
   ExtensionTrackDto,
@@ -53,6 +54,12 @@ export class ExtensionController {
   @UseGuards(ExtensionAuthGuard)
   mapFields(@Body() dto: ExtensionMapFieldsDto) {
     return this.extensionService.mapFields(dto);
+  }
+
+  @Post('resolve-answers')
+  @UseGuards(ExtensionAuthGuard)
+  resolveAnswers(@Body() dto: ExtensionResolveAnswersDto) {
+    return this.extensionService.resolveAnswers(dto);
   }
 
   @Post('assist-sessions')

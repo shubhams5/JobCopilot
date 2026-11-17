@@ -49,6 +49,16 @@ describe('field-lexicon', () => {
     ).toBe('28 LPA');
   });
 
+  it('does not answer technology experience from total years or AWS defaults', () => {
+    expect(
+      matchLexiconField('How many years of Node.js experience?', {
+        ...candidate,
+        totalExperienceMonths: 72,
+      }),
+    ).toBeNull();
+    expect(matchLexiconField('Do you have AWS experience?', candidate)).toBeNull();
+  });
+
   it('detects cover letter and resume fields', () => {
     expect(isCoverLetterField('Cover Letter')).toBe(true);
     expect(isResumeField('Upload Resume', 'file')).toBe(true);

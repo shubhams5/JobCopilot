@@ -13,7 +13,9 @@ import { ApplyProgressHub } from '../apply-sessions/apply-progress.hub';
 import { ApplySessionEntity } from '../apply-sessions/apply-session.entity';
 import { ApplySessionItemEntity } from '../apply-sessions/apply-session-item.entity';
 import { createApplyLog } from '../apply-sessions/job-apply-adapter';
+import { ApplyFieldAnswer } from '../apply-sessions/form-engine/normalized-field';
 import { CoverLetterService } from '../apply-sessions/cover-letter.service';
+import { CandidateMemoryService } from '../candidate-memory/candidate-memory.service';
 import { JdAnalysisService } from '../jd-analysis/jd-analysis.service';
 import { JobLeadsService } from '../job-discovery/job-leads.service';
 import { JobLeadSource } from '../job-discovery/job-lead.entity';
@@ -25,6 +27,7 @@ import {
   ExtensionMapFieldsDto,
   ExtensionSaveJobDto,
   ExtensionSummarizeDto,
+  ExtensionResolveAnswersDto,
   ExtensionTrackDto,
 } from './extension.dto';
 
@@ -37,6 +40,7 @@ export class ExtensionService {
     private readonly jobLeadsService: JobLeadsService,
     private readonly applicationsService: ApplicationsService,
     private readonly coverLetterService: CoverLetterService,
+    private readonly candidateMemoryService: CandidateMemoryService,
     private readonly progressHub: ApplyProgressHub,
     @InjectRepository(ApplySessionEntity)
     private readonly sessionsRepository: Repository<ApplySessionEntity>,
@@ -148,23 +152,65 @@ export class ExtensionService {
       Offer: ApplicationStatus.OFFER,
       Rejected: ApplicationStatus.REJECTED,
     };
+    const notes = [
+      dto.notes ?? 'Tracked from JobCopilot extension after explicit submission confirmation',
+      'Recorded only after the user confirmed submission. Filling fields does not submit.',
+      dto.portal ? `Portal: ${dto.portal}` : null,
+      dto.jobLink ? `URL: ${dto.jobLink}` : null,
+      dto.resumeVersion ? `Resume: ${dto.resumeVersion}` : null,
+      `Applied on: ${dto.appliedOn ?? new Date().toISOString().slice(0, 10)}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+    const status = statusMap[dto.status ?? 'Applied'] ?? ApplicationStatus.APPLIED;
     const existing = await this.applicationsService.findExistingApplication({
       company: dto.company,
       role: dto.role,
       jobLink: dto.jobLink,
     });
-    if (existing) return existing;
+    if (existing) {
+      return this.applicationsService.update(existing.id, {
+        status,
+        jobLink: dto.jobLink,
+        notes,
+      });
+    }
 
     return this.applicationsService.create({
       company: dto.company,
       role: dto.role,
       jobLink: dto.jobLink,
-      status: statusMap[dto.status ?? 'Applied'] ?? ApplicationStatus.APPLIED,
-      notes: dto.notes ?? 'Tracked from JobCopilot extension',
+      status,
+      notes,
     });
   }
 
+  async resolveAnswers(dto: ExtensionResolveAnswersDto) {
+    const answers = await this.candidateMemoryService.resolveQuestions(
+      dto.questions,
+    );
+    return { answers };
+  }
+
   async createAssistSession(dto: ExtensionAssistSessionDto) {
+    const existing = await this.sessionsRepository
+      .createQueryBuilder('session')
+      .where("session.criteria ->> 'executionMode' = :mode", {
+        mode: 'extension',
+      })
+      .andWhere("session.criteria ->> 'jobUrl' = :jobUrl", {
+        jobUrl: dto.jobUrl,
+      })
+      .andWhere('session.status IN (:...statuses)', {
+        statuses: ['Running', 'Paused'],
+      })
+      .orderBy('session.createdAt', 'DESC')
+      .getOne();
+    if (existing) {
+      const item = await this.requireItem(existing.id);
+      return this.toAssistView(existing, item);
+    }
+
     const session = this.sessionsRepository.create({
       source: dto.source,
       status: 'Running',
@@ -294,17 +340,21 @@ export class ExtensionService {
       percent: 70,
     });
 
+    const candidate = await this.candidateMemoryService.getCandidate();
     return {
       answers: answers.map((answer) => ({
         ...answer,
-        confidence: confidenceFor(answer.source),
+        confidence: answer.confidence ?? confidenceFor(answer.source),
       })),
       aiSuggestions: mapped.aiSuggestions.map((suggestion) => ({
         ...suggestion,
-        confidence: 0.65,
+        confidence: 0.45,
       })),
       coverLetterRequired: mapped.coverLetterRequired,
       coverLetter,
+      resumePath: candidate.resumePath,
+      resumeVersion: candidate.resumeVersion,
+      resumeVerified: candidate.factProvenance?.resumeVerified === true,
     };
   }
 
@@ -352,6 +402,25 @@ export class ExtensionService {
       ),
     ];
 
+    const conflicts: Array<{ question: string; existing: string }> = [];
+    const candidate = await this.candidateMemoryService.getCandidate();
+    for (const answer of dto.answers) {
+      const value = answer.value?.trim();
+      if (!value) continue;
+      if (/cover\s*letter|resume|curriculum/i.test(answer.label)) continue;
+      const saved = await this.candidateMemoryService.saveScreeningAnswer({
+        question: answer.label,
+        answer: value,
+        overwrite: dto.overwriteConflicts === true,
+      });
+      if (saved.conflict) {
+        conflicts.push({
+          question: saved.question,
+          existing: saved.existingAnswer ?? '',
+        });
+      }
+    }
+
     await this.itemsRepository.save(item);
     await this.sessionsRepository.save(session);
 
@@ -365,8 +434,14 @@ export class ExtensionService {
     return {
       readyToFill: true,
       answers: item.answers,
+      conflicts,
       coverLetter: item.coverLetter ?? session.coverLetter,
-      resumePath: item.resume?.path ?? session.resume?.path ?? null,
+      resumePath:
+        item.resume?.path ??
+        session.resume?.path ??
+        candidate.resumePath ??
+        null,
+      resumeVersion: candidate.resumeVersion ?? null,
     };
   }
 
@@ -417,7 +492,7 @@ export class ExtensionService {
       progress,
       answers: (item.answers ?? []).map((answer) => ({
         ...answer,
-        confidence: confidenceFor(answer.source),
+        confidence: answer.confidence ?? confidenceFor(answer.source),
       })),
       aiSuggestions: item.aiSuggestions ?? [],
       coverLetter: item.coverLetter ?? session.coverLetter,
@@ -428,12 +503,7 @@ export class ExtensionService {
   }
 
   private withCoverLetterAnswers(
-    answers: Array<{
-      fieldId: string;
-      label: string;
-      value: string;
-      source: 'memory' | 'ai' | 'user' | 'lexicon';
-    }>,
+    answers: ApplyFieldAnswer[],
     fields: Array<{ id: string; label: string; type?: string }>,
     coverLetterFieldIds: string[],
     coverLetter: string | null,

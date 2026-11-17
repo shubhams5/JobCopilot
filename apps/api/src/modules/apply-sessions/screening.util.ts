@@ -1,4 +1,8 @@
 import { ApplySessionQuestionResult } from './apply-session-item.entity';
+import {
+  resolveAnswer,
+  ScreeningAnswerMeta,
+} from '../candidate-memory/screening-answer.engine';
 
 export function normalizeText(value: string) {
   return value.toLowerCase().replace(/\s+/g, ' ').trim();
@@ -8,23 +12,19 @@ export function findAnswerForPrompt(
   prompt: string,
   answerBank: Record<string, string>,
 ): string | undefined {
-  const normalizedPrompt = normalizeText(prompt);
-
+  const screeningAnswerMeta: Record<string, ScreeningAnswerMeta> = {};
   for (const [key, value] of Object.entries(answerBank)) {
-    const trimmed = String(value ?? '').trim();
-    if (!trimmed) {
-      continue;
-    }
-    const normalizedKey = normalizeText(key);
-    if (
-      normalizedPrompt.includes(normalizedKey) ||
-      normalizedKey.includes(normalizedPrompt)
-    ) {
-      return trimmed;
-    }
+    if (!String(value ?? '').trim()) continue;
+    screeningAnswerMeta[key] = { source: 'user', verified: true };
   }
-
-  return undefined;
+  const resolved = resolveAnswer(prompt, {
+    screeningAnswers: answerBank,
+    screeningAnswerMeta,
+  });
+  if (!resolved.answer || resolved.conflict) {
+    return undefined;
+  }
+  return resolved.answer;
 }
 
 export function resolveScreeningQuestions(

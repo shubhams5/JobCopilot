@@ -1,11 +1,20 @@
-import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { apiRequest } from "../shared/api-client";
-import type { ApplyFieldAnswer, AssistSessionView, JobPageMeta, MapFieldsResult, NormalizedField, ProgressStep } from "../shared/types";
-import { detectFormFieldsWithRetry, fillFormFields, auditEmptyRequiredFields, filterFieldsByFillScope, isFieldEmptyOnPage, type AssistFillScope } from "../form/detect-fill";
+import type { ApplyFieldAnswer, AssistSessionView, JobPageMeta, MapFieldsResult, NormalizedField, ProgressStep, WidgetDock } from "../shared/types";
+import {
+  clampPosition,
+  didDragExceedThreshold,
+  dockPosition,
+  getWidgetPrefs,
+  nearestDock,
+  saveWidgetPrefs,
+} from "../shared/widget-prefs";
+import { detectFormFieldsWithRetry, fillFormFields, auditEmptyRequiredFields, filterFieldsByFillScope, inaccessibleFrameCount, isFieldEmptyOnPage, watchFormChanges, type AssistFillScope } from "../form/detect-fill";
 import { extractJobPageMeta, mapSiteToApplySource } from "../sites/detect";
 
 type Props = {
   job: JobPageMeta;
+  onUserHide?: () => void | Promise<void>;
 };
 
 /** Review / fill one page at a time so long Lever forms stay usable. */
@@ -72,7 +81,8 @@ function prioritizeFields(fields: NormalizedField[]): NormalizedField[] {
 
 function iconUrl(file: string) {
   try {
-    return browser.runtime.getURL(`icons/${file}`);
+    const getURL = browser.runtime.getURL as (path: string) => string;
+    return getURL(`icons/${file}`);
   } catch {
     return "";
   }
@@ -90,11 +100,12 @@ function displayLabel(raw: string): string {
   return text || raw;
 }
 
-function sourceLabel(source: ApplyFieldAnswer["source"]): string {
-  if (source === "memory" || source === "lexicon") return "Candidate Memory";
-  if (source === "ai") return "AI suggestion";
-  if (source === "user") return "User entered";
-  return "Detected";
+function sourceLabel(answer: ApplyFieldAnswer): string {
+  if (!answer.value?.trim()) return "Missing";
+  if (answer.resolutionSource === "verified_memory" || (answer.verified && answer.source !== "ai")) return "Verified";
+  if (answer.source === "ai" || answer.resolutionSource === "ai_draft") return "AI draft";
+  if (answer.source === "user" || answer.resolutionSource === "user") return "You";
+  return "Candidate fact";
 }
 
 function confidenceBand(confidence: number | undefined): {
@@ -196,9 +207,22 @@ function FitScoreCard({ insight }: { insight: FitInsight }) {
   );
 }
 
-export function JobCopilotWidget({ job: initialJob }: Props) {
+export function JobCopilotWidget({ job: initialJob, onUserHide }: Props) {
   const [job, setJob] = useState(initialJob);
   const [open, setOpen] = useState(false);
+  const [minimized, setMinimized] = useState(false);
+  const [dock, setDock] = useState<WidgetDock>("bottom-left");
+  const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
+  const [prefsReady, setPrefsReady] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+    dragged: boolean;
+  } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
@@ -214,6 +238,11 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
   const [showTrack, setShowTrack] = useState(false);
   const [manualConfirmationAvailable, setManualConfirmationAvailable] = useState(false);
   const [fitInsight, setFitInsight] = useState<FitInsight | null>(null);
+  const [resumeVersion, setResumeVersion] = useState<string | null>(null);
+  const [formChanged, setFormChanged] = useState(false);
+  const [fillAllArmed, setFillAllArmed] = useState(false);
+  const [manualFrames, setManualFrames] = useState(0);
+  const [fillReport, setFillReport] = useState<{ filled: string[]; failed: string[]; skippedFiles: string[] } | null>(null);
   const [assistActive, setAssistActive] = useState(false);
   const [assistStep, setAssistStep] = useState(0);
   const [restoringAssist, setRestoringAssist] = useState(true);
@@ -277,6 +306,151 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
     };
   }, [storageKey]);
 
+  useEffect(() => watchFormChanges(() => setFormChanged(true)), []);
+  useEffect(() => setFillAllArmed(false), [fillScope]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getWidgetPrefs().then((prefs) => {
+      if (cancelled) return;
+      setMinimized(prefs.minimized);
+      setDock(prefs.dock);
+      setOpen(!prefs.minimized);
+      const size = { width: prefs.minimized ? 56 : 380, height: prefs.minimized ? 56 : 420 };
+      const viewport = { width: window.innerWidth, height: window.innerHeight };
+      const docked = dockPosition(prefs.dock, size, viewport);
+      const next = prefs.position
+        ? clampPosition(prefs.position.x, prefs.position.y, size, viewport)
+        : docked ?? clampPosition(16, viewport.height - size.height - 16, size, viewport);
+      setPosition(next);
+      setPrefsReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    const onCommand = (event: Event) => {
+      const detail = (event as CustomEvent<{ type?: string }>).detail;
+      if (detail?.type === "EXPAND" || detail?.type === "SHOW") {
+        setMinimized(false);
+        setOpen(true);
+        void saveWidgetPrefs({ minimized: false });
+      }
+    };
+    window.addEventListener("jobcopilot:widget-command", onCommand);
+    return () => window.removeEventListener("jobcopilot:widget-command", onCommand);
+  }, []);
+
+  const measureSize = useCallback(() => {
+    const node = rootRef.current;
+    if (!node) {
+      return { width: minimized ? 56 : 380, height: minimized ? 56 : 420 };
+    }
+    const rect = node.getBoundingClientRect();
+    return {
+      width: Math.max(rect.width, minimized ? 52 : 280),
+      height: Math.max(rect.height, minimized ? 52 : 120),
+    };
+  }, [minimized]);
+
+  const persistChrome = useCallback(
+    async (next: { position?: { x: number; y: number }; minimized?: boolean; dock?: WidgetDock }) => {
+      if (next.position) setPosition(next.position);
+      if (next.minimized != null) setMinimized(next.minimized);
+      if (next.dock) setDock(next.dock);
+      await saveWidgetPrefs({
+        position: next.position,
+        minimized: next.minimized,
+        dock: next.dock,
+      });
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!prefsReady || !position) return;
+    const onResize = () => {
+      const size = measureSize();
+      const viewport = { width: window.innerWidth, height: window.innerHeight };
+      const docked = dock !== "none" ? dockPosition(dock, size, viewport) : null;
+      const next = clampPosition((docked ?? position).x, (docked ?? position).y, size, viewport);
+      setPosition(next);
+      void saveWidgetPrefs({ position: next });
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [prefsReady, position, dock, measureSize]);
+
+  const onDragPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
+    if (event.button !== 0 && event.pointerType === "mouse") return;
+    const size = measureSize();
+    const current =
+      position ??
+      clampPosition(16, window.innerHeight - size.height - 16, size, {
+        width: window.innerWidth,
+        height: window.innerHeight,
+      });
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: current.x,
+      originY: current.y,
+      dragged: false,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const onDragPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (!didDragExceedThreshold({ x: drag.startX, y: drag.startY }, { x: event.clientX, y: event.clientY })) {
+      return;
+    }
+    drag.dragged = true;
+    const size = measureSize();
+    const next = clampPosition(
+      drag.originX + (event.clientX - drag.startX),
+      drag.originY + (event.clientY - drag.startY),
+      size,
+      { width: window.innerWidth, height: window.innerHeight },
+    );
+    setPosition(next);
+    setDock("none");
+  };
+
+  const onDragPointerUp = (event: ReactPointerEvent<HTMLElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      // already released
+    }
+    if (!drag.dragged || !position) return;
+    const size = measureSize();
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    const nextDock = nearestDock(position, size, viewport);
+    const docked = nextDock === "none" ? position : dockPosition(nextDock, size, viewport) ?? position;
+    void persistChrome({ position: docked, dock: nextDock });
+  };
+
+  const hideWidget = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    void onUserHide?.();
+  };
+
+  const minimizeWidget = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setOpen(false);
+    void persistChrome({ minimized: true });
+  };
+
   const mappableFields = useMemo(() => fields.filter((field) => !isSkippableField(field)), [fields]);
 
   const answeredIds = useMemo(() => new Set(answers.map((answer) => answer.fieldId)), [answers]);
@@ -291,11 +465,16 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
 
   const needsReviewCount = useMemo(
     () =>
-      answers.filter((a) => {
-        const pct = Math.round((a.confidence ?? 0.5) * 100);
-        return pct < 70 || a.source === "ai";
+      answers.filter((answer) => {
+        if (!answer.value?.trim() || answer.requiresReview || answer.source === "ai") return true;
+        const pct = Math.round((answer.confidence ?? 0.5) * 100);
+        return pct < 70;
       }).length,
     [answers],
+  );
+  const questionCount = useMemo(
+    () => fields.filter((field) => field.type === "radio" || field.type === "select" || /\?|experience|notice|ctc|salary|relocat/i.test(field.label)).length,
+    [fields],
   );
 
   const assistStage: AssistStage = useMemo(() => {
@@ -485,6 +664,9 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
         jobLink: confirmedJob.url,
         status: "Applied",
         notes: "Application submission confirmed from JobCopilot extension",
+        portal: confirmedJob.site,
+        resumeVersion: resumeVersion ?? undefined,
+        appliedOn: new Date().toISOString().slice(0, 10),
       },
     });
     await browser.storage.local.remove(contextKey);
@@ -620,6 +802,9 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
         confidence: a.confidence ?? confidenceFor(a.source),
       }));
       setAnswers(withConfidence);
+      setResumeVersion(mapped.resumeVersion ?? null);
+      setManualFrames(inaccessibleFrameCount());
+      setFormChanged(false);
       setCoverLetter(mapped.coverLetter ?? "");
       setBatchOffset(0);
       await browser.storage.local.set({
@@ -697,13 +882,20 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
         throw new Error("No answers to fill.");
       }
 
+      if (fillScope === "all" && !fillAllArmed) {
+        setFillAllArmed(true);
+        return "Fill all overwrites existing values. Click Fill again to confirm.";
+      }
+      setFillAllArmed(false);
+
       updateStep("review", "done", "Review confirmed");
       updateStep("fill", "pending", `Filling ${batch.length} fields…`);
 
-      await apiRequest(`/extension/assist-sessions/${sessionId}/confirm-fill`, {
+      const confirmed = await apiRequest<{ conflicts?: Array<{ question: string; existing: string }> }>(`/extension/assist-sessions/${sessionId}/confirm-fill`, {
         body: {
-          answers: batch,
+          answers: batch.filter((answer) => answer.value.trim()),
           coverLetter: coverLetter || undefined,
+          overwriteConflicts: fillAllArmed,
         },
       });
 
@@ -718,6 +910,7 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
             field,
           };
         })
+        .filter((row) => row.value.trim())
         .filter((row) => {
           if (fillScope === "all" || !row.field) return true;
           return isFieldEmptyOnPage(row.field);
@@ -741,6 +934,7 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
 
       const fillStarted = Date.now();
       const { filled, filledFieldIds: successfulFieldIds, skippedFiles, failed, stats } = await fillFormFields(payload, fields);
+      setFillReport({ filled, failed, skippedFiles });
       console.log(`[ApplyAssist] browser filling: ${Date.now() - fillStarted}ms (filled=${filled.length} text=${stats.text} location=${stats.location} fallbackChars=${stats.fallbackChars})`);
       const currentStorageKey = activeStorageKey ?? storageKey;
       const stored = await browser.storage.local.get(currentStorageKey);
@@ -794,7 +988,8 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
       const auditLine = emptyRequired.length ? `\nStill empty required: ${emptyRequired.map((item) => item.label).join(", ")}` : "\nNo empty required fields detected.";
       const failLine = failed.length ? `\nDid not stick: ${failed.join(", ")}` : "";
 
-      return moreAnswers || moreUnmapped ? `Filled ${filled.length} fields. Continue with Next fields${moreUnmapped ? " or Map remaining" : ""}.${failLine}${auditLine}` : `Filled ${filled.length} fields. Submit the form yourself when ready.${failLine}${auditLine}`;
+      const conflictLine = confirmed.conflicts?.length ? `\nStored answer conflicts (page still uses your review): ${confirmed.conflicts.map((item) => item.question).join(", ")}` : "";
+      return moreAnswers || moreUnmapped ? `Filled ${filled.length} fields. Continue with Next fields${moreUnmapped ? " or Map remaining" : ""}.${failLine}${auditLine}${conflictLine}` : `Filled ${filled.length} fields. Submit the form yourself when ready.${failLine}${auditLine}${conflictLine}`;
     });
   };
 
@@ -818,10 +1013,39 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
   const coverHasContent = coverLetter.trim().length > 0;
   const showSecondaryGrid = !reviewMode;
 
+  const rootStyle =
+    position != null
+      ? ({
+          left: `${position.x}px`,
+          top: `${position.y}px`,
+          right: "auto",
+          bottom: "auto",
+        } as const)
+      : undefined;
+
   return (
-    <div className="jc-root" data-jobcopilot-widget="true">
+    <div
+      ref={rootRef}
+      className={open ? "jc-root is-expanded" : "jc-root is-minimized"}
+      data-jobcopilot-widget="true"
+      data-dock={dock}
+      style={rootStyle}
+    >
       {open ? (
         <div className="jc-panel">
+          <div
+            className="jc-drag-handle"
+            role="separator"
+            aria-label="Drag JobCopilot"
+            title="Drag to move"
+            onPointerDown={onDragPointerDown}
+            onPointerMove={onDragPointerMove}
+            onPointerUp={onDragPointerUp}
+            onPointerCancel={onDragPointerUp}
+          >
+            <span className="jc-drag-grip" aria-hidden="true" />
+            <span className="jc-drag-label">Drag</span>
+          </div>
           <header className="jc-header">
             <div className="jc-brand">
               {logo ? <img className="jc-logo" src={logo} alt="" width={32} height={32} /> : null}
@@ -838,21 +1062,19 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
                 )}
                 <p className="jc-sub">
                   {job.company} · {job.site}
+                  {fields.length ? ` · ${fields.length} fields` : ""}
+                  {questionCount ? ` · ${questionCount} questions` : ""}
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              className="jc-icon-btn"
-              aria-label="Close JobCopilot"
-              onClick={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                setOpen(false);
-              }}
-            >
-              ×
-            </button>
+            <div className="jc-chrome-actions">
+              <button type="button" className="jc-icon-btn" aria-label="Minimize JobCopilot" title="Minimize" onClick={minimizeWidget}>
+                –
+              </button>
+              <button type="button" className="jc-icon-btn" aria-label="Hide JobCopilot" title="Hide (keeps assist session)" onClick={hideWidget}>
+                ×
+              </button>
+            </div>
           </header>
 
           {assistActive || reviewMode ? <StageStrip stage={assistStage} /> : null}
@@ -938,6 +1160,17 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
             </details>
           ) : null}
 
+          {formChanged ? <p className="jc-scope-warn">New questions appeared. Click Assist again to map them.</p> : null}
+          {manualFrames ? <p className="jc-scope-warn">{manualFrames} cross-origin frame(s) cannot be read. Fill those manually.</p> : null}
+          {fillReport ? (
+            <div className="jc-status-summary" aria-live="polite">
+              <p className="jc-status-line is-done">Filled {fillReport.filled.length}</p>
+              <p className="jc-status-line">Skipped files {fillReport.skippedFiles.length}. Resume upload stays manual.</p>
+              <p className="jc-status-line">{fillReport.failed.length ? `Failed ${fillReport.failed.join(", ")}` : "No failed fields"}</p>
+              <p className="jc-status-line">{answers.filter((answer) => !answer.value.trim()).length} unknown answers left for you.</p>
+            </div>
+          ) : null}
+
           {reviewMode ? (
             <div className="jc-review">
               <p className="jc-trust-title">🛡 Review required</p>
@@ -961,7 +1194,7 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
                   <label key={answer.fieldId} className="jc-field">
                     <span className="jc-field-label">{displayLabel(answer.label)}</span>
                     <span className="jc-field-meta">
-                      <span className="jc-source">{sourceLabel(answer.source)}</span>
+                      <span className={`jc-source is-${sourceLabel(answer).toLowerCase().replace(/\s+/g, "-")}`}>{sourceLabel(answer)}</span>
                       {answer.source === "ai" || band.tone === "review" ? (
                         <span className={`jc-confidence is-${band.tone}`}>
                           {band.percent}% · {band.label}
@@ -971,12 +1204,13 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
                       )}
                       {filledFieldIds.includes(answer.fieldId) ? <span className="jc-filled-tag">filled</span> : null}
                     </span>
+                    {answer.reason ? <span className="jc-field-reason">{answer.reason}</span> : null}
                     <input
                       value={answer.value}
                       aria-label={displayLabel(answer.label)}
                       onChange={(event) => {
                         const value = event.target.value;
-                        setAnswers((current) => current.map((row, i) => (i === globalIndex ? { ...row, value, source: "user", confidence: 1 } : row)));
+                        setAnswers((current) => current.map((row, i) => (i === globalIndex ? { ...row, value, source: "user", confidence: 1, verified: true, requiresReview: false, resolutionSource: "user" } : row)));
                       }}
                     />
                   </label>
@@ -1026,20 +1260,36 @@ export function JobCopilotWidget({ job: initialJob }: Props) {
         </div>
       ) : null}
 
-      <button
-        type="button"
-        className="jc-fab"
-        title="JobCopilot"
-        aria-label="Open JobCopilot"
-        onClick={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          refreshJob();
-          setOpen((value) => !value);
-        }}
-      >
-        {logo ? <img src={logo} alt="" width={28} height={28} /> : "JC"}
-      </button>
+      {!open ? (
+        <button
+          type="button"
+          className="jc-fab"
+          title="Open JobCopilot"
+          aria-label="Open JobCopilot"
+          onPointerDown={onDragPointerDown}
+          onPointerMove={onDragPointerMove}
+          onPointerUp={(event) => {
+            const dragged = dragRef.current?.dragged === true;
+            onDragPointerUp(event);
+            if (!dragged) {
+              refreshJob();
+              setOpen(true);
+              void persistChrome({ minimized: false });
+            }
+          }}
+          onPointerCancel={onDragPointerUp}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              refreshJob();
+              setOpen(true);
+              void persistChrome({ minimized: false });
+            }
+          }}
+        >
+          {logo ? <img src={logo} alt="" width={28} height={28} /> : "JC"}
+        </button>
+      ) : null}
     </div>
   );
 }

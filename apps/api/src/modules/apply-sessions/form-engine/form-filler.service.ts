@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Page } from 'playwright';
+import { isExtensionOnlyApplicationHost } from '../../application-automation/extension-only-hosts';
 import { ApplyFieldAnswer, NormalizedField } from './normalized-field';
 import { ApplyProgressHub } from '../apply-progress.hub';
 
@@ -61,6 +62,9 @@ export class FormFillerService {
   }
 
   async submit(page: Page) {
+    if (isExtensionOnlyApplicationHost(page.url())) {
+      return false;
+    }
     const selectors = [
       'button[type="submit"]',
       'input[type="submit"]',

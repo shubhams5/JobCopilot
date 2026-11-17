@@ -110,6 +110,24 @@ export class CandidateMemoryEntity {
   @Column({ type: 'jsonb', default: {} })
   screeningAnswers: Record<string, string>;
 
+  @Column({ type: 'jsonb', default: {} })
+  screeningAnswerMeta: Record<
+    string,
+    { source: 'user' | 'seed' | 'import' | 'ai'; verified: boolean; updatedAt?: string }
+  >;
+
+  @Column({ type: 'jsonb', default: {} })
+  factProvenance: {
+    seeded?: boolean;
+    profileVerified?: boolean;
+    compensationVerified?: boolean;
+    noticeVerified?: boolean;
+    experienceVerified?: boolean;
+    relocationVerified?: boolean;
+    resumeSource?: 'user' | 'import' | 'bundled-default' | null;
+    resumeVerified?: boolean;
+  };
+
   @Column({ default: true })
   allowRemote: boolean;
 

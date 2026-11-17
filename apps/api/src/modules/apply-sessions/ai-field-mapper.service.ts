@@ -3,6 +3,10 @@ import { AiService } from '../ai/ai.service';
 import { CandidateMemoryService } from '../candidate-memory/candidate-memory.service';
 import { findAnswerForPrompt } from './screening.util';
 import {
+  CandidateFacts,
+  resolveAnswer,
+} from '../candidate-memory/screening-answer.engine';
+import {
   isCoverLetterField,
   isResumeField,
   isSalaryField,
@@ -48,32 +52,6 @@ function isComplianceFollowUpField(field: NormalizedField): boolean {
 
 function isUseNameOnlyField(field: NormalizedField): boolean {
   return field.type === 'checkbox' && /use\s*name\s*only/i.test(field.label);
-}
-
-function defaultYesNoAnswer(label: string): string | null {
-  if (/restrictive|litigation|non-?compete|criminal|conviction/i.test(label)) {
-    return 'No';
-  }
-  if (/based\s*in\s*india|authorized\s*to\s*work.*india/i.test(label)) {
-    return 'Yes';
-  }
-  if (/available\s*to\s*start|within\s*two\s*months/i.test(label)) {
-    return 'Yes';
-  }
-  if (/enterprise|business-?critical/i.test(label)) {
-    return 'Yes';
-  }
-  if (/aws|azure/i.test(label)) {
-    return 'Yes';
-  }
-  if (
-    /authorized\s*to\s*work|legally\s*authorized|require\s*sponsorship/i.test(
-      label,
-    )
-  ) {
-    return null;
-  }
-  return null;
 }
 
 function elapsedMs(startedAt: number) {
@@ -169,45 +147,80 @@ export class AiFieldMapperService {
           label: field.label,
           value: lexicon.value,
           source: 'lexicon',
+          verified: lexicon.verified === true,
+          requiresReview: lexicon.requiresReview === true,
+          reason: lexicon.reason,
+          resolutionSource:
+            lexicon.verified === true ? 'verified_memory' : 'candidate_fact',
+          confidence: lexicon.verified === true ? 0.95 : 0.7,
         });
         answeredIds.add(field.id);
         continue;
       }
 
-      const screening = findAnswerForPrompt(
-        field.label,
-        candidate.screeningAnswers ?? {},
-      );
-      if (screening && !isPlaceholderAnswer(screening)) {
-        answers.push({
-          fieldId: field.id,
-          label: field.label,
-          value: screening,
-          source: 'memory',
-        });
-        answeredIds.add(field.id);
-        continue;
-      }
-
-      if (isYesNoField(field)) {
-        const yesNo = defaultYesNoAnswer(field.label);
-        if (yesNo) {
+      const resolved = resolveAnswer(field.label, factsFromCandidate(candidate));
+      if (resolved.conflict || (resolved.answer && !isPlaceholderAnswer(resolved.answer))) {
+        if (resolved.answer && !isPlaceholderAnswer(resolved.answer)) {
           answers.push({
             fieldId: field.id,
             label: field.label,
-            value: yesNo,
-            source: 'lexicon',
+            value: resolved.answer,
+            source: 'memory',
+            verified: resolved.verified,
+            requiresReview: resolved.requiresReview,
+            matchedFact: resolved.matchedFact,
+            reason: resolved.reason,
+            resolutionSource: resolved.source,
+            confidence: resolved.confidence,
           });
           answeredIds.add(field.id);
           continue;
         }
       }
 
+      const screening = findAnswerForPrompt(
+        field.label,
+        candidate.screeningAnswers ?? {},
+      );
+      if (
+        screening &&
+        !isPlaceholderAnswer(screening) &&
+        resolved.verified
+      ) {
+        answers.push({
+          fieldId: field.id,
+          label: field.label,
+          value: screening,
+          source: 'memory',
+          verified: true,
+          requiresReview: false,
+          resolutionSource: 'verified_memory',
+          confidence: 0.98,
+        });
+        answeredIds.add(field.id);
+        continue;
+      }
+
+      if (!resolved.eligibleForDraft) {
+        answers.push({
+          fieldId: field.id,
+          label: field.label,
+          value: '',
+          source: 'memory',
+          verified: false,
+          requiresReview: true,
+          reason: resolved.reason ?? 'Unknown. Not invented.',
+          resolutionSource: 'candidate_fact',
+          confidence: 0,
+        });
+        answeredIds.add(field.id);
+        continue;
+      }
+
       if (/portfolio|twitter|other\s*website/i.test(field.label)) {
         continue;
       }
 
-      // Salary / experience questions always go to AI if lexicon missed them.
       if (isSalaryField(field.label) || isYesNoField(field)) {
         unknown.push(field);
         continue;
@@ -233,7 +246,7 @@ export class AiFieldMapperService {
         coverLetterRequired,
       );
       console.log(
-        `[ApplyAssist] AI batch: ${elapsedMs(aiStarted)}ms (coverLetterOnly=${coverLetterOnly})`,
+        `[ApplyAssist] AI batch: ${elapsedMs(aiStarted)}ms (coverLetterOnly=${coverLetterOnly} chunks=${Math.max(1, Math.ceil(unknown.length / 12))})`,
       );
 
       coverLetter = aiResult.coverLetter;
@@ -251,6 +264,11 @@ export class AiFieldMapperService {
           label: suggestion.label,
           value: suggestion.value,
           source: 'ai',
+          verified: false,
+          requiresReview: true,
+          resolutionSource: 'ai_draft',
+          confidence: 0.45,
+          reason: 'AI draft. Not a confirmed Candidate Memory fact.',
         });
         answeredIds.add(suggestion.fieldId);
       }
@@ -277,10 +295,39 @@ export class AiFieldMapperService {
     suggestions: ApplyAiSuggestion[];
     coverLetter: string | null;
   }> {
-    const resumeSnippet = (candidate.resumeText ?? '').slice(0, 4000);
-    const workHistory = JSON.stringify(candidate.workHistory ?? [], null, 0);
-    const education = JSON.stringify(candidate.education ?? [], null, 0);
+    const chunks: NormalizedField[][] = [];
+    for (let index = 0; index < fields.length; index += 12) {
+      chunks.push(fields.slice(index, index + 12));
+    }
+    if (!chunks.length) {
+      chunks.push([]);
+    }
 
+    const suggestions: ApplyAiSuggestion[] = [];
+    let coverLetter: string | null = null;
+    for (let index = 0; index < chunks.length; index += 1) {
+      const chunkResult = await this.suggestChunk(
+        chunks[index],
+        candidate,
+        includeCoverLetter && index === 0,
+      );
+      suggestions.push(...chunkResult.suggestions);
+      if (chunkResult.coverLetter) {
+        coverLetter = chunkResult.coverLetter;
+      }
+    }
+    return { suggestions, coverLetter };
+  }
+
+  private async suggestChunk(
+    fields: NormalizedField[],
+    candidate: Awaited<ReturnType<CandidateMemoryService['getCandidate']>>,
+    includeCoverLetter: boolean,
+  ): Promise<{
+    suggestions: ApplyAiSuggestion[];
+    coverLetter: string | null;
+  }> {
+    const context = compactCandidateContext(candidate);
     const coverLetterInstruction = includeCoverLetter
       ? `
 Also write a concise cover letter (180-250 words) for this candidate using only Candidate Memory facts.
@@ -291,14 +338,11 @@ Do not include a coverLetter field.`;
     const fieldsInstruction =
       fields.length === 0
         ? `There are no unresolved form fields. Return "answers": [] and focus on coverLetter only.`
-        : `Suggest short, concrete answers for EVERY job-application form field listed.
-Use ONLY facts from Candidate Memory / resume below. Never invent employers, dates, CTC, or URLs.
-For Summary fields, use the professional summary text — never a single number like years of experience.
-For salary / CTC / salary expectation fields, use Expected CTC (prefer screening "28 LPA" style).
-For Yes/No questions about India work authorization, starting within two months, enterprise apps, or AWS/Azure, answer "Yes" unless screening says otherwise.
-For Yes/No legal questions (covenants/litigation), answer "No".
+        : `Suggest short, concrete answers for EVERY unresolved narrative field listed.
+Use ONLY the facts below. Never invent employers, dates, compensation, notice period, or years in a technology.
+Never copy total experience into a technology-specific question.
 For radio/select fields, value MUST be one of the provided options (exact option text).
-If you do not know a value, OMIT that field (do not use placeholders or LinkedIn as portfolio).`;
+If a fact is missing, OMIT that field.`;
 
     const prompt = `${fieldsInstruction}
 ${coverLetterInstruction}
@@ -316,33 +360,14 @@ ${JSON.stringify(
   })),
 )}
 
-Candidate:
-Name: ${candidate.fullName ?? ''}
-Role: ${candidate.currentDesignation ?? ''}
-Company: ${candidate.currentCompany ?? ''}
-Location: ${candidate.location ?? ''}
-Experience months: ${candidate.totalExperienceMonths ?? ''}
-Expected CTC: ${candidate.expectedCTC ?? ''} / ${candidate.screeningAnswers?.['Expected CTC'] ?? ''}
-Current CTC: ${candidate.currentCTC ?? ''} / ${candidate.screeningAnswers?.['Current CTC'] ?? ''}
-Skills: ${[
-      ...(candidate.backendSkills ?? []),
-      ...(candidate.frontendSkills ?? []),
-      ...(candidate.databaseSkills ?? []),
-      ...(candidate.devopsSkills ?? []),
-      ...(candidate.aiSkills ?? []),
-    ].join(', ')}
-Summary: ${candidate.professionalSummary ?? ''}
-Work history JSON: ${workHistory}
-Education JSON: ${education}
-Screening answers: ${JSON.stringify(candidate.screeningAnswers ?? {})}
-GitHub: ${candidate.githubUrl ?? ''}
-Portfolio: ${candidate.portfolioUrl ?? ''}
-LinkedIn: ${candidate.linkedinUrl ?? ''}
-Resume text (truncated):
-${resumeSnippet}`;
+Candidate context (compact, not the full resume):
+${context}`;
 
     try {
-      const { text } = await this.aiService.generateJson(prompt, 'fast');
+      const { text } = await this.withTimeout(
+        this.aiService.generateJson(prompt, 'fast'),
+        20000,
+      );
       const parsed = JSON.parse(text) as {
         answers?: ApplyAiSuggestion[];
         coverLetter?: string;
@@ -374,4 +399,78 @@ ${resumeSnippet}`;
       return { suggestions: [], coverLetter: null };
     }
   }
+
+  private withTimeout<T>(work: Promise<T>, timeoutMs: number): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error(`AI request timed out after ${timeoutMs}ms`)),
+        timeoutMs,
+      );
+      work.then(
+        (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        (error: unknown) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      );
+    });
+  }
+}
+
+function compactCandidateContext(
+  candidate: Awaited<ReturnType<CandidateMemoryService['getCandidate']>>,
+): string {
+  const summary = (candidate.professionalSummary ?? candidate.resumeText ?? '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 600);
+  const skills = [
+    ...(candidate.backendSkills ?? []),
+    ...(candidate.frontendSkills ?? []),
+    ...(candidate.databaseSkills ?? []),
+    ...(candidate.devopsSkills ?? []),
+    ...(candidate.aiSkills ?? []),
+  ].join(', ');
+  return [
+    `Name: ${candidate.fullName ?? ''}`,
+    `Role: ${candidate.currentDesignation ?? ''}`,
+    `Company: ${candidate.currentCompany ?? ''}`,
+    `Location: ${candidate.location ?? ''}`,
+    `Skills: ${skills}`,
+    `Summary: ${summary}`,
+    `Work history: ${JSON.stringify(candidate.workHistory ?? []).slice(0, 1200)}`,
+  ].join('\n');
+}
+
+function factsFromCandidate(
+  candidate: Awaited<ReturnType<CandidateMemoryService['getCandidate']>>,
+): CandidateFacts {
+  return {
+    fullName: candidate.fullName,
+    email: candidate.email,
+    phone: candidate.phone,
+    location: candidate.location,
+    currentCompany: candidate.currentCompany,
+    currentDesignation: candidate.currentDesignation,
+    totalExperienceMonths: candidate.totalExperienceMonths,
+    noticePeriodDays: candidate.noticePeriodDays,
+    currentCTC: candidate.currentCTC,
+    expectedCTC: candidate.expectedCTC,
+    linkedinUrl: candidate.linkedinUrl,
+    githubUrl: candidate.githubUrl,
+    portfolioUrl: candidate.portfolioUrl,
+    professionalSummary: candidate.professionalSummary,
+    backendSkills: candidate.backendSkills,
+    frontendSkills: candidate.frontendSkills,
+    databaseSkills: candidate.databaseSkills,
+    cloudSkills: candidate.cloudSkills,
+    devopsSkills: candidate.devopsSkills,
+    aiSkills: candidate.aiSkills,
+    screeningAnswers: candidate.screeningAnswers,
+    screeningAnswerMeta: candidate.screeningAnswerMeta,
+    factProvenance: candidate.factProvenance,
+  };
 }

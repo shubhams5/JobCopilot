@@ -161,7 +161,7 @@ Optional tuning:
 
 ## Application Form Automation
 
-Browser-based form filling is also opt-in and assistive only. It fills known fields, stores an automation run record, captures a screenshot, and leaves the final submit action to the user.
+Browser-based form filling is opt-in and assistive only. LinkedIn and Naukri applications are not automated here: use the Chrome extension, which runs in the user's logged-in browser, reviews answers, fills fields, and never clicks final submit. Playwright does not load stored LinkedIn or Naukri sessions for application login, navigation, or submission. Discovery workflows can still use Playwright. Other portals can be filled only when `APPLICATION_AUTOMATION_ENABLED=true`, and final submit stays manual.
 
 Set these variables locally before calling `POST /application-automation/job-leads/:id/fill`:
 
@@ -179,7 +179,7 @@ Optional tuning:
 
 ## Apply Sessions
 
-App-triggered apply sessions use a **Universal Form Engine**: site adapters are thin sources (LinkedIn / Naukri / Greenhouse / Lever / Workday / Ashby / custom). Detection, Candidate Memory + AI field mapping, resume/cover-letter prep, and fill/submit live in one Playwright form engine. Sequential applies pause in **Manual Review** (`AwaitingReview`) before submit.
+Job application filling for LinkedIn and Naukri belongs to the Chrome extension. Playwright apply sessions must not log into those sites, open their apply forms, or click submit. `POST /apply-sessions/:id/submit` rejects LinkedIn and Naukri and points back to the extension. Discovery of job listings can still run in Playwright. Other portals pause in **Manual Review** before any submit, and LinkedIn/Naukri final submit is never automated.
 
 ### Enable and authenticate
 
@@ -191,7 +191,7 @@ Set these variables before calling `POST /apply-sessions` or using the dashboard
 - `APPLY_SESSIONS_LINKEDIN_STORAGE_STATE_PATH` — preferred for LinkedIn (separate cookies)
 - `APPLY_SESSIONS_NAUKRI_STORAGE_STATE_PATH` — preferred for Naukri (separate cookies)
 
-LinkedIn and Naukri almost always need **separate** storage-state files. Without them, Playwright opens as a guest and you will be asked to log in every run (or Recommended Jobs will show nothing).
+Do not use a stored LinkedIn or Naukri session to apply. Storage-state files are only for permitted discovery (for example Recommended Jobs). Application login, navigation, and submission for those sites stay in the extension.
 
 Create storage-state while logged in:
 

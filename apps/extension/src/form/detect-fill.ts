@@ -1,4 +1,5 @@
 import type { NormalizedField, NormalizedFieldType } from "../shared/types";
+import { isFinalSubmitLabel } from "./fill-policy";
 
 function cssPath(el: Element): string {
   if (el.id) {
@@ -74,7 +75,7 @@ function sanitizeFieldLabel(raw: string): string {
 
 /** Lever / Greenhouse / Ashby / LinkedIn Easy Apply style question wrappers. */
 function applicationQuestionLabel(el: HTMLElement): string | null {
-  const block = el.closest('.application-question, [class*="application-question"], fieldset, [data-qa*="question"], .form-group, .field, li, [class*="form-field"], .fb-dash-form-element, [class*="fb-dash-form"], .jobs-easy-apply-form-section__grouping, [class*="form-section__grouping"]');
+  const block = el.closest('.application-question, [class*="application-question"], fieldset, [data-qa*="question"], .form-group, .field, li, [class*="form-field"], .fb-dash-form-element, [class*="fb-dash-form"], .jobs-easy-apply-form-section__grouping, [class*="form-section__grouping"], [data-automation-id="formField"], [data-automation-id*="formField"]');
   if (!block) return null;
 
   const labelEl = block.querySelector('.application-label, [class*="application-label"], legend, .label, label.question, [class*="question-label"], [class*="field-label"], .fb-dash-form-element__label, [class*="fb-dash-form-element__label"], label');
@@ -365,7 +366,28 @@ function isLikelyOpenOverlay(node: Element): boolean {
   return rect.width >= 80 && rect.height >= 80;
 }
 
+let inaccessibleFrames = 0;
+
+export function inaccessibleFrameCount(): number {
+  return inaccessibleFrames;
+}
+
+function collectFrameDocuments(doc: Document, depth: number, into: ParentNode[]) {
+  if (depth > 2) return;
+  for (const frame of Array.from(doc.querySelectorAll("iframe"))) {
+    try {
+      const child = frame.contentDocument;
+      if (!child?.body) continue;
+      into.push(child);
+      collectFrameDocuments(child, depth + 1, into);
+    } catch {
+      inaccessibleFrames += 1;
+    }
+  }
+}
+
 function collectRoots(): ParentNode[] {
+  inaccessibleFrames = 0;
   const easyApply = Array.from(document.querySelectorAll([".jobs-easy-apply-modal", ".jobs-easy-apply-content", '[class*="jobs-easy-apply" i]', '[class*="easy-apply" i]', '[class*="EasyApply" i]'].join(", "))).filter(isLikelyOpenOverlay);
 
   const dialogs = Array.from(document.querySelectorAll('[aria-modal="true"], [role="dialog"]')).filter(isLikelyOpenOverlay);
@@ -378,6 +400,7 @@ function collectRoots(): ParentNode[] {
 
   const roots: ParentNode[] = [];
   const seen = new Set<ParentNode>();
+  collectFrameDocuments(document, 0, primary);
   for (const node of primary) {
     if (seen.has(node)) continue;
     seen.add(node);
@@ -601,6 +624,27 @@ function scanRoot(root: ParentNode, fields: NormalizedField[], indexStart: numbe
 
   index = detectCustomYesNoToggles(root, fields, index);
   return index;
+}
+
+export function watchFormChanges(onChange: () => void): () => void {
+  let timer = 0;
+  const observer = new MutationObserver((mutations) => {
+    const meaningful = mutations.some((mutation) => {
+      const target = mutation.target instanceof Element ? mutation.target : mutation.target.parentElement;
+      if (target?.closest("#jobcopilot-root, [data-jobcopilot-widget]")) return false;
+      const nodes = [...mutation.addedNodes, ...mutation.removedNodes];
+      return nodes.some((node) => {
+        if (!(node instanceof Element)) return false;
+        if (node.closest("#jobcopilot-root, [data-jobcopilot-widget]")) return false;
+        return node.matches(FIELD_SELECTOR) || Boolean(node.querySelector(FIELD_SELECTOR));
+      });
+    });
+    if (!meaningful) return;
+    window.clearTimeout(timer);
+    timer = window.setTimeout(onChange, 400);
+  });
+  observer.observe(document.documentElement, { childList: true, subtree: true });
+  return () => observer.disconnect();
 }
 
 export function detectFormFields(): NormalizedField[] {
@@ -906,6 +950,9 @@ export async function fillFormFields(answers: Array<{ fieldId: string; selector?
     const meta = byId.get(answer.fieldId);
     const selector = answer.selector || meta?.selector;
     const label = meta?.label || answer.fieldId;
+    if (!answer.value?.trim()) {
+      continue;
+    }
     if (!selector) {
       failed.push(label);
       continue;
@@ -928,6 +975,12 @@ export async function fillFormFields(answers: Array<{ fieldId: string; selector?
     const el = querySelectorAllDeep(selector)[0] ?? null;
     if (!el || isOurWidget(el)) {
       failed.push(label);
+      continue;
+    }
+
+    const controlType = el instanceof HTMLInputElement ? el.type : el.getAttribute("type");
+    const controlText = (el.innerText || el.getAttribute("aria-label") || el.getAttribute("value") || "").trim();
+    if (isFinalSubmitLabel(controlType, controlText)) {
       continue;
     }
 
@@ -1011,7 +1064,7 @@ export async function fillFormFields(answers: Array<{ fieldId: string; selector?
         if (outcome.usedFallback) {
           stats.fallbackChars += outcome.fallbackChars;
         }
-        if (outcome.ok) {
+        if (outcome.ok && el.getAttribute("aria-invalid") !== "true") {
           markFilled(answer.fieldId, label);
         } else {
           failed.push(label);

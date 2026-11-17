@@ -27,6 +27,12 @@ export type ApplyFieldAnswer = {
   label: string;
   value: string;
   source: 'memory' | 'ai' | 'user' | 'lexicon';
+  confidence?: number;
+  verified?: boolean;
+  requiresReview?: boolean;
+  matchedFact?: string;
+  reason?: string;
+  resolutionSource?: 'verified_memory' | 'candidate_fact' | 'ai_draft' | 'user';
 };
 
 export type ApplyAiSuggestion = {

@@ -31,6 +31,7 @@ import {
 import { ApplySessionItemEntity } from './apply-session-item.entity';
 import { getJobApplyAdapter } from './browser-job-apply-adapters';
 import { CoverLetterService } from './cover-letter.service';
+import { EXTENSION_ONLY_APPLICATION_MESSAGE } from '../application-automation/extension-only-hosts';
 import { ApplyBrowserContextService } from './form-engine/browser-context';
 import { FormDetectorService } from './form-engine/form-detector.service';
 import { FormFillerService } from './form-engine/form-filler.service';
@@ -279,6 +280,9 @@ export class ApplySessionsService {
   async submit(id: string) {
     this.assertEnabled();
     const session = await this.requireSession(id);
+    if (session.source === 'linkedin' || session.source === 'naukri') {
+      throw new BadRequestException(EXTENSION_ONLY_APPLICATION_MESSAGE);
+    }
     if (session.status !== 'Paused') {
       throw new BadRequestException(
         `Apply session ${id} is ${session.status} and cannot be submitted`,
@@ -1104,6 +1108,24 @@ export class ApplySessionsService {
           easyApply: true,
           description: item.jobLead?.description,
         };
+
+        if (current.source === 'linkedin' || current.source === 'naukri') {
+          item.status = 'Skipped';
+          item.notes = EXTENSION_ONLY_APPLICATION_MESSAGE;
+          item.progress = {
+            step: 'ExtensionRequired',
+            percent: 100,
+            message: EXTENSION_ONLY_APPLICATION_MESSAGE,
+          };
+          await this.itemsRepository.save(item);
+          current.logs = [
+            ...current.logs,
+            createApplyLog('info', EXTENSION_ONLY_APPLICATION_MESSAGE),
+          ];
+          await this.sessionsRepository.save(current);
+          await this.bumpStat(sessionId, 'skipped');
+          continue;
+        }
 
         try {
           const opened = await adapter.openApplyUi({ page, listing });

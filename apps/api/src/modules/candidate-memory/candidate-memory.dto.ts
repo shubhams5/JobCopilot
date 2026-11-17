@@ -191,4 +191,8 @@ export class SaveScreeningAnswerDto {
 
   @IsString()
   answer: string;
+
+  @IsOptional()
+  @IsBoolean()
+  overwrite?: boolean;
 }

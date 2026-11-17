@@ -136,7 +136,11 @@ describe('ApplySessionsService profile merge', () => {
         stream: jest.fn(),
         complete: jest.fn(),
       } as never,
-      { launch: jest.fn(), getScreenshotDir: jest.fn() } as never,
+      {
+        launch: jest.fn(),
+        getScreenshotDir: jest.fn(),
+        resolveStorageStatePath: jest.fn(() => 'storage-state.json'),
+      } as never,
     );
 
     const result = await service.create({
@@ -225,7 +229,11 @@ describe('ApplySessionsService profile merge', () => {
         stream: jest.fn(),
         complete: jest.fn(),
       } as never,
-      { launch: jest.fn(), getScreenshotDir: jest.fn() } as never,
+      {
+        launch: jest.fn(),
+        getScreenshotDir: jest.fn(),
+        resolveStorageStatePath: jest.fn(() => 'storage-state.json'),
+      } as never,
     );
 
     await expect(

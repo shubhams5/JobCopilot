@@ -7,7 +7,8 @@
     "dev": "wxt",
     "build": "wxt build",
     "zip": "wxt zip",
-    "compile": "tsc --noEmit"
+    "compile": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test src/form/fill-policy.spec.ts src/shared/widget-prefs.spec.ts src/sites/supported.spec.ts src/widget/injection-guard.spec.ts"
   },
   "dependencies": {
     "react": "^19.2.3",

@@ -39,6 +39,11 @@ export type ApplyFieldAnswer = {
   value: string;
   source: 'memory' | 'ai' | 'user' | 'lexicon';
   confidence?: number;
+  verified?: boolean;
+  requiresReview?: boolean;
+  matchedFact?: string;
+  reason?: string;
+  resolutionSource?: 'verified_memory' | 'candidate_fact' | 'ai_draft' | 'user';
 };
 
 export type ApplyAiSuggestion = {
@@ -70,11 +75,25 @@ export type ExtensionSettings = {
   extensionToken: string;
 };
 
+export type WidgetLaunchMode = 'auto' | 'manual';
+export type WidgetDock = 'none' | 'left' | 'right' | 'bottom-left' | 'bottom-right';
+
+export type WidgetPrefs = {
+  launchMode: WidgetLaunchMode;
+  domainEnabled: Record<string, boolean>;
+  position: { x: number; y: number } | null;
+  minimized: boolean;
+  dock: WidgetDock;
+};
+
 export type MapFieldsResult = {
   answers: ApplyFieldAnswer[];
   aiSuggestions: ApplyAiSuggestion[];
   coverLetterRequired: boolean;
   coverLetter?: string | null;
+  resumePath?: string | null;
+  resumeVersion?: string | null;
+  resumeVerified?: boolean;
 };
 
 export type AssistSessionView = {
@@ -85,6 +104,7 @@ export type AssistSessionView = {
   aiSuggestions: ApplyAiSuggestion[];
   coverLetter?: string | null;
   resumePath?: string | null;
+  resumeVersion?: string | null;
   itemId?: string;
   readyToFill?: boolean;
 };
@@ -92,6 +112,11 @@ export type AssistSessionView = {
 export type ExtensionMessage =
   | { type: 'GET_SETTINGS' }
   | { type: 'SAVE_SETTINGS'; settings: ExtensionSettings }
+  | { type: 'GET_WIDGET_PREFS' }
+  | { type: 'SAVE_WIDGET_PREFS'; prefs: Partial<WidgetPrefs> }
+  | { type: 'ACTIVATE_WIDGET'; tabId?: number }
+  | { type: 'SHOW_WIDGET' }
+  | { type: 'HIDE_WIDGET' }
   | { type: 'API_REQUEST'; path: string; method?: string; body?: unknown }
   | { type: 'PING' };
 

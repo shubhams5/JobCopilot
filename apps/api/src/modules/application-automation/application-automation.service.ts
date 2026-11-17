@@ -21,6 +21,7 @@ import {
   ManualApplicationFormAdapter,
   NaukriApplicationFormAdapter,
 } from './browser-application-form-adapters';
+import { EXTENSION_ONLY_APPLICATION_MESSAGE } from './extension-only-hosts';
 
 @Injectable()
 export class ApplicationAutomationService {
@@ -50,6 +51,9 @@ export class ApplicationAutomationService {
     }
 
     const jobLead = await this.requireJobLead(jobLeadId);
+    if (jobLead.source === 'linkedin' || jobLead.source === 'naukri') {
+      throw new BadRequestException(EXTENSION_ONLY_APPLICATION_MESSAGE);
+    }
     const adapter = this.adapters.get(jobLead.source);
 
     if (!adapter) {
@@ -192,10 +196,7 @@ export class ApplicationAutomationService {
   }
 
   private async createContext(browser: Browser) {
-    const storageState = process.env.APPLICATION_AUTOMATION_STORAGE_STATE_PATH;
-
     return browser.newContext({
-      storageState: storageState || undefined,
       userAgent:
         process.env.APPLICATION_AUTOMATION_USER_AGENT ||
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36',

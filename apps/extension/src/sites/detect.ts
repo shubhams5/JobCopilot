@@ -141,6 +141,25 @@ function extractLever(): Partial<JobPageMeta> {
   };
 }
 
+function extractWorkday(): Partial<JobPageMeta> {
+  return {
+    title:
+      textOf('[data-automation-id="jobPostingHeader"]') ||
+      textOf('h1') ||
+      document.title,
+    company:
+      textOf('[data-automation-id="company"]') ||
+      metaContent('og:site_name') ||
+      location.hostname.replace(/^www\./, ''),
+    location: textOf('[data-automation-id="locations"]') || '',
+    description:
+      textOf('[data-automation-id="jobPostingDescription"]') ||
+      textOf('[data-automation-id="job-posting-description"]') ||
+      textOf('main') ||
+      '',
+  };
+}
+
 function extractGeneric(): Partial<JobPageMeta> {
   const title =
     textOf('h1') ||
@@ -188,6 +207,8 @@ export function extractJobPageMeta(): JobPageMeta | null {
       partial = extractLever();
       break;
     case 'workday':
+      partial = extractWorkday();
+      break;
     case 'ashby':
     case 'company-careers':
     default:

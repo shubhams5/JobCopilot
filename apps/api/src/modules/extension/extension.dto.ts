@@ -114,6 +114,17 @@ export class ExtensionConfirmFillDto {
   @IsOptional()
   @IsString()
   coverLetter?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  overwriteConflicts?: boolean;
+}
+
+export class ExtensionResolveAnswersDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @IsString({ each: true })
+  questions: string[];
 }
 
 export class ExtensionAnswerDto implements ApplyFieldAnswer {
@@ -171,4 +182,16 @@ export class ExtensionTrackDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @IsOptional()
+  @IsString()
+  portal?: string;
+
+  @IsOptional()
+  @IsString()
+  resumeVersion?: string;
+
+  @IsOptional()
+  @IsString()
+  appliedOn?: string;
 }

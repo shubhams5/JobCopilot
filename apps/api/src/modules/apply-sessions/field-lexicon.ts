@@ -1,6 +1,11 @@
+import { extractSkillSubject } from '../candidate-memory/screening-answer.engine';
+
 export type LexiconMatch = {
   value: string;
   source: 'lexicon' | 'memory';
+  verified?: boolean;
+  requiresReview?: boolean;
+  reason?: string;
 };
 
 type CandidateLike = {
@@ -19,6 +24,13 @@ type CandidateLike = {
   portfolioUrl?: string | null;
   professionalSummary?: string | null;
   screeningAnswers?: Record<string, string> | null;
+  factProvenance?: {
+    compensationVerified?: boolean;
+    noticeVerified?: boolean;
+    experienceVerified?: boolean;
+    profileVerified?: boolean;
+  } | null;
+  screeningAnswerMeta?: Record<string, { verified?: boolean }> | null;
 };
 
 function nonEmpty(value?: string | null): string | null {
@@ -41,6 +53,15 @@ export function labelForLexiconMatch(label: string): string {
   return text.slice(0, 100);
 }
 
+function answerVerified(
+  candidate: CandidateLike,
+  key: string,
+  provenanceFlag?: boolean,
+): boolean {
+  if (provenanceFlag) return true;
+  return candidate.screeningAnswerMeta?.[key]?.verified === true;
+}
+
 function formatExpectedCtc(c: CandidateLike): string | null {
   return (
     nonEmpty(c.screeningAnswers?.['Expected CTC']) ??
@@ -58,6 +79,8 @@ function formatCurrentCtc(c: CandidateLike): string | null {
 const RULES: Array<{
   pattern: RegExp;
   resolve: (c: CandidateLike) => string | null;
+  verified?: (c: CandidateLike) => boolean;
+  reason?: string;
 }> = [
   {
     pattern: /^(full\s*)?name\*?$|candidate\s*name|your\s*full\s*name/i,
@@ -91,11 +114,14 @@ const RULES: Array<{
   // Strict YOE — must look like an experience question, not summary prose.
   {
     pattern:
-      /^(years?\s*of\s*experience|total\s*(years?\s*of\s*)?experience|experience\s*\(years?\)|how\s*many\s*years|experience\s*in\s*years)\b/i,
+      /^(years?\s*of\s*(professional\s+|total\s+)?experience|total\s*(years?\s*of\s*)?(professional\s+)?experience|overall\s+experience|experience\s*\(years?\)|how\s*many\s*years(\s+of)?\s+(experience|professional|total|work)\b|experience\s*in\s*years)\b/i,
     resolve: (c) =>
       c.totalExperienceMonths != null
         ? String(Math.round((c.totalExperienceMonths / 12) * 10) / 10)
         : nonEmpty(c.screeningAnswers?.['Total experience']),
+    verified: (c) =>
+      answerVerified(c, 'Total experience', c.factProvenance?.experienceVerified),
+    reason: 'Total professional experience only. Not skill-specific.',
   },
   {
     pattern: /notice\s*period/i,
@@ -103,15 +129,24 @@ const RULES: Array<{
       c.noticePeriodDays != null
         ? `${c.noticePeriodDays} days`
         : nonEmpty(c.screeningAnswers?.['Notice Period']),
+    verified: (c) =>
+      answerVerified(c, 'Notice Period', c.factProvenance?.noticeVerified),
+    reason: 'Notice period needs confirmation when it came from a default.',
   },
   {
     pattern:
       /salary\s*expectation|expected\s*(ctc|salary|compensation)|compensation\s*expectation|expected\s*pay/i,
     resolve: (c) => formatExpectedCtc(c),
+    verified: (c) =>
+      answerVerified(c, 'Expected CTC', c.factProvenance?.compensationVerified),
+    reason: 'Compensation is not confirmed just because a default exists.',
   },
   {
     pattern: /current\s*(ctc|salary|compensation)/i,
     resolve: (c) => formatCurrentCtc(c),
+    verified: (c) =>
+      answerVerified(c, 'Current CTC', c.factProvenance?.compensationVerified),
+    reason: 'Compensation is not confirmed just because a default exists.',
   },
   {
     pattern: /linkedin/i,
@@ -130,8 +165,11 @@ const RULES: Array<{
       /restrictive\s*covenant|non-?compete|litigation|criminal|conviction|conflict\s*of\s*interest/i,
     resolve: (c) =>
       nonEmpty(c.screeningAnswers?.['Restrictive covenants']) ??
-      nonEmpty(c.screeningAnswers?.['Litigation']) ??
-      'No',
+      nonEmpty(c.screeningAnswers?.['Litigation']),
+    verified: (c) =>
+      c.screeningAnswerMeta?.['Restrictive covenants']?.verified === true ||
+      c.screeningAnswerMeta?.['Litigation']?.verified === true,
+    reason: 'Legal answers are used only when already stored.',
   },
   {
     pattern:
@@ -141,31 +179,6 @@ const RULES: Array<{
   {
     pattern: /^use\s*name\s*only$/i,
     resolve: () => 'Yes',
-  },
-  {
-    pattern: /aws|azure|cloud\s*experience/i,
-    resolve: (c) =>
-      nonEmpty(c.screeningAnswers?.['AWS experience']) ??
-      (c.screeningAnswers && Object.keys(c.screeningAnswers).length
-        ? 'Yes'
-        : 'Yes'),
-  },
-  {
-    pattern: /enterprise|business-?critical/i,
-    resolve: () => 'Yes',
-  },
-  {
-    pattern: /based\s*in\s*india|authorized\s*to\s*work\s*in\s*india|legally\s*authorized.*india/i,
-    resolve: () => 'Yes',
-  },
-  {
-    pattern: /available\s*to\s*start|within\s*two\s*months|start\s*employment/i,
-    resolve: (c) =>
-      nonEmpty(c.screeningAnswers?.['Immediate joiner?']) === 'No'
-        ? 'Yes'
-        : nonEmpty(c.screeningAnswers?.['Notice Period'])
-          ? 'Yes'
-          : 'Yes',
   },
 ];
 
@@ -177,6 +190,9 @@ export function matchLexiconField(
   if (/\bpronoun/i.test(normalized) && !/use\s*name\s*only/i.test(normalized)) {
     return null;
   }
+  if (extractSkillSubject(normalized) && /experience|years/i.test(normalized)) {
+    return null;
+  }
 
   for (const rule of RULES) {
     if (!rule.pattern.test(normalized)) {
@@ -184,7 +200,14 @@ export function matchLexiconField(
     }
     const value = rule.resolve(candidate);
     if (value != null) {
-      return { value, source: 'lexicon' };
+      const verified = rule.verified ? rule.verified(candidate) : undefined;
+      return {
+        value,
+        source: 'lexicon',
+        verified,
+        requiresReview: rule.verified ? !verified : false,
+        reason: rule.reason,
+      };
     }
   }
   return null;
