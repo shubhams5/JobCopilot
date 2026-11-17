@@ -81,7 +81,7 @@ Load unpacked: `apps/extension/.output/chrome-mv3`
 | --- | --- |
 | Drag handle | Moves the floating widget. Small pointer jitter does not click controls. |
 | Minimize | Collapses to the compact launcher. Assist session stays. |
-| Hide / Close | Hides the widget without ending the assist session. Activate again to restore. |
+| Hide / Close | Collapses to the compact launcher (session stays). A full page reload shows the launcher again on supported sites. Use popup **Activate** if it is still missing. |
 | Edge docking | Snaps near left/right/bottom edges and restores after reload. |
 | Position | Saved in `chrome.storage.local` with minimize/dock prefs. Session answers stay in assist storage, not widget prefs. |
 

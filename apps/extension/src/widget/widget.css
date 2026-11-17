@@ -1,12 +1,14 @@
+/* Host (#jobcopilot-root) owns stacking; this root is the visible chrome. */
 .jc-root {
   position: fixed;
   left: 16px;
   right: auto;
   bottom: 16px;
-  z-index: 2147483646;
+  z-index: 2147483647;
   font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif;
   pointer-events: none;
   max-width: calc(100vw - 16px);
+  isolation: isolate;
 }
 
 .jc-root > * {

@@ -215,11 +215,11 @@ export function App() {
 
       <div className="actions stacked">
         <button type="button" onClick={activateOnPage}>
-          Activate JobCopilot on this page
+          Show / Activate JobCopilot on this page
         </button>
         <p className="hint">
-          Chrome may ask for host access on company career sites so the widget can
-          read the application form. JobCopilot never bypasses a denied permission.
+          Use this if the launcher is missing after a reload. On company career sites
+          Chrome may ask for host access. JobCopilot never bypasses a denied permission.
         </p>
       </div>
 

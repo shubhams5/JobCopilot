@@ -333,10 +333,22 @@ export function JobCopilotWidget({ job: initialJob, onUserHide }: Props) {
   useEffect(() => {
     const onCommand = (event: Event) => {
       const detail = (event as CustomEvent<{ type?: string }>).detail;
-      if (detail?.type === "EXPAND" || detail?.type === "SHOW") {
+      if (detail?.type === "EXPAND") {
         setMinimized(false);
         setOpen(true);
         void saveWidgetPrefs({ minimized: false });
+        return;
+      }
+      if (detail?.type === "SHOW") {
+        setMinimized(false);
+        setOpen(false);
+        void saveWidgetPrefs({ minimized: true });
+        return;
+      }
+      if (detail?.type === "MINIMIZE") {
+        setOpen(false);
+        setMinimized(true);
+        void saveWidgetPrefs({ minimized: true });
       }
     };
     window.addEventListener("jobcopilot:widget-command", onCommand);
@@ -1071,7 +1083,13 @@ export function JobCopilotWidget({ job: initialJob, onUserHide }: Props) {
               <button type="button" className="jc-icon-btn" aria-label="Minimize JobCopilot" title="Minimize" onClick={minimizeWidget}>
                 –
               </button>
-              <button type="button" className="jc-icon-btn" aria-label="Hide JobCopilot" title="Hide (keeps assist session)" onClick={hideWidget}>
+              <button
+                type="button"
+                className="jc-icon-btn"
+                aria-label="Hide JobCopilot to launcher"
+                title="Hide to launcher (keeps assist session)"
+                onClick={hideWidget}
+              >
                 ×
               </button>
             </div>

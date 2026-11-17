@@ -4,11 +4,15 @@ import {
   canInjectJobCopilotHost,
   pageControlsStayInteractive,
   permissionDeniedMessage,
+  pickPrimaryHostIds,
 } from './injection-guard.ts';
 
 test('duplicate injection is blocked when a host already exists', () => {
   assert.equal(canInjectJobCopilotHost('jobcopilot-root'), false);
   assert.equal(canInjectJobCopilotHost(null), true);
+  assert.deepEqual(pickPrimaryHostIds(['jobcopilot-root', 'jobcopilot-root']), [
+    'jobcopilot-root',
+  ]);
 });
 
 test('permission denial stays explicit', () => {
