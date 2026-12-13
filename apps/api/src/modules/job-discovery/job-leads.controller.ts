@@ -12,6 +12,7 @@ import {
   CreateJobLeadDto,
   DeleteJobLeadsDto,
   DiscoverJobLeadsDto,
+  FetchJobLeadsDto,
   FitScoreCriteriaDto,
   JobLeadFilterDto,
   UpdateJobLeadStatusDto,
@@ -29,6 +30,16 @@ export class JobLeadsController {
   @Post()
   async create(@Body() dto: CreateJobLeadDto) {
     return this.jobLeadsService.create(dto);
+  }
+
+  @Get('sources/status')
+  getSourcesStatus() {
+    return this.jobDiscoveryService.getSourcesStatus();
+  }
+
+  @Post('fetch-now')
+  async fetchNow(@Body() dto: FetchJobLeadsDto = {}) {
+    return this.jobDiscoveryService.fetchNow(dto);
   }
 
   @Post('discover')

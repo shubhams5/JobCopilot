@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
+import { ScheduleModule } from '@nestjs/schedule';
 import { ApiSecretGuard } from './common/api-secret.guard';
 import { ApplicationsModule } from './modules/applications/applications.module';
 import { RecruiterModule } from './modules/recruiter/recruiter.module';
@@ -20,6 +21,7 @@ import { ExtensionModule } from './modules/extension/extension.module';
 
 @Module({
   imports: [
+    ScheduleModule.forRoot(),
     DatabaseModule,
     ApplicationsModule,
     RecruiterModule,

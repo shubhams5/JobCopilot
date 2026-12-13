@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { FitScoringService } from '../fit-scoring/fit-scoring.service';
+import { canonicalizeJobUrl } from './email-alert-parsers';
 import {
   CreateJobLeadDto,
   FitScoreCriteriaDto,
@@ -19,10 +20,11 @@ export class JobLeadsService {
   ) {}
 
   async create(dto: CreateJobLeadDto) {
+    const normalizedUrl = canonicalizeJobUrl(dto.url) || dto.url;
     const existingLead = await this.jobLeadsRepository.findOne({
       where: {
         source: dto.source,
-        url: dto.url,
+        url: normalizedUrl,
       },
     });
 
@@ -45,6 +47,7 @@ export class JobLeadsService {
 
     const lead = this.jobLeadsRepository.create({
       ...dto,
+      url: normalizedUrl,
       status: 'Discovered',
     });
 

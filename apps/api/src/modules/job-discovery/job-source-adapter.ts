@@ -1,9 +1,8 @@
-import { Page } from 'playwright';
 import { CreateJobLeadDto } from './job-lead.dto';
 import { JobLeadSource } from './job-lead.entity';
 
 export type JobDiscoveryCriteria = {
-  query: string;
+  query?: string;
   location?: string;
   limit: number;
 };
@@ -14,11 +13,7 @@ export type DiscoveredJobLead = Omit<CreateJobLeadDto, 'metadata'> & {
 
 export type JobDiscoveryResult = {
   source: JobLeadSource;
+  board?: string;
   leads: DiscoveredJobLead[];
   errors: string[];
 };
-
-export interface JobSourceAdapter {
-  readonly source: JobLeadSource;
-  search(page: Page, criteria: JobDiscoveryCriteria): Promise<JobDiscoveryResult>;
-}

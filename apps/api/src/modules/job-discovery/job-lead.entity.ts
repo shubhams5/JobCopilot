@@ -11,7 +11,13 @@ import {
 import { ApplicationEntity } from '../applications/application.entity';
 import { FitScoreEntity } from '../fit-scoring/fit-score.entity';
 
-export type JobLeadSource = 'linkedin' | 'indeed' | 'naukri' | 'manual';
+export type JobLeadSource =
+  | 'linkedin'
+  | 'indeed'
+  | 'naukri'
+  | 'greenhouse'
+  | 'lever'
+  | 'manual';
 
 export type JobLeadStatus =
   | 'Discovered'

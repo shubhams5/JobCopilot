@@ -24,6 +24,8 @@ export const JOB_LEAD_SOURCES: JobLeadSource[] = [
   'linkedin',
   'indeed',
   'naukri',
+  'greenhouse',
+  'lever',
   'manual',
 ];
 
@@ -149,8 +151,9 @@ export class FitScoreCriteriaDto {
 }
 
 export class DiscoverJobLeadsDto {
+  @IsOptional()
   @IsString()
-  query: string;
+  query?: string;
 
   @IsOptional()
   @IsString()
@@ -158,8 +161,24 @@ export class DiscoverJobLeadsDto {
 
   @IsOptional()
   @IsArray()
-  @IsIn(['linkedin', 'indeed', 'naukri'], { each: true })
+  @IsIn(['linkedin', 'indeed', 'naukri', 'greenhouse', 'lever'], {
+    each: true,
+  })
   sources?: Array<Exclude<JobLeadSource, 'manual'>>;
+
+  @IsOptional()
+  @IsBoolean()
+  includeEmailAlerts?: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  greenhouseBoards?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  leverCompanies?: string[];
 
   @IsOptional()
   @Type(() => Number)
@@ -167,3 +186,5 @@ export class DiscoverJobLeadsDto {
   @Min(1)
   limit?: number;
 }
+
+export class FetchJobLeadsDto extends DiscoverJobLeadsDto {}

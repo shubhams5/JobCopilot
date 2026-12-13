@@ -8,6 +8,7 @@ import { FollowupEntity } from './modules/followups/followup.entity';
 import { SentEmailEntity } from './modules/email/sent-email.entity';
 import { FitScoreEntity } from './modules/fit-scoring/fit-score.entity';
 import { JobLeadEntity } from './modules/job-discovery/job-lead.entity';
+import { ProcessedAlertEmailEntity } from './modules/job-discovery/processed-alert-email.entity';
 import { AutomationRunEntity } from './modules/application-automation/automation-run.entity';
 import { RecruiterResponseEntity } from './modules/recruiter-responses/recruiter-response.entity';
 import { ApplySessionEntity } from './modules/apply-sessions/apply-session.entity';
@@ -33,6 +34,7 @@ import { JdAnalysisEntity } from './modules/jd-analysis/jd-analysis.entity';
         FollowupEntity,
         SentEmailEntity,
         JobLeadEntity,
+        ProcessedAlertEmailEntity,
         FitScoreEntity,
         AutomationRunEntity,
         RecruiterResponseEntity,
@@ -53,6 +55,7 @@ import { JdAnalysisEntity } from './modules/jd-analysis/jd-analysis.entity';
       FollowupEntity,
       SentEmailEntity,
       JobLeadEntity,
+      ProcessedAlertEmailEntity,
       FitScoreEntity,
       AutomationRunEntity,
       RecruiterResponseEntity,
