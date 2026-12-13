@@ -40,7 +40,7 @@ export class CandidateProfileService {
       linkedinUrl: dto.linkedInUrl,
       githubUrl: dto.githubUrl,
       portfolioUrl: dto.portfolioUrl,
-      resumeFileId: dto.resumePath,
+      resumeFileId: dto.resumeFileId,
       preferredLocations: dto.defaultLocation
         ? normalizeStringList([
             dto.defaultLocation,
@@ -72,6 +72,11 @@ export class CandidateProfileService {
     const skills = collectAllSkills(existing);
     const preferredSkills = normalizeStringList(existing.aiSkills ?? []);
     const defaultQueries = normalizeStringList(existing.preferredRoles ?? []);
+    const resolvedResume = existing.resumeFileId
+      ? await this.candidateMemoryService.resolveResumePathForCandidate(
+          existing.resumeFileId,
+        )
+      : null;
     return {
       profile: {
         fullName: existing.fullName ?? undefined,
@@ -81,7 +86,7 @@ export class CandidateProfileService {
         linkedInUrl: existing.linkedinUrl ?? undefined,
         githubUrl: existing.githubUrl ?? undefined,
         portfolioUrl: existing.portfolioUrl ?? undefined,
-        resumePath: existing.resumeFileId ?? undefined,
+        resumePath: resolvedResume?.filePath,
         coverLetter: undefined,
       },
       answerBank: existing.screeningAnswers ?? {},
@@ -115,7 +120,8 @@ export class CandidateProfileService {
       linkedInUrl: profile.linkedinUrl ?? null,
       githubUrl: profile.githubUrl ?? null,
       portfolioUrl: profile.portfolioUrl ?? null,
-      resumePath: profile.resumeFileId ?? null,
+      resumeFileId: profile.resumeFileId ?? null,
+      resumePath: null,
       coverLetter: null,
       answerBank: profile.screeningAnswers ?? {},
       skills,

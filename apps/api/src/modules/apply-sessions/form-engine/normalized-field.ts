@@ -88,6 +88,7 @@ export type ApplyItemProgress = {
 };
 
 export type ApplyResumeSelection = {
+  resumeFileId?: string;
   path: string;
   label: string;
   recommended: boolean;

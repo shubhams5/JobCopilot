@@ -110,7 +110,7 @@ export class ApplySessionsService {
     const resume = await this.resumeSelector.recommend({
       jobTitle: dto.jobTitle,
       jobDescription: dto.jobDescription,
-      overridePath: dto.resumePath ?? dto.profile?.resumePath,
+      overrideResumeFileId: dto.resumeFileId ?? dto.profile?.resumeFileId,
     });
     if (resume?.path) {
       profile.resumePath = resume.path;
@@ -236,12 +236,12 @@ export class ApplySessionsService {
         coverLetter: dto.coverLetter,
       };
     }
-    if (dto.resumePath !== undefined) {
+    if (dto.resumeFileId !== undefined) {
       const resume = await this.resumeSelector.recommend({
         jobTitle: item.title,
         jobDescription:
           item.jobLead?.description ?? session.criteria.jobDescription,
-        overridePath: dto.resumePath,
+        overrideResumeFileId: dto.resumeFileId,
       });
       item.resume = resume;
       session.resume = resume;
@@ -341,8 +341,14 @@ export class ApplySessionsService {
 
       const fields =
         item.formState?.fields ?? (await this.formDetector.detect(page));
-      const resumePath =
-        item.resume?.path ?? session.resume?.path ?? session.profile.resumePath;
+      const resumeFileId =
+        item.resume?.resumeFileId ?? session.resume?.resumeFileId;
+      const resolvedResume = resumeFileId
+        ? await this.candidateMemoryService.resolveResumePathForCandidate(
+            resumeFileId,
+          )
+        : null;
+      const resumePath = resolvedResume?.filePath;
       const coverLetter =
         item.coverLetter ?? session.coverLetter ?? session.profile.coverLetter;
 
@@ -1317,7 +1323,6 @@ export class ApplySessionsService {
               jobTitle: item.title,
               jobDescription:
                 item.jobLead?.description ?? current.criteria.jobDescription,
-              overridePath: current.profile.resumePath,
             }));
 
           item.formState = {
@@ -2105,10 +2110,7 @@ export class ApplySessionsService {
       githubUrl: dto.profile?.githubUrl ?? savedProfile.profile.githubUrl,
       portfolioUrl:
         dto.profile?.portfolioUrl ?? savedProfile.profile.portfolioUrl,
-      resumePath:
-        dto.resumePath ??
-        dto.profile?.resumePath ??
-        savedProfile.profile.resumePath,
+      resumePath: undefined,
       coverLetter: dto.profile?.coverLetter ?? savedProfile.profile.coverLetter,
     };
 
@@ -2155,7 +2157,6 @@ export class ApplySessionsService {
         linkedInUrl: candidate.linkedinUrl ?? undefined,
         githubUrl: candidate.githubUrl ?? undefined,
         portfolioUrl: candidate.portfolioUrl ?? undefined,
-        resumePath: candidate.resumeFileId ?? undefined,
       },
       answerBank: candidate.screeningAnswers ?? {},
       skills,

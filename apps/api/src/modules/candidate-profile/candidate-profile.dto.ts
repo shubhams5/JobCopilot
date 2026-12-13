@@ -45,7 +45,7 @@ export class UpsertCandidateProfileDto {
 
   @IsOptional()
   @IsString()
-  resumePath?: string;
+  resumeFileId?: string;
 
   @IsOptional()
   @IsString()

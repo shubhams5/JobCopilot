@@ -68,7 +68,7 @@ export class PartialCandidateProfileDto {
 
   @IsOptional()
   @IsString()
-  resumePath?: string;
+  resumeFileId?: string;
 
   @IsOptional()
   @IsString()
@@ -160,7 +160,7 @@ export class CreateApplySessionDto {
 
   @IsOptional()
   @IsString()
-  resumePath?: string;
+  resumeFileId?: string;
 
   @IsOptional()
   @IsBoolean()
@@ -211,7 +211,7 @@ export class ReviewApplySessionDto {
 
   @IsOptional()
   @IsString()
-  resumePath?: string;
+  resumeFileId?: string;
 }
 
 function defaultMode(source: ApplySessionSource): 'discovery' | 'direct' {

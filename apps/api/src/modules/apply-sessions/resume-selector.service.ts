@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { basename } from 'node:path';
 import { CandidateMemoryService } from '../candidate-memory/candidate-memory.service';
 import { ApplyResumeSelection } from './form-engine/normalized-field';
 
@@ -11,11 +12,14 @@ export class ResumeSelectorService {
   async recommend(args: {
     jobTitle?: string;
     jobDescription?: string;
-    overridePath?: string;
+    overrideResumeFileId?: string;
   }): Promise<ApplyResumeSelection | null> {
     const candidate = await this.candidateMemoryService.getCandidate();
-    const path = args.overridePath?.trim() || candidate.resumeFileId?.trim();
-    if (!path) {
+    const resolved =
+      await this.candidateMemoryService.resolveResumePathForCandidate(
+        args.overrideResumeFileId,
+      );
+    if (!resolved) {
       return null;
     }
 
@@ -38,15 +42,16 @@ export class ResumeSelectorService {
     );
 
     return {
-      path,
-      label: path.split(/[/\\]/).pop() || path,
-      recommended: !args.overridePath,
+      resumeFileId: resolved.resumeFileId,
+      path: resolved.filePath,
+      label: candidate.resumeVersion?.trim() || basename(resolved.filePath),
+      recommended: !args.overrideResumeFileId,
       score,
-      rationale: args.overridePath
-        ? 'User override'
+      rationale: args.overrideResumeFileId
+        ? 'User selected resume file'
         : matched.length
           ? `Matched skills: ${matched.slice(0, 8).join(', ')}`
-          : 'Only available resume on Candidate Memory',
+          : 'Uploaded resume on Candidate Memory',
     };
   }
 }
