@@ -74,3 +74,8 @@ file_descriptor_set.bin
 packages/dtos/src/*.js
 packages/dtos/src/*.d.ts
 packages/dtos/src/*.js.map
+
+# Personal resume documents and local resume uploads
+docs/Shubham_Suryawanshi_Resume.pdf
+uploads/
+apps/api/uploads/

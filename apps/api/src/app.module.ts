@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { ApiSecretGuard } from './common/api-secret.guard';
 import { ApplicationsModule } from './modules/applications/applications.module';
 import { RecruiterModule } from './modules/recruiter/recruiter.module';
 import { EmailTemplatesModule } from './modules/email-templates/email-templates.module';
@@ -34,6 +36,12 @@ import { ExtensionModule } from './modules/extension/extension.module';
     CandidateMemoryModule,
     JdAnalysisModule,
     ExtensionModule,
+  ],
+  providers: [
+    {
+      provide: APP_GUARD,
+      useClass: ApiSecretGuard,
+    },
   ],
 })
 export class AppModule {}

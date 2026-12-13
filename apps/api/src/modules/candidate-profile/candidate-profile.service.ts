@@ -62,6 +62,7 @@ export class CandidateProfileService {
 
   async getProfileForMerge(): Promise<{
     profile: Partial<CandidateProfileDto>;
+    resolvedResumePath?: string;
     answerBank: Record<string, string>;
     skills: string[];
     preferredSkills: string[];
@@ -86,9 +87,10 @@ export class CandidateProfileService {
         linkedInUrl: existing.linkedinUrl ?? undefined,
         githubUrl: existing.githubUrl ?? undefined,
         portfolioUrl: existing.portfolioUrl ?? undefined,
-        resumePath: resolvedResume?.filePath,
+        resumeFileId: resolvedResume?.resumeFileId,
         coverLetter: undefined,
       },
+      resolvedResumePath: resolvedResume?.filePath,
       answerBank: existing.screeningAnswers ?? {},
       skills,
       preferredSkills,

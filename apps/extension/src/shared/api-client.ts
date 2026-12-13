@@ -31,6 +31,10 @@ export async function apiRequest<T>(
   if (settings.extensionToken) {
     headers.Authorization = `Bearer ${settings.extensionToken}`;
   }
+  const apiSecret = settings.apiSecret?.trim() || settings.extensionToken?.trim();
+  if (apiSecret) {
+    headers['x-jobcopilot-secret'] = apiSecret;
+  }
 
   const response = await fetch(`${settings.apiBaseUrl}${path}`, {
     method: init.method ?? (init.body !== undefined ? 'POST' : 'GET'),

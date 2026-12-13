@@ -1,4 +1,5 @@
 import { Locator, Page } from 'playwright';
+import { resolveStoredResumePath } from '../candidate-memory/resume-storage.util';
 import { JobLeadSource } from '../job-discovery/job-lead.entity';
 import {
   ApplicationFormAdapter,
@@ -188,27 +189,36 @@ class BrowserApplicationFormAdapter implements ApplicationFormAdapter {
     page: Page,
     profile: CandidateProfileDto,
   ): Promise<AutomationFieldResult> {
-    if (!profile.resumePath) {
+    if (!profile.resumeFileId) {
       return {
-        field: 'resumePath',
+        field: 'resumeFileId',
         selector: 'input[type="file"]',
         status: 'skipped',
-        reason: 'No resume path supplied.',
+        reason: 'No resume file ID supplied.',
+      };
+    }
+
+    const resolvedPath = resolveStoredResumePath(profile.resumeFileId);
+    if (!resolvedPath) {
+      return {
+        field: 'resumeFileId',
+        selector: 'input[type="file"]',
+        status: 'missing',
+        reason: 'Stored resume file could not be resolved; upload a new resume.',
       };
     }
 
     const fileInput = await this.firstVisibleLocator(page, [
       'input[type="file"][name*="resume" i]',
       'input[type="file"][id*="resume" i]',
-      'input[type="file"]',
     ]);
 
     if (!fileInput) {
       return {
-        field: 'resumePath',
+        field: 'resumeFileId',
         selector: 'input[type="file"]',
         status: 'missing',
-        reason: 'No visible file upload field was found.',
+        reason: 'No visible resume file upload field was found.',
       };
     }
 
@@ -232,10 +242,10 @@ class BrowserApplicationFormAdapter implements ApplicationFormAdapter {
 
       return tag;
     });
-    await fileInput.setInputFiles(profile.resumePath);
+    await fileInput.setInputFiles(resolvedPath);
 
     return {
-      field: 'resumePath',
+      field: 'resumeFileId',
       selector,
       status: 'filled',
     };

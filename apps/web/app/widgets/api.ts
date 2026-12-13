@@ -2,7 +2,9 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-const API_BASE_URL = "http://localhost:3001";
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:3001";
+const API_SECRET = process.env.NEXT_PUBLIC_API_SECRET || "";
+const API_SECRET_HEADER = "x-jobcopilot-secret";
 
 export const APPLICATION_STATUSES = ["Applied", "HR", "Interview", "Offer", "Rejected"] as const;
 
@@ -584,6 +586,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: {
       ...(isFormData ? {} : { "Content-Type": "application/json" }),
+      ...(API_SECRET ? { [API_SECRET_HEADER]: API_SECRET } : {}),
       ...(init?.headers ?? {}),
     },
   });
@@ -944,7 +947,8 @@ export function useConfirmApplySessionItem() {
 }
 
 export function getApplySessionEventsUrl(id: string) {
-  return `${API_BASE_URL}/apply-sessions/${id}/events`;
+  const url = `${API_BASE_URL}/apply-sessions/${id}/events`;
+  return API_SECRET ? `${url}?secret=${encodeURIComponent(API_SECRET)}` : url;
 }
 
 export function useDeleteApplySession() {

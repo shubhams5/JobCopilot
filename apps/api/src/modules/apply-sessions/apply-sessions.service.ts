@@ -112,8 +112,8 @@ export class ApplySessionsService {
       jobDescription: dto.jobDescription,
       overrideResumeFileId: dto.resumeFileId ?? dto.profile?.resumeFileId,
     });
-    if (resume?.path) {
-      profile.resumePath = resume.path;
+    if (resume?.resumeFileId) {
+      profile.resumeFileId = resume.resumeFileId;
     }
 
     const requireCoverLetter = Boolean(dto.requireCoverLetter);
@@ -245,10 +245,10 @@ export class ApplySessionsService {
       });
       item.resume = resume;
       session.resume = resume;
-      if (resume?.path) {
+      if (resume?.resumeFileId) {
         session.profile = {
           ...session.profile,
-          resumePath: resume.path,
+          resumeFileId: resume.resumeFileId,
         };
       }
     }
@@ -2016,7 +2016,7 @@ export class ApplySessionsService {
         linkedInUrl: full.profile.linkedInUrl,
         githubUrl: full.profile.githubUrl,
         portfolioUrl: full.profile.portfolioUrl,
-        resumePath: full.profile.resumePath,
+        resumeFileId: full.profile.resumeFileId,
         coverLetter: full.profile.coverLetter,
       },
       answerBank: full.answerBank,
@@ -2110,7 +2110,10 @@ export class ApplySessionsService {
       githubUrl: dto.profile?.githubUrl ?? savedProfile.profile.githubUrl,
       portfolioUrl:
         dto.profile?.portfolioUrl ?? savedProfile.profile.portfolioUrl,
-      resumePath: undefined,
+      resumeFileId:
+        dto.resumeFileId ??
+        dto.profile?.resumeFileId ??
+        savedProfile.profile.resumeFileId,
       coverLetter: dto.profile?.coverLetter ?? savedProfile.profile.coverLetter,
     };
 

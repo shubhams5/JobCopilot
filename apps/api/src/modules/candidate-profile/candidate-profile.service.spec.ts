@@ -83,7 +83,8 @@ describe('CandidateProfileService', () => {
     expect(
       candidateMemoryService.resolveResumePathForCandidate,
     ).toHaveBeenCalledWith('file-uuid-123');
-    expect(merged.profile.resumePath).toBe(
+    expect(merged.profile.resumeFileId).toBe('file-uuid-123');
+    expect(merged.resolvedResumePath).toBe(
       '/uploads/resumes/file-uuid-123__resume.pdf',
     );
   });

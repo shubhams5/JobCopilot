@@ -19,11 +19,7 @@ export class ApplyBrowserContextService {
     const launchOptions: Parameters<typeof chromium.launch>[0] = {
       headless,
       slowMo: Number(process.env.APPLY_SESSIONS_SLOW_MO_MS ?? 0),
-      args: [
-        '--disable-blink-features=AutomationControlled',
-        '--disable-dev-shm-usage',
-        '--no-default-browser-check',
-      ],
+      args: ['--disable-dev-shm-usage', '--no-default-browser-check'],
       // Prevent Playwright from keeping the Node process alive forever if Chrome hangs.
       timeout: Number(process.env.APPLY_SESSIONS_BROWSER_LAUNCH_TIMEOUT_MS ?? 30000),
     };
@@ -42,7 +38,6 @@ export class ApplyBrowserContextService {
     }
 
     const context = await this.createContext(browser, source);
-    await this.applyStealth(context);
     const page = await context.newPage();
     return {
       browser,
@@ -115,20 +110,5 @@ export class ApplyBrowserContextService {
       join(process.cwd(), 'automation-artifacts', 'apply-sessions');
     mkdirSync(directory, { recursive: true });
     return directory;
-  }
-
-  private async applyStealth(context: BrowserContext) {
-    await context.addInitScript(() => {
-      Object.defineProperty(navigator, 'webdriver', {
-        get: () => undefined,
-      });
-      // Playwright/Chromium often expose an empty chrome.runtime; give sites a stub.
-      const chrome = (window as unknown as { chrome?: unknown }).chrome;
-      if (!chrome) {
-        (window as unknown as { chrome: Record<string, unknown> }).chrome = {
-          runtime: {},
-        };
-      }
-    });
   }
 }

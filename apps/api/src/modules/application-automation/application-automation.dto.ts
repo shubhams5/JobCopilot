@@ -37,7 +37,7 @@ export class CandidateProfileDto {
 
   @IsOptional()
   @IsString()
-  resumePath?: string;
+  resumeFileId?: string;
 
   @IsOptional()
   @IsString()

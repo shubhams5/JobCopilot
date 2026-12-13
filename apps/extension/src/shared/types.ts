@@ -73,6 +73,7 @@ export type ProgressStep = {
 export type ExtensionSettings = {
   apiBaseUrl: string;
   extensionToken: string;
+  apiSecret?: string;
 };
 
 export type WidgetLaunchMode = 'auto' | 'manual';

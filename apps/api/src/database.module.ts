@@ -42,7 +42,9 @@ import { JdAnalysisEntity } from './modules/jd-analysis/jd-analysis.entity';
         CandidateMemoryEntity,
         JdAnalysisEntity,
       ],
-      synchronize: true,
+      synchronize:
+        process.env.TYPEORM_SYNCHRONIZE === 'true' &&
+        process.env.NODE_ENV !== 'production',
     }),
     TypeOrmModule.forFeature([
       ApplicationEntity,
