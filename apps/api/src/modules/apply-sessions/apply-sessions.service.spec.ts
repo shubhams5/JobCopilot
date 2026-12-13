@@ -433,7 +433,17 @@ describe('ApplySessionsService submit verification', () => {
       {} as CandidateMemoryService,
       { detect: jest.fn(async () => []) } as never,
       {
-        fill: jest.fn(async () => undefined),
+        fill: jest.fn(async () => ({
+          results: [],
+          filledCount: 0,
+          skippedCount: 0,
+          failedCount: 0,
+          requiresReviewCount: 0,
+          validationMismatchCount: 0,
+          missingRequiredFields: [],
+          progressPercent: 100,
+          success: true,
+        })),
         submit: jest.fn(async () => submitResult),
       } as never,
       { mapFields: jest.fn() } as never,

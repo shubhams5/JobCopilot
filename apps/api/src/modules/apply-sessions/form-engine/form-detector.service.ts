@@ -73,6 +73,12 @@ export class FormDetectorService {
               )
             : undefined;
 
+        const accept = el.getAttribute('accept') || undefined;
+        const container = el.closest('fieldset, section, .field, .form-group, div');
+        const context = container?.textContent
+          ? container.textContent.replace(/\s+/g, ' ').trim().slice(0, 200)
+          : undefined;
+
         return {
           index,
           name,
@@ -84,6 +90,8 @@ export class FormDetectorService {
             el.hasAttribute('required') ||
             el.getAttribute('aria-required') === 'true',
           options,
+          accept,
+          context,
         };
       });
     });
@@ -96,6 +104,8 @@ export class FormDetectorService {
       label: item.label,
       required: item.required,
       options: item.options,
+      accept: item.accept,
+      context: item.context,
     }));
   }
 }

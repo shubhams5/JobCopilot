@@ -20,6 +20,44 @@ export type NormalizedField = {
   label: string;
   required: boolean;
   options?: string[];
+  accept?: string;
+  context?: string;
+};
+
+export type FieldFillStatus =
+  | 'filled'
+  | 'skipped'
+  | 'failed'
+  | 'requiresReview'
+  | 'validationMismatch';
+
+export type FileInputClassification =
+  | 'resume'
+  | 'cover_letter'
+  | 'other_document'
+  | 'unknown';
+
+export type FormFieldFillResult = {
+  id: string;
+  label: string;
+  type: NormalizedFieldType;
+  attemptedValueSummary: string;
+  status: FieldFillStatus;
+  reason?: string;
+  required?: boolean;
+  fileClassification?: FileInputClassification;
+};
+
+export type FormFillSummary = {
+  results: FormFieldFillResult[];
+  filledCount: number;
+  skippedCount: number;
+  failedCount: number;
+  requiresReviewCount: number;
+  validationMismatchCount: number;
+  missingRequiredFields: string[];
+  progressPercent: number;
+  success: boolean;
 };
 
 export type ApplyFieldAnswer = {

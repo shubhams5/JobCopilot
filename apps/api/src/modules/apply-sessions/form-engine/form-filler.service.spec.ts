@@ -2,9 +2,14 @@ import { Page } from 'playwright';
 import { ApplyProgressHub } from '../apply-progress.hub';
 import {
   classifyActionButtonText,
+  classifyFileInput,
+  detectBlockedFieldReason,
   detectSubmissionEvidence,
   FormFillerService,
+  isVoluntaryDisclosureField,
+  summarizeValueSafely,
 } from './form-filler.service';
+import { ApplyFieldAnswer, NormalizedField } from './normalized-field';
 
 type MockButtonSpec = {
   selector: string;
@@ -200,5 +205,174 @@ describe('FormFillerService submission reliability', () => {
     });
 
     expect(detected.evidence).toBeUndefined();
+  });
+});
+
+describe('FormFillerService filling, validation, and safety', () => {
+  const service = new FormFillerService({
+    emit: jest.fn(),
+  } as unknown as ApplyProgressHub);
+
+  it('classifies resume, cover letter, other document, and unknown file inputs', () => {
+    expect(
+      classifyFileInput({ id: 'resume', label: 'Upload Resume / CV' }),
+    ).toBe('resume');
+    expect(
+      classifyFileInput({ id: 'cl', label: 'Cover Letter (PDF)' }),
+    ).toBe('cover_letter');
+    expect(
+      classifyFileInput({ id: 'cert', label: 'Academic Transcript' }),
+    ).toBe('other_document');
+    expect(
+      classifyFileInput({ id: 'file_1', label: 'Attach document' }),
+    ).toBe('unknown');
+  });
+
+  it('blocks password, OTP, and CAPTCHA fields and redacts summaries', () => {
+    expect(
+      detectBlockedFieldReason({ id: 'pw', type: 'password', label: 'Password' }),
+    ).toContain('password');
+    expect(
+      detectBlockedFieldReason({ id: 'otp', type: 'text', label: 'Enter OTP code' }),
+    ).toContain('OTP');
+    expect(
+      detectBlockedFieldReason({ id: 'cap', type: 'text', label: 'CAPTCHA' }),
+    ).toContain('CAPTCHA');
+    expect(
+      summarizeValueSafely(
+        { id: 'email', type: 'email', label: 'Email' },
+        'secret@example.com',
+      ),
+    ).toBe('[redacted contact]');
+    expect(
+      summarizeValueSafely(
+        { id: 'pw', type: 'password', label: 'Password' },
+        'hunter2',
+      ),
+    ).toBe('[redacted]');
+  });
+
+  it('identifies voluntary disclosure fields', () => {
+    expect(isVoluntaryDisclosureField({ id: 'g', label: 'Gender identity' })).toBe(
+      true,
+    );
+    expect(isVoluntaryDisclosureField({ id: 'v', label: 'Veteran status' })).toBe(
+      true,
+    );
+    expect(isVoluntaryDisclosureField({ id: 'n', label: 'Full Name' })).toBe(
+      false,
+    );
+  });
+
+  it('verifies filled text values, detects validationMismatch, and flags missing required fields', async () => {
+    const setInputFiles = jest.fn(async () => undefined);
+    const controls: Record<
+      string,
+      {
+        count?: number;
+        fillError?: Error;
+        inputValue?: string;
+        filesCount?: number;
+      }
+    > = {
+      '#full-name': { inputValue: 'Alex Developer' },
+      '#city': { inputValue: 'Wrong Value' },
+      '#resume-upload': { filesCount: 1 },
+      '#cover-upload': { filesCount: 0 },
+      '#unknown-upload': { filesCount: 0 },
+    };
+
+    const page = {
+      locator: jest.fn((selector: string) => ({
+        first: () => {
+          const spec = controls[selector];
+          return {
+            count: jest.fn(async () => (spec ? (spec.count ?? 1) : 0)),
+            fill: jest.fn(async () => {
+              if (spec?.fillError) {
+                throw spec.fillError;
+              }
+            }),
+            inputValue: jest.fn(async () => spec?.inputValue ?? ''),
+            setInputFiles,
+            evaluate: jest.fn(async () => spec?.filesCount ?? 0),
+          };
+        },
+      })),
+    } as unknown as Page;
+
+    const fields: NormalizedField[] = [
+      { id: 'name', selector: '#full-name', type: 'text', label: 'Full Name', required: true },
+      { id: 'city', selector: '#city', type: 'text', label: 'City', required: true },
+      { id: 'phone', selector: '#phone', type: 'phone', label: 'Phone', required: true },
+      { id: 'pw', selector: '#pw', type: 'password', label: 'Password', required: false },
+      { id: 'gender', selector: '#gender', type: 'select', label: 'Gender', required: false },
+      { id: 'resume', selector: '#resume-upload', type: 'file', label: 'Resume', required: true },
+      { id: 'cover', selector: '#cover-upload', type: 'file', label: 'Cover Letter', required: false },
+      { id: 'doc', selector: '#unknown-upload', type: 'file', label: 'Attachment', required: false },
+    ];
+
+    const answers: ApplyFieldAnswer[] = [
+      { fieldId: 'name', label: 'Full Name', value: 'Alex Developer', source: 'memory', verified: true },
+      { fieldId: 'city', label: 'City', value: 'Pune', source: 'memory', verified: true },
+      { fieldId: 'pw', label: 'Password', value: 'secret123', source: 'user' },
+      { fieldId: 'gender', label: 'Gender', value: 'Male', source: 'ai', verified: false },
+    ];
+
+    const summary = await service.fill({
+      sessionId: 'session-1',
+      page,
+      fields,
+      answers,
+      resumePath: '/tmp/resume.pdf',
+    });
+
+    expect(summary.results).toHaveLength(fields.length);
+    expect(summary.results.find((r) => r.id === 'name')?.status).toBe('filled');
+    expect(summary.results.find((r) => r.id === 'city')?.status).toBe('validationMismatch');
+    expect(summary.results.find((r) => r.id === 'phone')?.status).toBe('requiresReview');
+    expect(summary.results.find((r) => r.id === 'pw')?.status).toBe('skipped');
+    expect(summary.results.find((r) => r.id === 'gender')?.status).toBe('requiresReview');
+    expect(summary.results.find((r) => r.id === 'resume')?.status).toBe('filled');
+    expect(summary.results.find((r) => r.id === 'cover')?.status).toBe('requiresReview');
+    expect(summary.results.find((r) => r.id === 'doc')?.status).toBe('requiresReview');
+
+    // Resume must only be uploaded once (to #resume-upload), never to cover letter or unknown file inputs.
+    expect(setInputFiles).toHaveBeenCalledTimes(1);
+    expect(setInputFiles).toHaveBeenCalledWith('/tmp/resume.pdf');
+
+    expect(summary.missingRequiredFields).toEqual(['City', 'Phone']);
+    expect(summary.success).toBe(false);
+    expect(summary.filledCount).toBe(2);
+  });
+
+  it('reports failed status when Playwright fill throws an error', async () => {
+    const page = {
+      locator: jest.fn(() => ({
+        first: () => ({
+          count: jest.fn(async () => 1),
+          fill: jest.fn(async () => {
+            throw new Error('Element is not editable');
+          }),
+        }),
+      })),
+    } as unknown as Page;
+
+    const summary = await service.fill({
+      sessionId: 'session-1',
+      page,
+      fields: [
+        { id: 'name', selector: '#name', type: 'text', label: 'Full Name', required: true },
+      ],
+      answers: [
+        { fieldId: 'name', label: 'Full Name', value: 'Alex', source: 'memory', verified: true },
+      ],
+    });
+
+    expect(summary.results[0].status).toBe('failed');
+    expect(summary.results[0].reason).toContain('Element is not editable');
+    expect(summary.failedCount).toBe(1);
+    expect(summary.filledCount).toBe(0);
+    expect(summary.success).toBe(false);
   });
 });

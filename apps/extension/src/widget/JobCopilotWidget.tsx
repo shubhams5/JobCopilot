@@ -947,7 +947,9 @@ export function JobCopilotWidget({ job: initialJob, onUserHide }: Props) {
 
       const fillStarted = Date.now();
       const { filled, filledFieldIds: successfulFieldIds, skippedFiles, failed, stats } = await fillFormFields(payload, fields);
-      setFillReport({ filled, failed, skippedFiles });
+      const detectedFileLabels = fields.filter((field) => field.type === "file").map((field) => field.label);
+      const allSkippedFiles = [...new Set([...skippedFiles, ...detectedFileLabels])];
+      setFillReport({ filled, failed, skippedFiles: allSkippedFiles });
       console.log(`[ApplyAssist] browser filling: ${Date.now() - fillStarted}ms (filled=${filled.length} text=${stats.text} location=${stats.location} fallbackChars=${stats.fallbackChars})`);
       const currentStorageKey = activeStorageKey ?? storageKey;
       const stored = await browser.storage.local.get(currentStorageKey);
@@ -968,11 +970,11 @@ export function JobCopilotWidget({ job: initialJob, onUserHide }: Props) {
         } satisfies StoredAssistContext,
       });
 
-      updateStep("fill", failed.length ? "error" : "done", `Filled ${filled.length} fields` + (failed.length ? ` · ${failed.length} did not stick` : "") + (skippedFiles.length ? ` · select resume manually (${skippedFiles.length})` : ""));
-      if (skippedFiles.length) {
-        updateStep("resume", "waiting", "Resume upload requires manual file selection");
+      updateStep("fill", failed.length ? "error" : "done", `Filled ${filled.length} fields` + (failed.length ? ` · ${failed.length} did not stick` : "") + (allSkippedFiles.length ? ` · manual upload required (${allSkippedFiles.length})` : ""));
+      if (allSkippedFiles.length) {
+        updateStep("resume", "waiting", `Manual upload required: ${allSkippedFiles.slice(0, 3).join(", ")}`);
       } else {
-        updateStep("resume", "done", "Resume selected / not required");
+        updateStep("resume", "done", "No file uploads detected on this step");
       }
 
       const emptyRequired = auditEmptyRequiredFields(fields);
@@ -1184,7 +1186,11 @@ export function JobCopilotWidget({ job: initialJob, onUserHide }: Props) {
           {fillReport ? (
             <div className="jc-status-summary" aria-live="polite">
               <p className="jc-status-line is-done">Filled {fillReport.filled.length}</p>
-              <p className="jc-status-line">Skipped files {fillReport.skippedFiles.length}. Resume upload stays manual.</p>
+              <p className="jc-status-line">
+                {fillReport.skippedFiles.length
+                  ? `Skipped uploads (${fillReport.skippedFiles.length}): ${fillReport.skippedFiles.join(", ")} — upload manually.`
+                  : "No file uploads skipped."}
+              </p>
               <p className="jc-status-line">{fillReport.failed.length ? `Failed ${fillReport.failed.join(", ")}` : "No failed fields"}</p>
               <p className="jc-status-line">{answers.filter((answer) => !answer.value.trim()).length} unknown answers left for you.</p>
             </div>

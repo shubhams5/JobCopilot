@@ -346,7 +346,7 @@ export class ApplySessionsService {
       const coverLetter =
         item.coverLetter ?? session.coverLetter ?? session.profile.coverLetter;
 
-      await this.formFiller.fill({
+      const fillSummary = await this.formFiller.fill({
         sessionId: id,
         page,
         fields,
@@ -354,6 +354,62 @@ export class ApplySessionsService {
         resumePath,
         coverLetter: coverLetter ?? undefined,
       });
+
+      item.fields = fillSummary.results.map((result) => ({
+        field: result.label,
+        selector:
+          fields.find((candidate) => candidate.id === result.id)?.selector ??
+          result.id,
+        status:
+          result.status === 'filled'
+            ? 'filled'
+            : result.status === 'skipped'
+              ? 'skipped'
+              : 'missing',
+        reason: result.reason,
+      }));
+
+      if (!fillSummary.success) {
+        const problems = [
+          fillSummary.missingRequiredFields.length
+            ? `Missing required: ${fillSummary.missingRequiredFields.join(', ')}`
+            : '',
+          fillSummary.failedCount
+            ? `${fillSummary.failedCount} field(s) failed to fill`
+            : '',
+          fillSummary.validationMismatchCount
+            ? `${fillSummary.validationMismatchCount} field(s) failed value verification`
+            : '',
+        ]
+          .filter(Boolean)
+          .join('; ');
+        item.status = 'AwaitingReview';
+        item.notes = `Submit blocked until form issues are resolved: ${problems}`;
+        item.progress = {
+          step: 'AwaitingReview',
+          percent: fillSummary.progressPercent,
+          message: item.notes,
+        };
+        await this.itemsRepository.save(item);
+        session.status = 'Paused';
+        session.logs = [
+          ...session.logs,
+          createApplyLog(
+            'warning',
+            `Blocked submit for ${item.title}: ${problems}`,
+          ),
+        ];
+        await this.sessionsRepository.save(session);
+        this.progressHub.emit(id, {
+          type: 'status',
+          step: 'AwaitingReview',
+          percent: fillSummary.progressPercent,
+          status: 'Paused',
+          message: item.notes,
+          payload: { itemId: item.id },
+        });
+        return this.findOne(id);
+      }
 
       const submitResult = await this.formFiller.submit(page);
       if (
