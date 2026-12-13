@@ -7,7 +7,17 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useFeedback } from "@/components/ui/feedback-provider";
-import { getErrorMessage, useCandidateMemory, useImportCandidateMemoryResume, usePatchCandidateMemory, useSaveCandidateMemoryScreeningAnswer, type CandidateMemory, type UpdateCandidateMemoryInput } from "./api";
+import {
+  getErrorMessage,
+  useCandidateMemory,
+  useDeleteCandidateMemoryScreeningAnswer,
+  useImportCandidateMemoryResume,
+  usePatchCandidateMemory,
+  useSaveCandidateMemoryScreeningAnswer,
+  useVerifyCandidateFacts,
+  type CandidateMemory,
+  type UpdateCandidateMemoryInput,
+} from "./api";
 
 const TABS = ["Profile", "Experience", "Skills", "Achievements", "Preferences", "Screening Answers", "Resume"] as const;
 type MemoryTab = (typeof TABS)[number];
@@ -17,6 +27,8 @@ export default function CandidateMemoryEditor() {
   const patchCandidateMemory = usePatchCandidateMemory();
   const importResume = useImportCandidateMemoryResume();
   const saveScreeningAnswer = useSaveCandidateMemoryScreeningAnswer();
+  const deleteScreeningAnswer = useDeleteCandidateMemoryScreeningAnswer();
+  const verifyFacts = useVerifyCandidateFacts();
   const { toast } = useFeedback();
 
   const [activeTab, setActiveTab] = useState<MemoryTab>("Profile");
@@ -31,6 +43,7 @@ export default function CandidateMemoryEditor() {
 
   const [screeningQuestion, setScreeningQuestion] = useState("");
   const [screeningAnswer, setScreeningAnswer] = useState("");
+  const [selectedResumeFile, setSelectedResumeFile] = useState<File | null>(null);
 
   useEffect(() => {
     if (!candidateMemoryQuery.data || isDirty) {
@@ -146,22 +159,85 @@ export default function CandidateMemoryEditor() {
   async function handleImportResume() {
     try {
       const response = await importResume.mutateAsync({
-        resumeText: draft?.resumeText ?? undefined,
-        resumePath: draft?.resumePath ?? undefined,
+        file: selectedResumeFile ?? undefined,
+        resumeText: selectedResumeFile ? undefined : draft?.resumeText ?? undefined,
         resumeVersion: draft?.resumeVersion ?? undefined,
       });
       setDraft(response);
+      setSelectedResumeFile(null);
       setIsDirty(false);
       setSaveState("saved");
-      toast({
-        title: "Resume imported",
-        description: "Candidate Memory has been refreshed from resume content.",
-        variant: "success",
-      });
+      if (response.importStatus === "incomplete") {
+        toast({
+          title: "Resume saved (incomplete text extraction)",
+          description: response.importWarning ?? "No extractable text found in the uploaded file.",
+          variant: "error",
+        });
+      } else {
+        toast({
+          title: "Resume imported",
+          description: "Empty profile fields were populated from the resume. Review and verify imported facts before use.",
+          variant: "success",
+        });
+      }
     } catch (error) {
       toast({
         title: "Resume import failed",
         description: getErrorMessage(error, "Could not import resume into Candidate Memory."),
+        variant: "error",
+      });
+    }
+  }
+
+  async function handleVerifySection(section: "profile" | "compensation" | "notice" | "experience" | "relocation" | "resume") {
+    try {
+      const updated = await verifyFacts.mutateAsync({ sections: [section] });
+      setDraft(updated);
+      toast({
+        title: "Fact verified",
+        description: `Marked ${section} facts as verified.`,
+        variant: "success",
+      });
+    } catch (error) {
+      toast({
+        title: "Verification failed",
+        description: getErrorMessage(error, "Could not verify fact."),
+        variant: "error",
+      });
+    }
+  }
+
+  async function handleVerifyScreeningKey(question: string) {
+    try {
+      const updated = await verifyFacts.mutateAsync({ screeningKeys: [question] });
+      setDraft(updated);
+      toast({
+        title: "Screening answer verified",
+        description: `Confirmed "${question}".`,
+        variant: "success",
+      });
+    } catch (error) {
+      toast({
+        title: "Verification failed",
+        description: getErrorMessage(error, "Could not verify screening answer."),
+        variant: "error",
+      });
+    }
+  }
+
+  async function handleDeleteScreeningKey(question: string) {
+    try {
+      const updated = await deleteScreeningAnswer.mutateAsync(question);
+      setDraft(updated);
+      toast({
+        title: "Screening answer deleted",
+        description: `Removed "${question}".`,
+        variant: "success",
+      });
+    } catch (error) {
+      toast({
+        title: "Delete failed",
+        description: getErrorMessage(error, "Could not delete screening answer."),
         variant: "error",
       });
     }
@@ -183,6 +259,7 @@ export default function CandidateMemoryEditor() {
       const response = await saveScreeningAnswer.mutateAsync({
         question: screeningQuestion,
         answer: screeningAnswer,
+        overwrite: true,
       });
 
       setDraft((current) =>
@@ -190,6 +267,7 @@ export default function CandidateMemoryEditor() {
           ? {
               ...current,
               screeningAnswers: response.screeningAnswers,
+              screeningAnswerMeta: response.screeningAnswerMeta ?? current.screeningAnswerMeta,
             }
           : current,
       );
@@ -197,7 +275,7 @@ export default function CandidateMemoryEditor() {
       setScreeningAnswer("");
       toast({
         title: "Screening answer saved",
-        description: "Reusable answer added to Candidate Memory.",
+        description: "Verified reusable answer saved to Candidate Memory.",
         variant: "success",
       });
     } catch (error) {
@@ -240,7 +318,30 @@ export default function CandidateMemoryEditor() {
       </div>
 
       {activeTab === "Profile" ? (
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/20 p-3 text-xs">
+            <span className="font-medium text-muted-foreground">Verification status:</span>
+            {(
+              [
+                ["profile", "Profile", draft.factProvenance?.profileVerified],
+                ["experience", "Experience", draft.factProvenance?.experienceVerified],
+                ["notice", "Notice Period", draft.factProvenance?.noticeVerified],
+                ["compensation", "Compensation", draft.factProvenance?.compensationVerified],
+              ] as const
+            ).map(([section, label, isVerified]) => (
+              <span key={section} className="inline-flex items-center gap-1 rounded border border-border bg-background px-2 py-1">
+                <span>
+                  {label}: {isVerified ? "Verified" : "Unverified"}
+                </span>
+                {!isVerified ? (
+                  <Button type="button" size="sm" variant="outline" className="h-5 px-1.5 text-[11px]" onClick={() => void handleVerifySection(section)} disabled={verifyFacts.isPending}>
+                    Verify
+                  </Button>
+                ) : null}
+              </span>
+            ))}
+          </div>
+          <div className="grid gap-3 md:grid-cols-2">
           <Field label="Full Name" id="cm-full-name" value={draft.fullName ?? ""} onChange={(value) => updateTextField("fullName", value)} />
           <Field label="Email" id="cm-email" type="email" value={draft.email ?? ""} onChange={(value) => updateTextField("email", value)} />
           <Field label="Phone" id="cm-phone" value={draft.phone ?? ""} onChange={(value) => updateTextField("phone", value)} />
@@ -251,13 +352,14 @@ export default function CandidateMemoryEditor() {
           <Field label="Date of Birth" id="cm-dob" type="date" value={draft.dateOfBirth ?? ""} onChange={(value) => updateTextField("dateOfBirth", value)} />
           <Field label="Current Company" id="cm-company" value={draft.currentCompany ?? ""} onChange={(value) => updateTextField("currentCompany", value)} />
           <Field label="Current Designation" id="cm-designation" value={draft.currentDesignation ?? ""} onChange={(value) => updateTextField("currentDesignation", value)} />
-          <Field label="Total Experience (months)" id="cm-exp-months" type="number" value={draft.totalExperienceMonths ? String(draft.totalExperienceMonths) : ""} onChange={(value) => updateNumberField("totalExperienceMonths", value)} />
-          <Field label="Notice Period (days)" id="cm-notice" type="number" value={draft.noticePeriodDays ? String(draft.noticePeriodDays) : ""} onChange={(value) => updateNumberField("noticePeriodDays", value)} />
-          <Field label="Current CTC" id="cm-current-ctc" type="number" value={draft.currentCTC ? String(draft.currentCTC) : ""} onChange={(value) => updateNumberField("currentCTC", value)} />
-          <Field label="Expected CTC" id="cm-expected-ctc" type="number" value={draft.expectedCTC ? String(draft.expectedCTC) : ""} onChange={(value) => updateNumberField("expectedCTC", value)} />
+          <Field label="Total Experience (months)" id="cm-exp-months" type="number" value={draft.totalExperienceMonths != null ? String(draft.totalExperienceMonths) : ""} onChange={(value) => updateNumberField("totalExperienceMonths", value)} />
+          <Field label="Notice Period (days)" id="cm-notice" type="number" value={draft.noticePeriodDays != null ? String(draft.noticePeriodDays) : ""} onChange={(value) => updateNumberField("noticePeriodDays", value)} />
+          <Field label="Current CTC" id="cm-current-ctc" type="number" value={draft.currentCTC != null ? String(draft.currentCTC) : ""} onChange={(value) => updateNumberField("currentCTC", value)} />
+          <Field label="Expected CTC" id="cm-expected-ctc" type="number" value={draft.expectedCTC != null ? String(draft.expectedCTC) : ""} onChange={(value) => updateNumberField("expectedCTC", value)} />
           <div className="md:col-span-2 grid gap-2">
             <Label htmlFor="cm-summary">Professional Summary</Label>
             <Textarea id="cm-summary" className="min-h-28" value={draft.professionalSummary ?? ""} onChange={(event) => updateTextField("professionalSummary", event.target.value)} />
+          </div>
           </div>
         </div>
       ) : null}
@@ -328,25 +430,46 @@ export default function CandidateMemoryEditor() {
           <div className="grid gap-2">
             <div className="text-sm font-medium">Existing Answers</div>
             {screeningEntries.length === 0 ? <div className="text-sm text-muted-foreground">No answers stored yet.</div> : null}
-            {screeningEntries.map(([question, answer]) => (
-              <div key={question} className="rounded-lg border border-border bg-muted/20 p-3">
-                <div className="text-xs font-semibold text-muted-foreground">{question}</div>
-                <Textarea
-                  className="mt-2 min-h-20"
-                  value={answer}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    updateDraft((current) => ({
-                      ...current,
-                      screeningAnswers: {
-                        ...current.screeningAnswers,
-                        [question]: value,
-                      },
-                    }));
-                  }}
-                />
-              </div>
-            ))}
+            {screeningEntries.map(([question, answer]) => {
+              const meta = draft.screeningAnswerMeta?.[question];
+              const isVerified = meta?.verified === true;
+              return (
+                <div key={question} className="rounded-lg border border-border bg-muted/20 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-semibold text-muted-foreground">
+                      {question} ·{" "}
+                      <span className={isVerified ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}>
+                        {isVerified ? "Verified" : `Unverified (${meta?.source ?? "legacy"})`}
+                      </span>
+                    </div>
+                    <div className="flex gap-2">
+                      {!isVerified ? (
+                        <Button type="button" size="sm" variant="outline" onClick={() => void handleVerifyScreeningKey(question)} disabled={verifyFacts.isPending}>
+                          Verify
+                        </Button>
+                      ) : null}
+                      <Button type="button" size="sm" variant="destructive" onClick={() => void handleDeleteScreeningKey(question)} disabled={deleteScreeningAnswer.isPending}>
+                        Delete
+                      </Button>
+                    </div>
+                  </div>
+                  <Textarea
+                    className="mt-2 min-h-20"
+                    value={answer}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      updateDraft((current) => ({
+                        ...current,
+                        screeningAnswers: {
+                          ...current.screeningAnswers,
+                          [question]: value,
+                        },
+                      }));
+                    }}
+                  />
+                </div>
+              );
+            })}
           </div>
         </div>
       ) : null}
@@ -354,20 +477,41 @@ export default function CandidateMemoryEditor() {
       {activeTab === "Resume" ? (
         <div className="grid gap-3">
           <div className="grid gap-3 md:grid-cols-2">
-            <Field label="Resume Path" id="cm-resume-path" value={draft.resumePath ?? ""} onChange={(value) => updateTextField("resumePath", value)} />
-            <Field label="Resume File ID" id="cm-resume-file-id" value={draft.resumeFileId ?? ""} onChange={(value) => updateTextField("resumeFileId", value)} />
+            <div className="grid gap-2">
+              <Label htmlFor="cm-resume-file">Upload Resume (.pdf or .txt)</Label>
+              <Input
+                id="cm-resume-file"
+                type="file"
+                accept=".pdf,.txt"
+                onChange={(event) => {
+                  const file = event.target.files?.[0] ?? null;
+                  setSelectedResumeFile(file);
+                }}
+              />
+            </div>
             <Field label="Resume Version" id="cm-resume-version" value={draft.resumeVersion ?? ""} onChange={(value) => updateTextField("resumeVersion", value)} />
           </div>
+          {draft.resumeFileId ? (
+            <div className="text-xs text-muted-foreground">
+              Stored Resume File ID: <span className="font-mono">{draft.resumeFileId}</span> ·{" "}
+              {draft.factProvenance?.resumeVerified ? "Verified" : "Unverified"}
+              {!draft.factProvenance?.resumeVerified ? (
+                <Button type="button" size="sm" variant="outline" className="ml-2 h-6 px-2 text-xs" onClick={() => void handleVerifySection("resume")} disabled={verifyFacts.isPending}>
+                  Verify Resume
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
           <div className="grid gap-2">
             <Label htmlFor="cm-resume-text">Resume Text</Label>
             <Textarea id="cm-resume-text" className="min-h-56" value={draft.resumeText ?? ""} onChange={(event) => updateTextField("resumeText", event.target.value)} />
           </div>
           <div>
             <Button type="button" variant="outline" onClick={() => void handleImportResume()} disabled={importResume.isPending}>
-              {importResume.isPending ? "Importing..." : "Import Resume Into Candidate Memory"}
+              {importResume.isPending ? "Importing..." : selectedResumeFile ? "Upload & Import Resume" : "Import Resume Text"}
             </Button>
             <p className="mt-2 text-xs text-muted-foreground">
-              Path defaults to docs/Shubham_Suryawanshi_Resume.pdf. Import refreshes work history, skills, and screening keys from resume text (PDF uses the built-in text seed).
+              Upload a text-based PDF or TXT file (or paste resume text). Import only fills empty fields, never overwrites manual facts, and marks imported data unverified until you confirm it.
             </p>
           </div>
         </div>
@@ -421,23 +565,23 @@ function prettyJson(value: unknown) {
 
 function toPayload(candidate: CandidateMemory): UpdateCandidateMemoryInput {
   return {
-    fullName: candidate.fullName ?? undefined,
-    email: candidate.email ?? undefined,
-    phone: candidate.phone ?? undefined,
-    linkedinUrl: candidate.linkedinUrl ?? undefined,
-    githubUrl: candidate.githubUrl ?? undefined,
-    portfolioUrl: candidate.portfolioUrl ?? undefined,
-    location: candidate.location ?? undefined,
-    dateOfBirth: candidate.dateOfBirth ?? undefined,
-    currentCompany: candidate.currentCompany ?? undefined,
-    currentDesignation: candidate.currentDesignation ?? undefined,
-    totalExperienceMonths: candidate.totalExperienceMonths ?? undefined,
-    noticePeriodDays: candidate.noticePeriodDays ?? undefined,
-    currentCTC: candidate.currentCTC ?? undefined,
-    expectedCTC: candidate.expectedCTC ?? undefined,
+    fullName: candidate.fullName?.trim() || null,
+    email: candidate.email?.trim() || null,
+    phone: candidate.phone?.trim() || null,
+    linkedinUrl: candidate.linkedinUrl?.trim() || null,
+    githubUrl: candidate.githubUrl?.trim() || null,
+    portfolioUrl: candidate.portfolioUrl?.trim() || null,
+    location: candidate.location?.trim() || null,
+    dateOfBirth: candidate.dateOfBirth?.trim() || null,
+    currentCompany: candidate.currentCompany?.trim() || null,
+    currentDesignation: candidate.currentDesignation?.trim() || null,
+    totalExperienceMonths: candidate.totalExperienceMonths ?? null,
+    noticePeriodDays: candidate.noticePeriodDays ?? null,
+    currentCTC: candidate.currentCTC ?? null,
+    expectedCTC: candidate.expectedCTC ?? null,
     preferredLocations: candidate.preferredLocations,
     preferredRoles: candidate.preferredRoles,
-    professionalSummary: candidate.professionalSummary ?? undefined,
+    professionalSummary: candidate.professionalSummary?.trim() || null,
     backendSkills: candidate.backendSkills,
     frontendSkills: candidate.frontendSkills,
     databaseSkills: candidate.databaseSkills,
@@ -448,10 +592,9 @@ function toPayload(candidate: CandidateMemory): UpdateCandidateMemoryInput {
     workHistory: candidate.workHistory,
     education: candidate.education,
     achievements: candidate.achievements,
-    resumeFileId: candidate.resumeFileId ?? undefined,
-    resumePath: candidate.resumePath ?? undefined,
-    resumeText: candidate.resumeText ?? undefined,
-    resumeVersion: candidate.resumeVersion ?? undefined,
+    resumeFileId: candidate.resumeFileId?.trim() || null,
+    resumeText: candidate.resumeText?.trim() || null,
+    resumeVersion: candidate.resumeVersion?.trim() || null,
     screeningAnswers: candidate.screeningAnswers,
     allowRemote: candidate.allowRemote,
     allowHybrid: candidate.allowHybrid,

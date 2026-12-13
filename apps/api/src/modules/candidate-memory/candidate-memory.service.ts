@@ -1,14 +1,19 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { existsSync, readFileSync } from 'fs';
-import { isAbsolute, join, resolve } from 'path';
 import { Repository } from 'typeorm';
 import {
   ImportResumeDto,
   SaveScreeningAnswerDto,
   UpdateCandidateMemoryDto,
+  VerifyCandidateFactsDto,
 } from './candidate-memory.dto';
 import { CandidateMemoryEntity } from './candidate-memory.entity';
+import {
+  extractResumeTextFromBuffer,
+  resolveStoredResumePath,
+  saveUploadedResume,
+  validateResumeFile,
+} from './resume-storage.util';
 import {
   resolveQuestionBatch,
   upsertScreeningAnswer,
@@ -16,6 +21,13 @@ import {
 } from './screening-answer.engine';
 
 type JsonObject = Record<string, unknown>;
+
+export type UploadedResumeFile = {
+  originalname: string;
+  mimetype: string;
+  buffer: Buffer;
+  size: number;
+};
 
 @Injectable()
 export class CandidateMemoryService {
@@ -29,58 +41,136 @@ export class CandidateMemoryService {
     return this.toResponse(candidate);
   }
 
+  async resolveResumePathForCandidate(
+    overrideResumeFileId?: string | null,
+  ): Promise<{ resumeFileId: string; filePath: string } | null> {
+    const candidate = await this.ensureCandidate();
+    const fileId = (overrideResumeFileId ?? candidate.resumeFileId ?? '').trim();
+    if (!fileId) {
+      return null;
+    }
+
+    const filePath = resolveStoredResumePath(fileId);
+    if (!filePath) {
+      throw new BadRequestException(
+        `Resume file "${fileId}" could not be found in storage. Please upload your resume again.`,
+      );
+    }
+
+    return { resumeFileId: fileId, filePath };
+  }
+
   async updateCandidate(dto: UpdateCandidateMemoryDto) {
     const candidate = await this.ensureCandidate();
 
-    Object.assign(candidate, {
-      ...dto,
-      preferredLocations: normalizeStringList(
-        dto.preferredLocations ?? candidate.preferredLocations,
-      ),
-      preferredRoles: normalizeStringList(
-        dto.preferredRoles ?? candidate.preferredRoles,
-      ),
-      backendSkills: normalizeStringList(
-        dto.backendSkills ?? candidate.backendSkills,
-      ),
-      frontendSkills: normalizeStringList(
-        dto.frontendSkills ?? candidate.frontendSkills,
-      ),
-      databaseSkills: normalizeStringList(
-        dto.databaseSkills ?? candidate.databaseSkills,
-      ),
-      cloudSkills: normalizeStringList(
-        dto.cloudSkills ?? candidate.cloudSkills,
-      ),
-      devopsSkills: normalizeStringList(
-        dto.devopsSkills ?? candidate.devopsSkills,
-      ),
-      aiSkills: normalizeStringList(dto.aiSkills ?? candidate.aiSkills),
-      softSkills: normalizeStringList(dto.softSkills ?? candidate.softSkills),
-      workHistory: normalizeObjectList(
-        dto.workHistory ?? candidate.workHistory,
-      ),
-      education: normalizeObjectList(dto.education ?? candidate.education),
-      achievements: normalizeObjectList(
-        dto.achievements ?? candidate.achievements,
-      ),
-      screeningAnswers: normalizeAnswerBank(
-        dto.screeningAnswers ?? candidate.screeningAnswers,
-      ),
-      resumeText: cleanNullableText(dto.resumeText ?? candidate.resumeText),
-      resumeVersion: cleanNullableText(
-        dto.resumeVersion ?? candidate.resumeVersion,
-      ),
-      resumeFileId: cleanNullableText(
-        dto.resumeFileId ?? candidate.resumeFileId,
-      ),
-      resumePath: cleanNullableText(dto.resumePath ?? candidate.resumePath),
-      professionalSummary: cleanNullableText(
-        dto.professionalSummary ?? candidate.professionalSummary,
-      ),
-    });
+    if ('fullName' in dto) candidate.fullName = cleanNullableText(dto.fullName);
+    if ('email' in dto) candidate.email = cleanNullableText(dto.email);
+    if ('phone' in dto) candidate.phone = cleanNullableText(dto.phone);
+    if ('linkedinUrl' in dto) {
+      candidate.linkedinUrl = cleanNullableText(dto.linkedinUrl);
+    }
+    if ('githubUrl' in dto) {
+      candidate.githubUrl = cleanNullableText(dto.githubUrl);
+    }
+    if ('portfolioUrl' in dto) {
+      candidate.portfolioUrl = cleanNullableText(dto.portfolioUrl);
+    }
+    if ('location' in dto) candidate.location = cleanNullableText(dto.location);
+    if ('dateOfBirth' in dto) {
+      candidate.dateOfBirth = cleanNullableText(dto.dateOfBirth);
+    }
+    if ('currentCompany' in dto) {
+      candidate.currentCompany = cleanNullableText(dto.currentCompany);
+    }
+    if ('currentDesignation' in dto) {
+      candidate.currentDesignation = cleanNullableText(dto.currentDesignation);
+    }
+    if ('totalExperienceMonths' in dto) {
+      candidate.totalExperienceMonths =
+        dto.totalExperienceMonths == null ? null : dto.totalExperienceMonths;
+    }
+    if ('noticePeriodDays' in dto) {
+      candidate.noticePeriodDays =
+        dto.noticePeriodDays == null ? null : dto.noticePeriodDays;
+    }
+    if ('currentCTC' in dto) {
+      candidate.currentCTC = dto.currentCTC == null ? null : dto.currentCTC;
+    }
+    if ('expectedCTC' in dto) {
+      candidate.expectedCTC = dto.expectedCTC == null ? null : dto.expectedCTC;
+    }
+    if ('professionalSummary' in dto) {
+      candidate.professionalSummary = cleanNullableText(dto.professionalSummary);
+    }
+    if ('resumeFileId' in dto) {
+      candidate.resumeFileId = cleanNullableText(dto.resumeFileId);
+      if (!candidate.resumeFileId) {
+        candidate.resumePath = null;
+      }
+    }
+    if ('resumeText' in dto) {
+      candidate.resumeText = cleanNullableText(dto.resumeText);
+    }
+    if ('resumeVersion' in dto) {
+      candidate.resumeVersion = cleanNullableText(dto.resumeVersion);
+    }
 
-    if (dto.fullName || dto.email || dto.phone || dto.location) {
+    if (dto.preferredLocations !== undefined) {
+      candidate.preferredLocations = normalizeStringList(dto.preferredLocations);
+    }
+    if (dto.preferredRoles !== undefined) {
+      candidate.preferredRoles = normalizeStringList(dto.preferredRoles);
+    }
+    if (dto.backendSkills !== undefined) {
+      candidate.backendSkills = normalizeStringList(dto.backendSkills);
+    }
+    if (dto.frontendSkills !== undefined) {
+      candidate.frontendSkills = normalizeStringList(dto.frontendSkills);
+    }
+    if (dto.databaseSkills !== undefined) {
+      candidate.databaseSkills = normalizeStringList(dto.databaseSkills);
+    }
+    if (dto.cloudSkills !== undefined) {
+      candidate.cloudSkills = normalizeStringList(dto.cloudSkills);
+    }
+    if (dto.devopsSkills !== undefined) {
+      candidate.devopsSkills = normalizeStringList(dto.devopsSkills);
+    }
+    if (dto.aiSkills !== undefined) {
+      candidate.aiSkills = normalizeStringList(dto.aiSkills);
+    }
+    if (dto.softSkills !== undefined) {
+      candidate.softSkills = normalizeStringList(dto.softSkills);
+    }
+    if (dto.workHistory !== undefined) {
+      candidate.workHistory = normalizeObjectList(dto.workHistory);
+    }
+    if (dto.education !== undefined) {
+      candidate.education = normalizeObjectList(dto.education);
+    }
+    if (dto.achievements !== undefined) {
+      candidate.achievements = normalizeObjectList(dto.achievements);
+    }
+    if (dto.allowRemote !== undefined) candidate.allowRemote = dto.allowRemote;
+    if (dto.allowHybrid !== undefined) candidate.allowHybrid = dto.allowHybrid;
+    if (dto.allowRelocation !== undefined) {
+      candidate.allowRelocation = dto.allowRelocation;
+    }
+    if (dto.autoGenerateCoverLetter !== undefined) {
+      candidate.autoGenerateCoverLetter = dto.autoGenerateCoverLetter;
+    }
+    if (dto.autoGenerateRecruiterMessage !== undefined) {
+      candidate.autoGenerateRecruiterMessage = dto.autoGenerateRecruiterMessage;
+    }
+
+    if (
+      dto.fullName ||
+      dto.email ||
+      dto.phone ||
+      dto.location ||
+      dto.currentCompany ||
+      dto.currentDesignation
+    ) {
       candidate.factProvenance = {
         ...(candidate.factProvenance ?? {}),
         profileVerified: true,
@@ -110,21 +200,188 @@ export class CandidateMemoryService {
         relocationVerified: true,
       };
     }
-    if (dto.resumeText || dto.resumePath || dto.resumeVersion) {
+    if (dto.resumeText || dto.resumeVersion) {
       candidate.factProvenance = {
         ...(candidate.factProvenance ?? {}),
         resumeSource: 'user',
         resumeVerified: true,
       };
     }
-    if (dto.screeningAnswers) {
-      const meta = { ...(candidate.screeningAnswerMeta ?? {}) };
-      for (const key of Object.keys(candidate.screeningAnswers ?? {})) {
-        meta[key] = {
-          source: 'user',
-          verified: true,
-          updatedAt: new Date().toISOString(),
+
+    if (dto.screeningAnswers !== undefined) {
+      const normalizedBank = normalizeAnswerBank(dto.screeningAnswers);
+      const prevBank = candidate.screeningAnswers ?? {};
+      const prevMeta = candidate.screeningAnswerMeta ?? {};
+      const nextMeta: CandidateMemoryEntity['screeningAnswerMeta'] = {};
+      const now = new Date().toISOString();
+
+      for (const [key, value] of Object.entries(normalizedBank)) {
+        if (!value) {
+          continue;
+        }
+        const changed = prevBank[key] !== value;
+        if (changed || !prevMeta[key]) {
+          nextMeta[key] = {
+            source: 'user',
+            verified: true,
+            updatedAt: now,
+          };
+        } else {
+          nextMeta[key] = prevMeta[key];
+        }
+      }
+
+      candidate.screeningAnswers = normalizedBank;
+      candidate.screeningAnswerMeta = nextMeta;
+    }
+
+    const saved = await this.candidateMemoryRepository.save(candidate);
+    return this.toResponse(saved);
+  }
+
+  async importResume(
+    dto: ImportResumeDto = {},
+    file?: UploadedResumeFile,
+  ) {
+    const candidate = await this.ensureCandidate();
+
+    let extractedText = '';
+    let storedFile: { resumeFileId: string; filePath: string; originalName: string } | null = null;
+
+    if (file) {
+      const validated = validateResumeFile(file);
+      storedFile = saveUploadedResume({
+        originalname: validated.originalName,
+        buffer: validated.buffer,
+      });
+
+      try {
+        const extracted = await extractResumeTextFromBuffer(
+          validated.buffer,
+          validated.extension,
+        );
+        if (extracted.isScannedOrEmpty) {
+          candidate.resumeFileId = storedFile.resumeFileId;
+          candidate.resumePath = storedFile.filePath;
+          candidate.resumeVersion =
+            dto.resumeVersion?.trim() || storedFile.originalName;
+          candidate.factProvenance = {
+            ...(candidate.factProvenance ?? {}),
+            resumeSource: 'import',
+            resumeVerified: false,
+          };
+          const savedIncomplete =
+            await this.candidateMemoryRepository.save(candidate);
+          return {
+            ...this.toResponse(savedIncomplete),
+            importStatus: 'incomplete' as const,
+            importWarning:
+              'Resume file was saved, but no extractable text was found (it may be a scanned or image-only PDF). Paste text or upload a text-based PDF/TXT file.',
+          };
+        }
+        extractedText = extracted.text;
+      } catch (error) {
+        candidate.resumeFileId = storedFile.resumeFileId;
+        candidate.resumePath = storedFile.filePath;
+        candidate.resumeVersion =
+          dto.resumeVersion?.trim() || storedFile.originalName;
+        candidate.factProvenance = {
+          ...(candidate.factProvenance ?? {}),
+          resumeSource: 'import',
+          resumeVerified: false,
         };
+        await this.candidateMemoryRepository.save(candidate);
+        throw new BadRequestException(
+          `Failed to extract text from uploaded resume: ${
+            error instanceof Error ? error.message : 'unreadable file'
+          }. No fallback resume was loaded.`,
+        );
+      }
+    } else if (dto.resumeText?.trim()) {
+      extractedText = dto.resumeText.trim();
+    } else {
+      throw new BadRequestException(
+        'Provide a resume file (.pdf or .txt) or non-empty resumeText to import.',
+      );
+    }
+
+    const imported = extractFromResume(extractedText);
+
+    // Never overwrite manually entered facts; only populate empty fields.
+    if (!candidate.professionalSummary && imported.professionalSummary) {
+      candidate.professionalSummary = imported.professionalSummary;
+    }
+    if (!candidate.backendSkills?.length && imported.backendSkills.length) {
+      candidate.backendSkills = imported.backendSkills;
+    }
+    if (!candidate.frontendSkills?.length && imported.frontendSkills.length) {
+      candidate.frontendSkills = imported.frontendSkills;
+    }
+    if (!candidate.databaseSkills?.length && imported.databaseSkills.length) {
+      candidate.databaseSkills = imported.databaseSkills;
+    }
+    if (!candidate.cloudSkills?.length && imported.cloudSkills.length) {
+      candidate.cloudSkills = imported.cloudSkills;
+    }
+    if (!candidate.devopsSkills?.length && imported.devopsSkills.length) {
+      candidate.devopsSkills = imported.devopsSkills;
+    }
+    if (!candidate.aiSkills?.length && imported.aiSkills.length) {
+      candidate.aiSkills = imported.aiSkills;
+    }
+    if (!candidate.achievements?.length && imported.achievements.length) {
+      candidate.achievements = imported.achievements;
+    }
+
+    candidate.resumeText = extractedText;
+    if (storedFile) {
+      candidate.resumeFileId = storedFile.resumeFileId;
+      candidate.resumePath = storedFile.filePath;
+    }
+    candidate.resumeVersion =
+      dto.resumeVersion?.trim() ||
+      storedFile?.originalName ||
+      `resume-import-${new Date().toISOString().slice(0, 10)}`;
+
+    candidate.factProvenance = {
+      ...(candidate.factProvenance ?? {}),
+      resumeSource: 'import',
+      resumeVerified: false,
+    };
+
+    const saved = await this.candidateMemoryRepository.save(candidate);
+    return {
+      ...this.toResponse(saved),
+      importStatus: 'completed' as const,
+      importWarning: null,
+    };
+  }
+
+  async verifyFacts(dto: VerifyCandidateFactsDto) {
+    const candidate = await this.ensureCandidate();
+    const provenance = { ...(candidate.factProvenance ?? {}) };
+
+    for (const section of dto.sections ?? []) {
+      if (section === 'profile') provenance.profileVerified = true;
+      if (section === 'compensation') provenance.compensationVerified = true;
+      if (section === 'notice') provenance.noticeVerified = true;
+      if (section === 'experience') provenance.experienceVerified = true;
+      if (section === 'relocation') provenance.relocationVerified = true;
+      if (section === 'resume') provenance.resumeVerified = true;
+    }
+    candidate.factProvenance = provenance;
+
+    if (dto.screeningKeys?.length) {
+      const meta = { ...(candidate.screeningAnswerMeta ?? {}) };
+      const now = new Date().toISOString();
+      for (const key of dto.screeningKeys) {
+        if (key in (candidate.screeningAnswers ?? {})) {
+          meta[key] = {
+            source: 'user',
+            verified: true,
+            updatedAt: now,
+          };
+        }
       }
       candidate.screeningAnswerMeta = meta;
     }
@@ -133,53 +390,15 @@ export class CandidateMemoryService {
     return this.toResponse(saved);
   }
 
-  async importResume(dto: ImportResumeDto = {}) {
+  async deleteScreeningAnswer(question: string) {
     const candidate = await this.ensureCandidate();
-    const resumePath =
-      cleanNullableText(dto.resumePath) ||
-      cleanNullableText(candidate.resumePath) ||
-      DEFAULT_RESUME_PATH;
-
-    const fromDisk = readResumeTextFromPath(resumePath);
-    const providedText = dto.resumeText?.trim() || fromDisk || '';
-    const resumeText = providedText || candidate.resumeText || CURRENT_RESUME_TEXT;
-    const resumeVerified = Boolean(providedText);
-    const imported = extractFromResume(resumeText);
-
-    if (imported.professionalSummary) {
-      candidate.professionalSummary = imported.professionalSummary;
-    }
-    if (imported.backendSkills?.length) candidate.backendSkills = imported.backendSkills;
-    if (imported.frontendSkills?.length) candidate.frontendSkills = imported.frontendSkills;
-    if (imported.databaseSkills?.length) candidate.databaseSkills = imported.databaseSkills;
-    if (imported.cloudSkills?.length) candidate.cloudSkills = imported.cloudSkills;
-    if (imported.devopsSkills?.length) candidate.devopsSkills = imported.devopsSkills;
-    if (imported.aiSkills?.length) candidate.aiSkills = imported.aiSkills;
-    candidate.resumeText = resumeText;
-    candidate.resumePath = resumePath;
-    candidate.resumeVersion =
-      dto.resumeVersion?.trim() ||
-      `resume-import-${new Date().toISOString().slice(0, 10)}`;
-    candidate.screeningAnswers = mergeScreeningAnswers(
-      candidate.screeningAnswers ?? {},
-      imported.screeningAnswers ?? {},
-    );
-    const importedMeta = { ...(candidate.screeningAnswerMeta ?? {}) };
-    for (const key of Object.keys(imported.screeningAnswers ?? {})) {
-      if (importedMeta[key]?.verified) continue;
-      importedMeta[key] = {
-        source: 'import',
-        verified: false,
-        updatedAt: new Date().toISOString(),
-      };
-    }
-    candidate.screeningAnswerMeta = importedMeta;
-    candidate.factProvenance = {
-      ...(candidate.factProvenance ?? {}),
-      resumeSource: resumeVerified ? 'import' : 'bundled-default',
-      resumeVerified,
-    };
-
+    const key = normalizeQuestion(question);
+    const nextBank = { ...(candidate.screeningAnswers ?? {}) };
+    const nextMeta = { ...(candidate.screeningAnswerMeta ?? {}) };
+    delete nextBank[key];
+    delete nextMeta[key];
+    candidate.screeningAnswers = nextBank;
+    candidate.screeningAnswerMeta = nextMeta;
     const saved = await this.candidateMemoryRepository.save(candidate);
     return this.toResponse(saved);
   }
@@ -249,23 +468,23 @@ export class CandidateMemoryService {
   async getSkillSummary() {
     const candidate = await this.ensureCandidate();
     const buckets = [
-      ...candidate.backendSkills,
-      ...candidate.frontendSkills,
-      ...candidate.databaseSkills,
-      ...candidate.cloudSkills,
-      ...candidate.devopsSkills,
-      ...candidate.aiSkills,
-      ...candidate.softSkills,
+      ...(candidate.backendSkills ?? []),
+      ...(candidate.frontendSkills ?? []),
+      ...(candidate.databaseSkills ?? []),
+      ...(candidate.cloudSkills ?? []),
+      ...(candidate.devopsSkills ?? []),
+      ...(candidate.aiSkills ?? []),
+      ...(candidate.softSkills ?? []),
     ];
 
     return {
-      backend: candidate.backendSkills,
-      frontend: candidate.frontendSkills,
-      database: candidate.databaseSkills,
-      cloud: candidate.cloudSkills,
-      devops: candidate.devopsSkills,
-      ai: candidate.aiSkills,
-      soft: candidate.softSkills,
+      backend: candidate.backendSkills ?? [],
+      frontend: candidate.frontendSkills ?? [],
+      database: candidate.databaseSkills ?? [],
+      cloud: candidate.cloudSkills ?? [],
+      devops: candidate.devopsSkills ?? [],
+      ai: candidate.aiSkills ?? [],
+      soft: candidate.softSkills ?? [],
       allSkills: [...new Set(buckets)],
     };
   }
@@ -286,9 +505,19 @@ export class CandidateMemoryService {
     }
   }
 
-  private async searchScreeningFullText(questions: string[], candidateId: string) {
+  private async searchScreeningFullText(
+    questions: string[],
+    candidateId: string,
+  ) {
     const usable = questions.map((question) => question.trim()).filter(Boolean);
-    if (!usable.length) return [] as Array<{ question: string; key: string; answer: string; rank: number }>;
+    if (!usable.length) {
+      return [] as Array<{
+        question: string;
+        key: string;
+        answer: string;
+        rank: number;
+      }>;
+    }
     try {
       return (await this.candidateMemoryRepository.query(
         `SELECT q.question, e.key, e.value AS answer,
@@ -300,9 +529,19 @@ export class CandidateMemoryService {
          ORDER BY rank DESC
          LIMIT 50`,
         [usable, candidateId],
-      )) as Array<{ question: string; key: string; answer: string; rank: number }>;
+      )) as Array<{
+        question: string;
+        key: string;
+        answer: string;
+        rank: number;
+      }>;
     } catch {
-      return [] as Array<{ question: string; key: string; answer: string; rank: number }>;
+      return [] as Array<{
+        question: string;
+        key: string;
+        answer: string;
+        rank: number;
+      }>;
     }
   }
 
@@ -320,21 +559,57 @@ export class CandidateMemoryService {
       return existing;
     }
 
-    const seed = this.candidateMemoryRepository.create({
-      ...DEFAULT_CANDIDATE_MEMORY,
-      screeningAnswerMeta: seedAnswerMeta(DEFAULT_SCREENING_ANSWERS),
+    const emptyRecord = this.candidateMemoryRepository.create({
+      fullName: null,
+      email: null,
+      phone: null,
+      linkedinUrl: null,
+      githubUrl: null,
+      portfolioUrl: null,
+      location: null,
+      dateOfBirth: null,
+      currentCompany: null,
+      currentDesignation: null,
+      totalExperienceMonths: null,
+      noticePeriodDays: null,
+      currentCTC: null,
+      expectedCTC: null,
+      preferredLocations: [],
+      preferredRoles: [],
+      professionalSummary: null,
+      backendSkills: [],
+      frontendSkills: [],
+      databaseSkills: [],
+      cloudSkills: [],
+      devopsSkills: [],
+      aiSkills: [],
+      softSkills: [],
+      workHistory: [],
+      education: [],
+      achievements: [],
+      resumeFileId: null,
+      resumePath: null,
+      resumeText: null,
+      resumeVersion: null,
+      screeningAnswers: {},
+      screeningAnswerMeta: {},
       factProvenance: {
-        seeded: true,
+        seeded: false,
         profileVerified: false,
         compensationVerified: false,
         noticeVerified: false,
         experienceVerified: false,
         relocationVerified: false,
-        resumeSource: 'bundled-default',
+        resumeSource: null,
         resumeVerified: false,
       },
+      allowRemote: true,
+      allowHybrid: true,
+      allowRelocation: true,
+      autoGenerateCoverLetter: true,
+      autoGenerateRecruiterMessage: true,
     });
-    return this.candidateMemoryRepository.save(seed);
+    return this.candidateMemoryRepository.save(emptyRecord);
   }
 
   private toResponse(candidate: CandidateMemoryEntity) {
@@ -368,7 +643,6 @@ export class CandidateMemoryService {
       education: candidate.education ?? [],
       achievements: candidate.achievements ?? [],
       resumeFileId: candidate.resumeFileId ?? null,
-      resumePath: candidate.resumePath ?? null,
       resumeText: candidate.resumeText ?? null,
       resumeVersion: candidate.resumeVersion ?? null,
       screeningAnswers: candidate.screeningAnswers ?? {},
@@ -426,87 +700,13 @@ function normalizeQuestion(value: string) {
   return value.trim();
 }
 
-function cleanNullableText(value?: string | null) {
-  if (!value) {
-    return undefined;
+function cleanNullableText(value?: string | null): string | null {
+  if (value == null) {
+    return null;
   }
 
   const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
-const DEFAULT_RESUME_PATH = 'docs/Shubham_Suryawanshi_Resume.pdf';
-
-/**
- * Prefer existing non-empty answers; never overwrite a filled answer with "".
- * Empty existing values do not wipe non-empty defaults.
- */
-function seedAnswerMeta(answers: Record<string, string>) {
-  const meta: CandidateMemoryEntity['screeningAnswerMeta'] = {};
-  for (const key of Object.keys(answers)) {
-    meta[key] = { source: 'seed', verified: false };
-  }
-  return meta;
-}
-
-function mergeScreeningAnswers(
-  existing: Record<string, string>,
-  imported: Record<string, string>,
-): Record<string, string> {
-  const merged: Record<string, string> = {};
-
-  for (const [key, value] of Object.entries(existing)) {
-    const normalizedKey = normalizeQuestion(key);
-    if (!normalizedKey) continue;
-    const next = String(value ?? '').trim();
-    if (next) {
-      merged[normalizedKey] = next;
-    } else if (!(normalizedKey in merged)) {
-      merged[normalizedKey] = '';
-    }
-  }
-
-  for (const [key, value] of Object.entries(imported)) {
-    const normalizedKey = normalizeQuestion(key);
-    if (!normalizedKey) continue;
-    const next = String(value ?? '').trim();
-    const prev = String(merged[normalizedKey] ?? '').trim();
-    if (!prev && next) {
-      merged[normalizedKey] = next;
-    } else if (!(normalizedKey in merged)) {
-      merged[normalizedKey] = next;
-    }
-  }
-
-  return merged;
-}
-
-function resolveResumePath(resumePath: string): string {
-  if (isAbsolute(resumePath)) {
-    return resumePath;
-  }
-  return resolve(join(process.cwd(), resumePath));
-}
-
-/**
- * Read plain-text resumes from disk. PDF paths fall back to CURRENT_RESUME_TEXT
- * (no PDF parser dependency in this pass).
- */
-function readResumeTextFromPath(resumePath: string): string | null {
-  const lower = resumePath.toLowerCase();
-  if (lower.endsWith('.pdf')) {
-    return null;
-  }
-  try {
-    const absolute = resolveResumePath(resumePath);
-    if (!existsSync(absolute)) {
-      return null;
-    }
-    const text = readFileSync(absolute, 'utf8').trim();
-    return text.length > 0 ? text : null;
-  } catch {
-    return null;
-  }
+  return trimmed.length > 0 ? trimmed : null;
 }
 
 function extractFromResume(resumeText: string) {
@@ -531,22 +731,14 @@ function extractFromResume(resumeText: string) {
   const devopsAi = extractSkillBucket(skills, 'DevOps & AI');
 
   const databaseSkills = dataSystems.filter((skill) =>
-    ['PostgreSQL', 'MongoDB', 'Elasticsearch'].includes(skill),
+    ['PostgreSQL', 'MongoDB', 'Elasticsearch', 'MySQL', 'Redis'].includes(skill),
   );
   const devopsSkills = devopsAi.filter((skill) =>
-    ['Docker', 'Kubernetes', 'CI/CD', 'Linux'].includes(skill),
+    ['Docker', 'Kubernetes', 'CI/CD', 'Linux', 'Terraform'].includes(skill),
   );
   const aiSkills = devopsAi.filter((skill) =>
-    ['OpenAI', 'HuggingFace', 'RAG'].includes(skill),
+    ['OpenAI', 'HuggingFace', 'RAG', 'PyTorch', 'LangChain'].includes(skill),
   );
-
-  const screeningAnswers: Record<string, string> = {};
-  if (devopsSkills.some((skill) => /docker/i.test(skill))) {
-    screeningAnswers['Docker experience'] = 'Yes';
-  }
-  if (devopsSkills.some((skill) => /kubernetes/i.test(skill))) {
-    screeningAnswers['Kubernetes experience'] = 'Yes';
-  }
 
   return {
     professionalSummary: summary || undefined,
@@ -561,7 +753,6 @@ function extractFromResume(resumeText: string) {
     achievements: achievements.length
       ? achievements.map((value) => ({ highlight: value }))
       : [],
-    screeningAnswers,
   };
 }
 
@@ -599,174 +790,3 @@ function extractSkillBucket(skillsSection: string, bucket: string) {
     .map((value) => value.trim())
     .filter(Boolean);
 }
-
-const CURRENT_RESUME_TEXT = `SHUBHAM SURYAWANSHI
-Senior Software Engineer
-Pune, India | suryashubham52@gmail.com | +91 8793344560
-linkedin.com/in/suryashubham52
-
-SUMMARY
-Senior Software Engineer with ~6 years of experience building backend systems, automation platforms, and data pipelines. Reduced manual effort by 60%+, improved system performance by up to 40%, and cut onboarding time by ~50%. Comfortable owning systems end-to-end and delivering reliable solutions across teams.
-
-PROFESSIONAL EXPERIENCE
-HEXAWARE TECHNOLOGIES, Pune, India
-Senior Software Engineer, Dec 2023 - Present
-- Built Meta Ops (CI Management) module, reducing manual BAU effort by 60%+ across multiple client environments
-- Developed automation platform to onboard tenants into a multi-tenant system, reducing setup time by ~50%
-- Built AI-based knowledge pipeline, reducing knowledge readiness from 2-3 days to <4 hours
-- Improved API performance and DB queries, reducing response time by up to 40%
-- Implemented monitoring for data pipelines, reducing troubleshooting effort by 60%+
-
-RELIANCE NIPPON LIFE INSURANCE, Mumbai, India
-Senior Software Engineer, Dec 2021 - Nov 2023
-- Built PIVC liveness detection system, automating selfie verification and improving accuracy while reducing manual effort
-- Developed video KYC platform for real-time verification with automated capture and secure data handling
-- Built document verification system with DigiLocker integration, improving onboarding turnaround time
-- Developed SQL -> MongoDB migration APIs, improving scalability and system performance
-- Optimized backend services and dashboards, improving response time and enabling real-time business insights
-
-LOGYANA SOLUTIONS, Pune, India
-Senior Full Stack Developer, Sep 2019 - Sep 2021
-- Led development of multiple applications across e-commerce, education, and internal tools
-- Built subscription-based e-commerce platform handling daily and monthly workflows
-- Developed online learning platform with video hosting and live sessions
-- Built billing system with offline support and WhatsApp integration, improving operations
-
-SKILLS
-Backend: Node.js, TypeScript, NestJS, Express.js
-Frontend: React.js, Next.js
-Data & Systems: PostgreSQL, MongoDB, Elasticsearch, Microservices, System Design
-DevOps & AI: Docker, Kubernetes, CI/CD, Linux, OpenAI, HuggingFace, RAG
-
-EDUCATION
-FERGUSSON COLLEGE (AUTONOMOUS), Pune, India
-Bachelor of Science in Computer Science, 2017 - 2021`;
-
-/** Common application questions — seeded from user profile answers. */
-const DEFAULT_SCREENING_ANSWERS: Record<string, string> = {
-  'Current CTC': '14.5 LPA',
-  'Expected CTC': '28 LPA',
-  'Notice Period': '30 days',
-  'Serving notice?': 'No — not serving yet',
-  'Last working day': '',
-  'Immediate joiner?': 'No',
-  'Reason for switch':
-    'Looking for high-impact backend and platform engineering opportunities with stronger ownership.',
-  'Willing to relocate?': 'Open to relocation for the right role',
-  'Preferred location': 'Pune, Bangalore, Mumbai, Remote',
-  'Hybrid/Remote preference': 'Open to remote and hybrid',
-  'Open to contract?': 'No',
-  'Highest education': 'Bachelor of Science in Computer Science',
-  'Graduation year': '2021',
-  'Total experience': '6',
-  'AWS experience': '',
-  'Docker experience': 'Yes — production',
-  'Kubernetes experience': 'Yes — production',
-  'Remote preference': 'Open to remote and hybrid roles',
-  Relocation: 'Open to relocation for the right role',
-  Visa: '',
-  Passport: '',
-  'Restrictive covenants': 'No',
-  Litigation: 'No',
-};
-
-const DEFAULT_CANDIDATE_MEMORY: Partial<CandidateMemoryEntity> = {
-  fullName: 'Shubham Suryawanshi',
-  email: 'suryashubham52@gmail.com',
-  phone: '+91 8793344560',
-  linkedinUrl: 'https://linkedin.com/in/suryashubham52',
-  githubUrl: undefined,
-  portfolioUrl: undefined,
-  location: 'Pune, India',
-  currentCompany: 'Hexaware Technologies',
-  currentDesignation: 'Senior Software Engineer',
-  totalExperienceMonths: 72,
-  noticePeriodDays: 30,
-  currentCTC: 14.5,
-  expectedCTC: 28,
-  preferredLocations: ['Pune', 'Bangalore', 'Mumbai', 'Remote'],
-  preferredRoles: [
-    'Senior Software Engineer',
-    'Backend Engineer',
-    'Full Stack Developer',
-  ],
-  professionalSummary:
-    'Senior Software Engineer with around 6 years of experience building backend systems, automation platforms, and data pipelines. Reduced manual effort by 60%+, improved system performance by up to 40%, and cut onboarding time by around 50%. Comfortable owning systems end-to-end and delivering reliable solutions across teams.',
-  backendSkills: ['Node.js', 'TypeScript', 'NestJS', 'Express.js'],
-  frontendSkills: ['React.js', 'Next.js'],
-  databaseSkills: ['PostgreSQL', 'MongoDB', 'Elasticsearch'],
-  cloudSkills: [],
-  devopsSkills: ['Docker', 'Kubernetes', 'CI/CD', 'Linux'],
-  aiSkills: ['OpenAI', 'HuggingFace', 'RAG'],
-  softSkills: ['Ownership', 'Communication', 'Collaboration'],
-  workHistory: [
-    {
-      company: 'Hexaware Technologies',
-      location: 'Pune, India',
-      designation: 'Senior Software Engineer',
-      start: '2023-12',
-      end: 'Present',
-      highlights: [
-        'Built Meta Ops (CI Management) module, reducing manual BAU effort by 60%+ across multiple client environments.',
-        'Developed automation platform to onboard tenants into a multi-tenant system, reducing setup time by around 50%.',
-        'Built AI-based knowledge pipeline, reducing knowledge readiness from 2-3 days to under 4 hours.',
-      ],
-    },
-    {
-      company: 'Reliance Nippon Life Insurance',
-      location: 'Mumbai, India',
-      designation: 'Senior Software Engineer',
-      start: '2021-12',
-      end: '2023-11',
-      highlights: [
-        'Built PIVC liveness detection and video KYC systems for real-time verification flows.',
-        'Developed SQL to MongoDB migration APIs to improve scalability and system performance.',
-      ],
-    },
-    {
-      company: 'Logyana Solutions',
-      location: 'Pune, India',
-      designation: 'Senior Full Stack Developer',
-      start: '2019-09',
-      end: '2021-09',
-      highlights: [
-        'Led development of multiple applications across e-commerce, education, and internal tools.',
-      ],
-    },
-  ],
-  education: [
-    {
-      institution: 'Fergusson College (Autonomous)',
-      degree: 'Bachelor of Science in Computer Science',
-      start: '2017',
-      end: '2021',
-      location: 'Pune, India',
-    },
-  ],
-  achievements: [
-    {
-      metric: '60%+',
-      impact: 'Reduced manual BAU effort via Meta Ops CI management module.',
-    },
-    {
-      metric: 'around 50%',
-      impact:
-        'Reduced tenant setup/onboarding time through automation platform.',
-    },
-    {
-      metric: 'up to 40%',
-      impact:
-        'Improved API response time with database and backend optimizations.',
-    },
-  ],
-  resumeFileId: undefined,
-  resumePath: DEFAULT_RESUME_PATH,
-  resumeText: CURRENT_RESUME_TEXT,
-  resumeVersion: 'resume-initial-migration',
-  screeningAnswers: { ...DEFAULT_SCREENING_ANSWERS },
-  allowRemote: true,
-  allowHybrid: true,
-  allowRelocation: true,
-  autoGenerateCoverLetter: true,
-  autoGenerateRecruiterMessage: true,
-};

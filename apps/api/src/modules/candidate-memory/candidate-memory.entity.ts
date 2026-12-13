@@ -13,47 +13,47 @@ export class CandidateMemoryEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ nullable: true })
-  fullName?: string;
+  @Column({ type: 'varchar', nullable: true })
+  fullName?: string | null;
 
-  @Column({ nullable: true })
-  email?: string;
+  @Column({ type: 'varchar', nullable: true })
+  email?: string | null;
 
-  @Column({ nullable: true })
-  phone?: string;
+  @Column({ type: 'varchar', nullable: true })
+  phone?: string | null;
 
-  @Column({ nullable: true })
-  linkedinUrl?: string;
+  @Column({ type: 'varchar', nullable: true })
+  linkedinUrl?: string | null;
 
-  @Column({ nullable: true })
-  githubUrl?: string;
+  @Column({ type: 'varchar', nullable: true })
+  githubUrl?: string | null;
 
-  @Column({ nullable: true })
-  portfolioUrl?: string;
+  @Column({ type: 'varchar', nullable: true })
+  portfolioUrl?: string | null;
 
-  @Column({ nullable: true })
-  location?: string;
+  @Column({ type: 'varchar', nullable: true })
+  location?: string | null;
 
   @Column({ type: 'date', nullable: true })
-  dateOfBirth?: string;
+  dateOfBirth?: string | null;
 
-  @Column({ nullable: true })
-  currentCompany?: string;
+  @Column({ type: 'varchar', nullable: true })
+  currentCompany?: string | null;
 
-  @Column({ nullable: true })
-  currentDesignation?: string;
-
-  @Column({ type: 'int', nullable: true })
-  totalExperienceMonths?: number;
+  @Column({ type: 'varchar', nullable: true })
+  currentDesignation?: string | null;
 
   @Column({ type: 'int', nullable: true })
-  noticePeriodDays?: number;
+  totalExperienceMonths?: number | null;
+
+  @Column({ type: 'int', nullable: true })
+  noticePeriodDays?: number | null;
 
   @Column({ type: 'float', nullable: true })
-  currentCTC?: number;
+  currentCTC?: number | null;
 
   @Column({ type: 'float', nullable: true })
-  expectedCTC?: number;
+  expectedCTC?: number | null;
 
   @Column({ type: 'jsonb', default: [] })
   preferredLocations: string[];
@@ -62,7 +62,7 @@ export class CandidateMemoryEntity {
   preferredRoles: string[];
 
   @Column({ type: 'text', nullable: true })
-  professionalSummary?: string;
+  professionalSummary?: string | null;
 
   @Column({ type: 'jsonb', default: [] })
   backendSkills: string[];
@@ -94,18 +94,18 @@ export class CandidateMemoryEntity {
   @Column({ type: 'jsonb', default: [] })
   achievements: JsonObject[];
 
-  @Column({ nullable: true })
-  resumeFileId?: string;
+  @Column({ type: 'varchar', nullable: true })
+  resumeFileId?: string | null;
 
-  /** Repo-relative or absolute path to the source resume file (e.g. PDF). */
-  @Column({ nullable: true })
-  resumePath?: string;
+  /** Internal storage path to the uploaded resume file. */
+  @Column({ type: 'varchar', nullable: true })
+  resumePath?: string | null;
 
   @Column({ type: 'text', nullable: true })
-  resumeText?: string;
+  resumeText?: string | null;
 
-  @Column({ nullable: true })
-  resumeVersion?: string;
+  @Column({ type: 'varchar', nullable: true })
+  resumeVersion?: string | null;
 
   @Column({ type: 'jsonb', default: {} })
   screeningAnswers: Record<string, string>;

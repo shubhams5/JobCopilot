@@ -3,71 +3,90 @@ import {
   IsBoolean,
   IsDateString,
   IsEmail,
+  IsIn,
   IsNumber,
   IsObject,
   IsOptional,
   IsString,
   IsUrl,
+  ValidateIf,
 } from 'class-validator';
 
 type JsonObject = Record<string, unknown>;
 
+const isPresentValue = (_obj: unknown, value: unknown) =>
+  value !== undefined && value !== null && value !== '';
+
 export class UpdateCandidateMemoryDto {
   @IsOptional()
+  @ValidateIf(isPresentValue)
   @IsString()
-  fullName?: string;
+  fullName?: string | null;
 
   @IsOptional()
+  @ValidateIf(isPresentValue)
   @IsEmail()
-  email?: string;
+  email?: string | null;
 
   @IsOptional()
+  @ValidateIf(isPresentValue)
   @IsString()
-  phone?: string;
+  phone?: string | null;
 
   @IsOptional()
+  @ValidateIf(isPresentValue)
   @IsUrl()
-  linkedinUrl?: string;
+  linkedinUrl?: string | null;
 
   @IsOptional()
+  @ValidateIf(isPresentValue)
   @IsUrl()
-  githubUrl?: string;
+  githubUrl?: string | null;
 
   @IsOptional()
+  @ValidateIf(isPresentValue)
   @IsUrl()
-  portfolioUrl?: string;
+  portfolioUrl?: string | null;
 
   @IsOptional()
+  @ValidateIf(isPresentValue)
   @IsString()
-  location?: string;
+  location?: string | null;
 
   @IsOptional()
+  @ValidateIf(isPresentValue)
   @IsDateString()
-  dateOfBirth?: string;
+  dateOfBirth?: string | null;
 
   @IsOptional()
+  @ValidateIf(isPresentValue)
   @IsString()
-  currentCompany?: string;
+  currentCompany?: string | null;
 
   @IsOptional()
+  @ValidateIf(isPresentValue)
   @IsString()
-  currentDesignation?: string;
+  currentDesignation?: string | null;
 
   @IsOptional()
+  @ValidateIf(isPresentValue)
   @IsNumber()
-  totalExperienceMonths?: number;
+  totalExperienceMonths?: number | null;
 
   @IsOptional()
+  @ValidateIf(isPresentValue)
   @IsNumber()
-  noticePeriodDays?: number;
+  noticePeriodDays?: number | null;
 
   @IsOptional()
+  @ValidateIf(isPresentValue)
   @IsNumber()
-  currentCTC?: number;
+  currentCTC?: number | null;
 
   @IsOptional()
+  @ValidateIf(isPresentValue)
   @IsNumber()
-  expectedCTC?: number;
+  expectedCTC?: number | null;
 
   @IsOptional()
   @IsArray()
@@ -80,8 +99,9 @@ export class UpdateCandidateMemoryDto {
   preferredRoles?: string[];
 
   @IsOptional()
+  @ValidateIf(isPresentValue)
   @IsString()
-  professionalSummary?: string;
+  professionalSummary?: string | null;
 
   @IsOptional()
   @IsArray()
@@ -131,20 +151,19 @@ export class UpdateCandidateMemoryDto {
   achievements?: JsonObject[];
 
   @IsOptional()
+  @ValidateIf(isPresentValue)
   @IsString()
-  resumeFileId?: string;
+  resumeFileId?: string | null;
 
   @IsOptional()
+  @ValidateIf(isPresentValue)
   @IsString()
-  resumePath?: string;
+  resumeText?: string | null;
 
   @IsOptional()
+  @ValidateIf(isPresentValue)
   @IsString()
-  resumeText?: string;
-
-  @IsOptional()
-  @IsString()
-  resumeVersion?: string;
+  resumeVersion?: string | null;
 
   @IsOptional()
   @IsObject()
@@ -178,10 +197,6 @@ export class ImportResumeDto {
 
   @IsOptional()
   @IsString()
-  resumePath?: string;
-
-  @IsOptional()
-  @IsString()
   resumeVersion?: string;
 }
 
@@ -195,4 +210,26 @@ export class SaveScreeningAnswerDto {
   @IsOptional()
   @IsBoolean()
   overwrite?: boolean;
+}
+
+export class VerifyCandidateFactsDto {
+  @IsOptional()
+  @IsArray()
+  @IsIn(
+    ['profile', 'compensation', 'notice', 'experience', 'relocation', 'resume'],
+    { each: true },
+  )
+  sections?: Array<
+    'profile' | 'compensation' | 'notice' | 'experience' | 'relocation' | 'resume'
+  >;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  screeningKeys?: string[];
+}
+
+export class DeleteScreeningAnswerDto {
+  @IsString()
+  question: string;
 }

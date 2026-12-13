@@ -352,7 +352,8 @@ export class ExtensionService {
       })),
       coverLetterRequired: mapped.coverLetterRequired,
       coverLetter,
-      resumePath: candidate.resumePath,
+      resumeFileId: candidate.resumeFileId ?? null,
+      resumePath: null,
       resumeVersion: candidate.resumeVersion,
       resumeVerified: candidate.factProvenance?.resumeVerified === true,
     };
@@ -436,11 +437,8 @@ export class ExtensionService {
       answers: item.answers,
       conflicts,
       coverLetter: item.coverLetter ?? session.coverLetter,
-      resumePath:
-        item.resume?.path ??
-        session.resume?.path ??
-        candidate.resumePath ??
-        null,
+      resumeFileId: candidate.resumeFileId ?? null,
+      resumePath: null,
       resumeVersion: candidate.resumeVersion ?? null,
     };
   }

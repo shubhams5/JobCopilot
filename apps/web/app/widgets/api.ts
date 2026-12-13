@@ -444,10 +444,22 @@ export type CandidateMemory = {
   education: CandidateMemoryRecord[];
   achievements: CandidateMemoryRecord[];
   resumeFileId?: string | null;
-  resumePath?: string | null;
   resumeText?: string | null;
   resumeVersion?: string | null;
   screeningAnswers: Record<string, string>;
+  screeningAnswerMeta?: Record<string, { source: "user" | "seed" | "import" | "ai"; verified: boolean; updatedAt?: string }>;
+  factProvenance?: {
+    seeded?: boolean;
+    profileVerified?: boolean;
+    compensationVerified?: boolean;
+    noticeVerified?: boolean;
+    experienceVerified?: boolean;
+    relocationVerified?: boolean;
+    resumeSource?: "user" | "import" | "bundled-default" | null;
+    resumeVerified?: boolean;
+  };
+  importStatus?: "completed" | "incomplete";
+  importWarning?: string | null;
   allowRemote: boolean;
   allowHybrid: boolean;
   allowRelocation: boolean;
@@ -457,17 +469,23 @@ export type CandidateMemory = {
   updatedAt?: string | null;
 };
 
-export type UpdateCandidateMemoryInput = Partial<Omit<CandidateMemory, "id" | "createdAt" | "updatedAt">>;
+export type UpdateCandidateMemoryInput = Partial<Omit<CandidateMemory, "id" | "createdAt" | "updatedAt" | "screeningAnswerMeta" | "factProvenance" | "importStatus" | "importWarning">>;
 
 export type ImportResumeInput = {
+  file?: File;
   resumeText?: string;
-  resumePath?: string;
   resumeVersion?: string;
 };
 
 export type SaveScreeningAnswerInput = {
   question: string;
   answer: string;
+  overwrite?: boolean;
+};
+
+export type VerifyCandidateFactsInput = {
+  sections?: Array<"profile" | "compensation" | "notice" | "experience" | "relocation" | "resume">;
+  screeningKeys?: string[];
 };
 
 export const JOB_LEAD_SOURCES = ["linkedin", "indeed", "naukri", "manual"] as const;
@@ -561,12 +579,13 @@ export function getErrorMessage(error: unknown, fallback: string) {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const isFormData = typeof FormData !== "undefined" && init?.body instanceof FormData;
   const response = await fetch(`${API_BASE_URL}${path}`, {
+    ...init,
     headers: {
-      "Content-Type": "application/json",
+      ...(isFormData ? {} : { "Content-Type": "application/json" }),
       ...(init?.headers ?? {}),
     },
-    ...init,
   });
 
   if (!response.ok) {
@@ -1012,11 +1031,26 @@ export function useImportCandidateMemoryResume() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (payload: ImportResumeInput = {}) =>
-      request<CandidateMemory>("/candidate-memory/import-resume", {
+    mutationFn: async (payload: ImportResumeInput = {}) => {
+      if (payload.file) {
+        const formData = new FormData();
+        formData.append("file", payload.file);
+        if (payload.resumeVersion) {
+          formData.append("resumeVersion", payload.resumeVersion);
+        }
+        return request<CandidateMemory>("/candidate-memory/import-resume", {
+          method: "POST",
+          body: formData,
+        });
+      }
+      return request<CandidateMemory>("/candidate-memory/import-resume", {
         method: "POST",
-        body: JSON.stringify(payload),
-      }),
+        body: JSON.stringify({
+          resumeText: payload.resumeText,
+          resumeVersion: payload.resumeVersion,
+        }),
+      });
+    },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["candidateMemory"] });
     },
@@ -1028,7 +1062,44 @@ export function useSaveCandidateMemoryScreeningAnswer() {
 
   return useMutation({
     mutationFn: async (payload: SaveScreeningAnswerInput) =>
-      request<{ question: string; answer: string; screeningAnswers: Record<string, string> }>("/candidate-memory/screening-answer", {
+      request<{
+        question: string;
+        answer: string;
+        conflict?: boolean;
+        existingAnswer?: string;
+        screeningAnswers: Record<string, string>;
+        screeningAnswerMeta?: CandidateMemory["screeningAnswerMeta"];
+      }>("/candidate-memory/screening-answer", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["candidateMemory"] });
+    },
+  });
+}
+
+export function useDeleteCandidateMemoryScreeningAnswer() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (question: string) =>
+      request<CandidateMemory>("/candidate-memory/screening-answer", {
+        method: "DELETE",
+        body: JSON.stringify({ question }),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["candidateMemory"] });
+    },
+  });
+}
+
+export function useVerifyCandidateFacts() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (payload: VerifyCandidateFactsInput) =>
+      request<CandidateMemory>("/candidate-memory/verify", {
         method: "POST",
         body: JSON.stringify(payload),
       }),
