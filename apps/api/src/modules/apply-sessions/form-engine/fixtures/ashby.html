@@ -1,0 +1,19 @@
+<!doctype html>
+<html>
+<body>
+  <div class="ashby-application-form-container">
+    <form action="/api/application">
+      <label for="_systemfield_name">Name *</label>
+      <input id="_systemfield_name" type="text" required />
+      <label for="_systemfield_email">Email *</label>
+      <input id="_systemfield_email" type="email" required />
+      <div role="combobox" id="location-combo" aria-label="Preferred Location" aria-required="true" aria-controls="loc-list"></div>
+      <ul id="loc-list" role="listbox">
+        <li role="option">Pune</li>
+        <li role="option">Bangalore</li>
+      </ul>
+      <button type="submit">Submit Application</button>
+    </form>
+  </div>
+</body>
+</html>

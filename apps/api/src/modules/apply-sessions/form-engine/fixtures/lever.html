@@ -1,0 +1,19 @@
+<!doctype html>
+<html>
+<body>
+  <form class="application-form" id="application-form">
+    <label for="name">Full name *</label>
+    <input id="name" name="name" type="text" required />
+    <label for="email">Email *</label>
+    <input id="email" name="email" type="email" required />
+    <label for="resume-upload-input">Resume/CV *</label>
+    <input id="resume-upload-input" name="resume" type="file" required />
+    <fieldset>
+      <legend>Work authorization *</legend>
+      <label><input type="radio" name="work_auth" value="Yes" required />Yes</label>
+      <label><input type="radio" name="work_auth" value="No" required />No</label>
+    </fieldset>
+    <button type="submit">Submit application</button>
+  </form>
+</body>
+</html>
