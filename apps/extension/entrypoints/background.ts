@@ -109,6 +109,24 @@ async function activateOnTab(tabId: number) {
 }
 
 export default defineBackground(() => {
+  browser.commands.onCommand.addListener((command) => {
+    if (command !== 'assist-apply' && command !== 'confirm-fill') {
+      return;
+    }
+    void (async () => {
+      const [activeTab] = await browser.tabs.query({
+        active: true,
+        currentWindow: true,
+      });
+      if (activeTab?.id == null) {
+        return;
+      }
+      await browser.tabs
+        .sendMessage(activeTab.id, { type: 'JC_COMMAND', command })
+        .catch(() => undefined);
+    })();
+  });
+
   browser.runtime.onMessage.addListener(
     (message: ExtensionMessage, _sender, sendResponse) => {
       void (async () => {

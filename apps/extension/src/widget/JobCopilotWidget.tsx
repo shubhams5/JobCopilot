@@ -11,6 +11,7 @@ import {
 } from "../shared/widget-prefs";
 import { detectFormFieldsWithRetry, fillFormFields, auditEmptyRequiredFields, filterFieldsByFillScope, inaccessibleFrameCount, isFieldEmptyOnPage, watchFormChanges, type AssistFillScope } from "../form/detect-fill";
 import { extractJobPageMeta, mapSiteToApplySource } from "../sites/detect";
+import { dispatchKeyboardCommand, type CommandHandlerState } from "./command-dispatcher";
 
 type Props = {
   job: JobPageMeta;
@@ -711,7 +712,7 @@ export function JobCopilotWidget({ job: initialJob, onUserHide }: Props) {
     void run("track", () => recordApplication(current));
   };
 
-  const assistApply = (event: MouseEvent) => {
+  const assistApply = (event: Pick<MouseEvent, "preventDefault" | "stopPropagation">) => {
     event.preventDefault();
     event.stopPropagation();
     const current = refreshJob();
@@ -885,7 +886,7 @@ export function JobCopilotWidget({ job: initialJob, onUserHide }: Props) {
     });
   };
 
-  const confirmFill = (event: MouseEvent) => {
+  const confirmFill = (event: Pick<MouseEvent, "preventDefault" | "stopPropagation">) => {
     event.preventDefault();
     event.stopPropagation();
     void run("fill", async () => {
@@ -1007,6 +1008,47 @@ export function JobCopilotWidget({ job: initialJob, onUserHide }: Props) {
       return moreAnswers || moreUnmapped ? `Filled ${filled.length} fields. Continue with Next fields${moreUnmapped ? " or Map remaining" : ""}.${failLine}${auditLine}${conflictLine}` : `Filled ${filled.length} fields. Submit the form yourself when ready.${failLine}${auditLine}${conflictLine}`;
     });
   };
+
+  const commandHandlersRef = useRef<CommandHandlerState>({
+    busy,
+    restoringAssist,
+    reviewMode,
+    openPanel: () => {
+      setMinimized(false);
+      setOpen(true);
+    },
+    assistApply,
+    confirmFill,
+  });
+
+  commandHandlersRef.current = {
+    busy,
+    restoringAssist,
+    reviewMode,
+    openPanel: () => {
+      setMinimized(false);
+      setOpen(true);
+    },
+    assistApply,
+    confirmFill,
+  };
+
+  useEffect(() => {
+    const onRuntimeMessage = (message: unknown) => {
+      if (!message || typeof message !== "object") {
+        return;
+      }
+      const typed = message as { type?: string; command?: string };
+      if (typed.type !== "JC_COMMAND" || typeof typed.command !== "string") {
+        return;
+      }
+      dispatchKeyboardCommand(typed.command, commandHandlersRef.current);
+    };
+    browser.runtime.onMessage.addListener(onRuntimeMessage);
+    return () => {
+      browser.runtime.onMessage.removeListener(onRuntimeMessage);
+    };
+  }, []);
 
   const fillNextBatch = (event: MouseEvent) => {
     event.preventDefault();

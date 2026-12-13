@@ -98,6 +98,19 @@ Load unpacked: `apps/extension/.output/chrome-mv3`
 
 **Assist Apply never clicks Submit/Apply** on the host page. Resume file inputs must be selected manually (browser security).
 
+## Keyboard shortcuts (Naukri side panel & multi-apply)
+
+On Naukri multi-apply, clicking outside the follow-up side panel can close the drawer and cancel the application. Use Chrome keyboard shortcuts so no pointer click or focus loss hits the page:
+
+| Command | Default shortcut | Action |
+| --- | --- | --- |
+| `assist-apply` | `Alt+Shift+F` | Open the JobCopilot panel, detect the currently open form fields, and map answers |
+| `confirm-fill` | `Alt+Shift+G` | Fill the reviewed answers into the open form (only active in review mode) |
+
+After filling a step on Naukri, press `Alt+Shift+F` again when new follow-up questions appear; in default **Unfilled only** mode, only the newly shown empty fields are detected and mapped.
+
+To view or customize these shortcuts in Chrome, open `chrome://extensions/shortcuts` and edit the **JobCopilot** bindings.
+
 ## Assist Apply
 
 1. Open a job application while logged into that site in Chrome.

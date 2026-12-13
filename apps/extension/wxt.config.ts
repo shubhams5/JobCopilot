@@ -46,6 +46,22 @@ export default defineConfig({
         '128': 'icons/icon-128.png',
       },
     },
+    commands: {
+      'assist-apply': {
+        suggested_key: {
+          default: 'Alt+Shift+F',
+          mac: 'Alt+Shift+F',
+        },
+        description: 'Detect the open application form and map answers',
+      },
+      'confirm-fill': {
+        suggested_key: {
+          default: 'Alt+Shift+G',
+          mac: 'Alt+Shift+G',
+        },
+        description: 'Fill reviewed answers into the open application form',
+      },
+    },
     web_accessible_resources: [
       {
         // Icons only — does not grant page content access.

@@ -137,6 +137,7 @@ export type ExtensionMessage =
   | { type: 'ACTIVATE_WIDGET'; tabId?: number }
   | { type: 'SHOW_WIDGET' }
   | { type: 'HIDE_WIDGET' }
+  | { type: 'JC_COMMAND'; command: 'assist-apply' | 'confirm-fill' }
   | { type: 'API_REQUEST'; path: string; method?: string; body?: unknown }
   | { type: 'PING' };
 
