@@ -144,20 +144,20 @@ Suggestions are derived from application status, scheduled or sent follow-ups, a
 
 ## Job Discovery
 
-Browser-based job discovery is opt-in because LinkedIn, Indeed, and Naukri can throttle or block automated traffic.
+Job discovery ingests job-alert emails via IMAP (`imapflow`) and fetches public Greenhouse (`boards-api.greenhouse.io`) and Lever (`api.lever.co`) ATS boards — without Playwright scraping.
 
-Set these variables locally before calling `POST /job-leads/discover`:
+Endpoints:
 
-- `JOB_DISCOVERY_AUTOMATION_ENABLED=true`
-- `JOB_DISCOVERY_HEADLESS=false` to watch the browser during local testing
-- `JOB_DISCOVERY_STORAGE_STATE_PATH=/path/to/storage-state.json` to reuse an authenticated browser session
+- `GET /job-leads/sources/status` — inspect configured IMAP/ATS sources and polling status
+- `POST /job-leads/fetch-now` — trigger immediate ingestion across IMAP alerts and configured ATS boards
+- `POST /job-leads/rank` — run deterministic rule filters (word-boundary/alias skill matching) + optional top-N LLM re-ranking
 
-Optional tuning:
+Environment variables (see root `.env.example`):
 
-- `JOB_DISCOVERY_NAVIGATION_TIMEOUT_MS`
-- `JOB_DISCOVERY_NETWORK_IDLE_TIMEOUT_MS`
-- `JOB_DISCOVERY_SOURCE_DELAY_MS`
-- `JOB_DISCOVERY_SLOW_MO_MS`
+- `JOB_ALERT_IMAP_HOST`, `JOB_ALERT_IMAP_PORT`, `JOB_ALERT_IMAP_TLS`, `JOB_ALERT_IMAP_USER`, `JOB_ALERT_IMAP_PASS`, `JOB_ALERT_IMAP_MAILBOX`
+- `GREENHOUSE_BOARD_TOKENS` (comma-separated board tokens)
+- `LEVER_COMPANY_SLUGS` (comma-separated company slugs)
+- `JOB_DISCOVERY_POLL_ENABLED=true` to enable hourly `@Cron` polling
 
 ## Application Form Automation
 

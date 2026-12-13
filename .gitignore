@@ -79,3 +79,10 @@ packages/dtos/src/*.js.map
 docs/Shubham_Suryawanshi_Resume.pdf
 uploads/
 apps/api/uploads/
+
+# Generated knowledge graph outputs
+graphify-out/
+
+# Keep example env templates tracked
+!.env.example
+!**/.env.example

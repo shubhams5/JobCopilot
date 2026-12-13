@@ -14,48 +14,50 @@ import KanbanBoard from "./kanban-board";
 import ApplySessionsOverview from "./widgets/apply-sessions-overview";
 import JobLeadsOverview from "./widgets/job-leads-overview";
 import CandidateMemoryEditor from "./widgets/candidate-memory";
+import SettingsOverview from "./widgets/settings-overview";
 import { ModeToggle } from "@/components/mode-toggle";
-import { APPLICATION_STATUSES, getErrorMessage, type ApplicationStatus, useApplications, useCreateApplication, useCreateRecruiter, useDeleteApplication, useRecruiters, useUpdateApplication } from "./widgets/api";
-
-const EMPTY_RECRUITER = "none";
+import {
+  APPLICATION_STATUSES,
+  getErrorMessage,
+  type ApplicationStatus,
+  useApplications,
+  useCreateApplication,
+  useDeleteApplication,
+  useUpdateApplication,
+} from "./widgets/api";
 
 const DASHBOARD_TABS = [
-  { id: "apply", label: "Apply" },
-  { id: "leads", label: "Saved Jobs" },
-  { id: "pipeline", label: "Applications" },
-  { id: "candidate-memory", label: "Profile" },
+  { id: "find-jobs", label: "Find Jobs" },
+  { id: "my-profile", label: "My Profile" },
+  { id: "applications", label: "Applications" },
+  { id: "settings", label: "Settings" },
 ] as const;
 
 type DashboardTab = (typeof DASHBOARD_TABS)[number]["id"];
 
 export default function Dashboard() {
   const applicationsQuery = useApplications();
-  const recruitersQuery = useRecruiters();
   const createApplication = useCreateApplication();
   const updateApplication = useUpdateApplication();
   const deleteApplication = useDeleteApplication();
-  const createRecruiter = useCreateRecruiter();
   const { toast, confirm } = useFeedback();
 
-  const [activeTab, setActiveTab] = useState<DashboardTab>("apply");
+  const [activeTab, setActiveTab] = useState<DashboardTab>("find-jobs");
+  const [findJobsSection, setFindJobsSection] = useState<"queue" | "sessions">("queue");
   const [selectedStatus, setSelectedStatus] = useState<"All" | ApplicationStatus>("All");
   const [applicationForm, setApplicationForm] = useState({
     id: "",
     company: "",
     role: "",
     status: "Applied" as ApplicationStatus,
-    recruiterId: EMPTY_RECRUITER,
     notes: "",
-  });
-  const [recruiterForm, setRecruiterForm] = useState({
-    name: "",
-    email: "",
-    company: "",
   });
 
   const applications = applicationsQuery.data ?? [];
-  const recruiters = recruitersQuery.data ?? [];
-  const filteredApplications = selectedStatus === "All" ? applications : applications.filter((application) => application.status === selectedStatus);
+  const filteredApplications =
+    selectedStatus === "All"
+      ? applications
+      : applications.filter((application) => application.status === selectedStatus);
 
   async function handleApplicationSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -64,7 +66,6 @@ export default function Dashboard() {
       company: applicationForm.company,
       role: applicationForm.role,
       status: applicationForm.status,
-      recruiterId: applicationForm.recruiterId !== EMPTY_RECRUITER ? applicationForm.recruiterId : undefined,
       notes: applicationForm.notes || undefined,
     };
 
@@ -85,7 +86,7 @@ export default function Dashboard() {
 
         toast({
           title: "Application created",
-          description: `${applicationForm.company} was added to the pipeline.`,
+          description: `${applicationForm.company} was added to your applications.`,
           variant: "success",
         });
       }
@@ -95,7 +96,6 @@ export default function Dashboard() {
         company: "",
         role: "",
         status: "Applied",
-        recruiterId: EMPTY_RECRUITER,
         notes: "",
       });
     } catch (error) {
@@ -107,36 +107,10 @@ export default function Dashboard() {
     }
   }
 
-  async function handleRecruiterSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-
-    try {
-      const recruiter = await createRecruiter.mutateAsync({
-        name: recruiterForm.name,
-        email: recruiterForm.email,
-        company: recruiterForm.company || undefined,
-      });
-
-      setRecruiterForm({ name: "", email: "", company: "" });
-      setApplicationForm((current) => ({ ...current, recruiterId: recruiter.id }));
-      toast({
-        title: "Recruiter created",
-        description: `${recruiter.name} is now available for applications.`,
-        variant: "success",
-      });
-    } catch (error) {
-      toast({
-        title: "Could not create recruiter",
-        description: getErrorMessage(error, "Try again in a moment."),
-        variant: "error",
-      });
-    }
-  }
-
   async function handleDeleteApplication(id: string, company: string) {
     const confirmed = await confirm({
       title: "Delete application?",
-      description: `This will permanently remove ${company} from the pipeline.`,
+      description: `This will permanently remove ${company} from your applications.`,
       confirmLabel: "Delete",
       variant: "destructive",
     });
@@ -149,7 +123,7 @@ export default function Dashboard() {
       await deleteApplication.mutateAsync(id);
       toast({
         title: "Application deleted",
-        description: `${company} was removed from the pipeline.`,
+        description: `${company} was removed.`,
         variant: "success",
       });
     } catch (error) {
@@ -187,10 +161,9 @@ export default function Dashboard() {
       company: application.company,
       role: application.role,
       status: application.status,
-      recruiterId: application.recruiter?.id ?? EMPTY_RECRUITER,
       notes: application.notes ?? "",
     });
-    setActiveTab("pipeline");
+    setActiveTab("applications");
   }
 
   function resetApplicationForm() {
@@ -199,7 +172,6 @@ export default function Dashboard() {
       company: "",
       role: "",
       status: "Applied",
-      recruiterId: EMPTY_RECRUITER,
       notes: "",
     });
   }
@@ -229,7 +201,12 @@ export default function Dashboard() {
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={cn("min-h-10 rounded-full px-2 py-2 text-xs font-medium transition-colors md:min-h-0 md:px-4 md:text-sm md:whitespace-nowrap", isActive ? "bg-foreground text-background shadow-sm" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground")}
+                  className={cn(
+                    "min-h-10 rounded-full px-2 py-2 text-xs font-medium transition-colors md:min-h-0 md:px-4 md:text-sm md:whitespace-nowrap",
+                    isActive
+                      ? "bg-foreground text-background shadow-sm"
+                      : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                  )}
                   aria-current={isActive ? "page" : undefined}
                 >
                   {tab.label}
@@ -240,110 +217,137 @@ export default function Dashboard() {
         </nav>
       </div>
 
-      {activeTab === "pipeline" ? (
-        <div className="space-y-8">
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+      {activeTab === "find-jobs" ? (
+        <div className="space-y-6">
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant={findJobsSection === "queue" ? "default" : "outline"}
+              onClick={() => setFindJobsSection("queue")}
+            >
+              Ranked Job Queue
+            </Button>
+            <Button
+              type="button"
+              variant={findJobsSection === "sessions" ? "default" : "outline"}
+              onClick={() => setFindJobsSection("sessions")}
+            >
+              Apply Sessions
+            </Button>
+          </div>
+
+          {findJobsSection === "queue" ? (
             <Card>
               <CardHeader>
-                <CardTitle>Create Recruiter</CardTitle>
+                <CardTitle>Find Jobs &amp; Ranked Queue</CardTitle>
               </CardHeader>
               <CardContent>
-                <form className="grid gap-3" onSubmit={handleRecruiterSubmit}>
-                  <div className="grid gap-2">
-                    <Label htmlFor="recruiter-name">Recruiter Name</Label>
-                    <Input id="recruiter-name" placeholder="Recruiter name" value={recruiterForm.name} onChange={(event) => setRecruiterForm((current) => ({ ...current, name: event.target.value }))} required />
-                  </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor="recruiter-email">Recruiter Email</Label>
-                    <Input id="recruiter-email" placeholder="Recruiter email" type="email" value={recruiterForm.email} onChange={(event) => setRecruiterForm((current) => ({ ...current, email: event.target.value }))} required />
-                  </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor="recruiter-company">Company</Label>
-                    <Input id="recruiter-company" placeholder="Company" value={recruiterForm.company} onChange={(event) => setRecruiterForm((current) => ({ ...current, company: event.target.value }))} />
-                  </div>
-                  <Button type="submit" disabled={createRecruiter.isPending}>
-                    {createRecruiter.isPending ? "Saving..." : "Add Recruiter"}
-                  </Button>
-                </form>
+                <JobLeadsOverview />
               </CardContent>
             </Card>
+          ) : (
             <Card>
               <CardHeader>
-                <CardTitle>{applicationForm.id ? "Edit Application" : "Create Application"}</CardTitle>
+                <CardTitle>Apply Sessions</CardTitle>
               </CardHeader>
               <CardContent>
-                <form className="grid gap-3" onSubmit={handleApplicationSubmit}>
-                  <div className="grid gap-2">
-                    <Label htmlFor="application-company">Company</Label>
-                    <Input id="application-company" placeholder="Company" value={applicationForm.company} onChange={(event) => setApplicationForm((current) => ({ ...current, company: event.target.value }))} required />
-                  </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor="application-role">Role</Label>
-                    <Input id="application-role" placeholder="Role" value={applicationForm.role} onChange={(event) => setApplicationForm((current) => ({ ...current, role: event.target.value }))} required />
-                  </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor="application-status">Status</Label>
-                    <Select
-                      value={applicationForm.status}
-                      onValueChange={(value) =>
-                        setApplicationForm((current) => ({
-                          ...current,
-                          status: value as ApplicationStatus,
-                        }))
-                      }
-                    >
-                      <SelectTrigger id="application-status">
-                        <SelectValue placeholder="Select status" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {APPLICATION_STATUSES.map((status) => (
-                          <SelectItem key={status} value={status}>
-                            {status}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor="application-recruiter">Recruiter</Label>
-                    <Select
-                      value={applicationForm.recruiterId}
-                      onValueChange={(value) =>
-                        setApplicationForm((current) => ({
-                          ...current,
-                          recruiterId: value,
-                        }))
-                      }
-                    >
-                      <SelectTrigger id="application-recruiter">
-                        <SelectValue placeholder="Select recruiter" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={EMPTY_RECRUITER}>No recruiter</SelectItem>
-                        {recruiters.map((recruiter) => (
-                          <SelectItem key={recruiter.id} value={recruiter.id}>
-                            {recruiter.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor="application-notes">Notes</Label>
-                    <Textarea id="application-notes" className="min-h-24" placeholder="Notes" value={applicationForm.notes} onChange={(event) => setApplicationForm((current) => ({ ...current, notes: event.target.value }))} />
-                  </div>
-                  <Button type="submit" disabled={createApplication.isPending}>
-                    {createApplication.isPending || updateApplication.isPending ? "Saving..." : applicationForm.id ? "Update Application" : "Add Application"}
+                <ApplySessionsOverview />
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      ) : null}
+
+      {activeTab === "my-profile" ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>My Profile</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <CandidateMemoryEditor />
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {activeTab === "applications" ? (
+        <div className="space-y-8">
+          <Card>
+            <CardHeader>
+              <CardTitle>{applicationForm.id ? "Edit Application" : "Add Application"}</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <form className="grid gap-3 md:grid-cols-2" onSubmit={handleApplicationSubmit}>
+                <div className="grid gap-2">
+                  <Label htmlFor="application-company">Company</Label>
+                  <Input
+                    id="application-company"
+                    placeholder="Company"
+                    value={applicationForm.company}
+                    onChange={(event) => setApplicationForm((current) => ({ ...current, company: event.target.value }))}
+                    required
+                  />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="application-role">Role</Label>
+                  <Input
+                    id="application-role"
+                    placeholder="Role"
+                    value={applicationForm.role}
+                    onChange={(event) => setApplicationForm((current) => ({ ...current, role: event.target.value }))}
+                    required
+                  />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="application-status">Status</Label>
+                  <Select
+                    value={applicationForm.status}
+                    onValueChange={(value) =>
+                      setApplicationForm((current) => ({
+                        ...current,
+                        status: value as ApplicationStatus,
+                      }))
+                    }
+                  >
+                    <SelectTrigger id="application-status">
+                      <SelectValue placeholder="Select status" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {APPLICATION_STATUSES.map((status) => (
+                        <SelectItem key={status} value={status}>
+                          {status}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="grid gap-2 md:col-span-2">
+                  <Label htmlFor="application-notes">Notes</Label>
+                  <Textarea
+                    id="application-notes"
+                    className="min-h-20"
+                    placeholder="Notes"
+                    value={applicationForm.notes}
+                    onChange={(event) => setApplicationForm((current) => ({ ...current, notes: event.target.value }))}
+                  />
+                </div>
+                <div className="flex flex-wrap gap-2 md:col-span-2">
+                  <Button type="submit" disabled={createApplication.isPending || updateApplication.isPending}>
+                    {createApplication.isPending || updateApplication.isPending
+                      ? "Saving..."
+                      : applicationForm.id
+                        ? "Update Application"
+                        : "Add Application"}
                   </Button>
                   {applicationForm.id ? (
                     <Button type="button" variant="outline" onClick={resetApplicationForm}>
                       Cancel Edit
                     </Button>
                   ) : null}
-                </form>
-              </CardContent>
-            </Card>
-          </div>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader>
               <CardTitle>Applications Board</CardTitle>
@@ -370,6 +374,7 @@ export default function Dashboard() {
               <KanbanBoard applications={filteredApplications} />
             </CardContent>
           </Card>
+
           <Card>
             <CardHeader>
               <CardTitle>Applications List</CardTitle>
@@ -389,7 +394,6 @@ export default function Dashboard() {
                         <div>
                           <div className="text-lg font-semibold text-foreground">{application.company}</div>
                           <div className="text-sm text-muted-foreground">{application.role}</div>
-                          <div className="text-sm text-muted-foreground">Recruiter: {application.recruiter?.name ?? "Unassigned"}</div>
                           {application.notes ? <div className="mt-2 text-sm text-muted-foreground">{application.notes}</div> : null}
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
@@ -410,20 +414,10 @@ export default function Dashboard() {
                               ))}
                             </SelectContent>
                           </Select>
-                          <Button
-                            variant="outline"
-                            onClick={() => {
-                              handleEditApplication(application);
-                            }}
-                          >
+                          <Button variant="outline" onClick={() => handleEditApplication(application)}>
                             Edit
                           </Button>
-                          <Button
-                            variant="destructive"
-                            onClick={() => {
-                              void handleDeleteApplication(application.id, application.company);
-                            }}
-                          >
+                          <Button variant="destructive" onClick={() => void handleDeleteApplication(application.id, application.company)}>
                             Delete
                           </Button>
                         </div>
@@ -437,35 +431,13 @@ export default function Dashboard() {
         </div>
       ) : null}
 
-      {activeTab === "leads" ? (
+      {activeTab === "settings" ? (
         <Card>
           <CardHeader>
-            <CardTitle>Job Leads & Fit Scores</CardTitle>
+            <CardTitle>Settings</CardTitle>
           </CardHeader>
           <CardContent>
-            <JobLeadsOverview />
-          </CardContent>
-        </Card>
-      ) : null}
-
-      {activeTab === "apply" ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Apply Sessions</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ApplySessionsOverview />
-          </CardContent>
-        </Card>
-      ) : null}
-
-      {activeTab === "candidate-memory" ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Profile</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <CandidateMemoryEditor />
+            <SettingsOverview />
           </CardContent>
         </Card>
       ) : null}

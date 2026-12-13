@@ -152,22 +152,26 @@ corepack pnpm --filter web dev
 
 The extension expects the API at `http://localhost:3001` by default. The floating widget auto-launches only on supported application pages (or after **Activate JobCopilot on this page**). Generic career sites use optional host permissions. See `apps/extension/README.md` for widget controls and permission behaviour.
 
-#### Playwright automation
+#### Job Discovery (IMAP Job Alerts + Public ATS APIs)
 
-Required only for job discovery (`POST /job-leads/discover`) and application form automation (`POST /application-automation/job-leads/:id/fill`):
-
-```bash
-corepack pnpm --filter api exec playwright install chromium
-```
-
-Then enable the feature flags in `apps/api/.env` when needed:
+Job discovery no longer uses Playwright browser scrapers. Instead, configure IMAP job-alert ingestion and/or public Greenhouse and Lever boards in `apps/api/.env` (see `.env.example`):
 
 ```env
-JOB_DISCOVERY_AUTOMATION_ENABLED=true
-APPLICATION_AUTOMATION_ENABLED=true
+JOB_ALERT_IMAP_HOST=imap.gmail.com
+JOB_ALERT_IMAP_USER=you@example.com
+JOB_ALERT_IMAP_PASS=app-password
+GREENHOUSE_BOARD_TOKENS=stripe,figma
+LEVER_COMPANY_SLUGS=plaid
+JOB_DISCOVERY_POLL_ENABLED=false
 ```
 
-See `apps/api/README.md` for the full automation environment variables.
+Trigger a manual fetch from the **Find Jobs** tab or `POST /job-leads/fetch-now`, and rank the queue via `POST /job-leads/rank`.
+
+#### Local API Security
+
+Set `JOBCOPILOT_API_SECRET` in `apps/api/.env` and the matching `NEXT_PUBLIC_API_SECRET` in `apps/web/.env.local` (and in the extension settings). The API binds to `127.0.0.1` and requires `x-jobcopilot-secret` when configured.
+
+See `apps/api/README.md` and `.env.example` for all environment variables.
 
 ### 7. Verify the setup
 

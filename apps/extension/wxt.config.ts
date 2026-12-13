@@ -1,5 +1,17 @@
 import { defineConfig } from 'wxt';
 
+const SUPPORTED_JOB_HOSTS = [
+  'https://www.linkedin.com/*',
+  'https://www.naukri.com/*',
+  'https://www.indeed.com/*',
+  'https://in.indeed.com/*',
+  'https://boards.greenhouse.io/*',
+  'https://job-boards.greenhouse.io/*',
+  'https://jobs.lever.co/*',
+  'https://*.myworkdayjobs.com/*',
+  'https://jobs.ashbyhq.com/*',
+];
+
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   // Avoid colliding with Next.js (3000) and the Nest API (3001).
@@ -18,21 +30,9 @@ export default defineConfig({
     host_permissions: [
       'http://localhost:3001/*',
       'http://127.0.0.1:3001/*',
-      'https://www.linkedin.com/*',
-      'https://*.linkedin.com/*',
-      'https://www.naukri.com/*',
-      'https://*.naukri.com/*',
-      'https://www.indeed.com/*',
-      'https://*.indeed.com/*',
-      'https://boards.greenhouse.io/*',
-      'https://*.greenhouse.io/*',
-      'https://jobs.lever.co/*',
-      'https://*.lever.co/*',
-      'https://*.myworkdayjobs.com/*',
-      'https://jobs.ashbyhq.com/*',
-      'https://*.ashbyhq.com/*',
+      ...SUPPORTED_JOB_HOSTS,
     ],
-    optional_host_permissions: ['https://*/*', 'http://*/*'],
+    optional_host_permissions: ['https://*/*'],
     icons: {
       '16': 'icons/icon-16.png',
       '48': 'icons/icon-48.png',
@@ -64,9 +64,9 @@ export default defineConfig({
     },
     web_accessible_resources: [
       {
-        // Icons only — does not grant page content access.
+        // Icons only — scoped to supported job boards and ATS hosts.
         resources: ['icons/*'],
-        matches: ['<all_urls>'],
+        matches: SUPPORTED_JOB_HOSTS,
       },
     ],
   },
