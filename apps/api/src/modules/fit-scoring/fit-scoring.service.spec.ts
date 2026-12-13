@@ -109,4 +109,92 @@ describe('FitScoringService', () => {
       ]),
     );
   });
+
+  it('prevents substring false positives and matches skill aliases with word boundaries', async () => {
+    const lead = {
+      title: 'Backend Engineer',
+      company: 'DataCo',
+      location: 'Remote',
+      description:
+        'Good JavaScript, NoSQL, MongoDB, CSS, Postgres, K8s, and Golang experience.',
+      remote: true,
+    } as JobLeadEntity;
+
+    const result = await service.scoreJobLead(lead, {
+      targetRoles: ['Backend Engineer'],
+      requiredSkills: ['Go', 'Java', 'C', 'SQL', 'PostgreSQL', 'Kubernetes'],
+    });
+
+    const skillsItem = result.breakdown.find(
+      (item) => item.category === 'Required skills',
+    );
+    expect(skillsItem?.matched).toEqual(
+      expect.arrayContaining(['Go', 'PostgreSQL', 'Kubernetes']),
+    );
+    expect(skillsItem?.matched).not.toContain('Java');
+    expect(skillsItem?.matched).not.toContain('C');
+    expect(skillsItem?.matched).not.toContain('SQL');
+  });
+
+  it('runs deterministic rule filters before LLM ranking and excludes rejected leads from LLM calls', async () => {
+    const aiService = {
+      generateJson: jest.fn().mockResolvedValue({
+        provider: 'groq',
+        text: JSON.stringify([
+          {
+            id: 'lead-pass',
+            score: 92,
+            reason: 'Strong NestJS and Postgres alignment.',
+          },
+        ]),
+      }),
+    };
+
+    const serviceWithAi = new FitScoringService(
+      repository as unknown as Repository<FitScoreEntity>,
+      aiService as unknown as ConstructorParameters<typeof FitScoringService>[1],
+    );
+
+    const passingLead = {
+      id: 'lead-pass',
+      title: 'Senior Backend Engineer',
+      company: 'Acme',
+      location: 'Remote',
+      description: 'TypeScript, NestJS, Postgres, Docker',
+      remote: true,
+      salaryMax: 150000,
+    } as JobLeadEntity;
+
+    const excludedLead = {
+      id: 'lead-excluded',
+      title: 'Unpaid Backend Intern',
+      company: 'SpamCo',
+      location: 'Remote',
+      description: 'Unpaid internship with TypeScript',
+      remote: true,
+    } as JobLeadEntity;
+
+    const ranked = await serviceWithAi.rankJobLeads(
+      [excludedLead, passingLead],
+      {
+        targetRoles: ['Backend Engineer'],
+        requiredSkills: ['TypeScript', 'PostgreSQL'],
+        excludedKeywords: ['unpaid'],
+        locations: ['Remote'],
+        minimumSalary: 100000,
+      },
+      { useLlm: true, topN: 5 },
+    );
+
+    expect(ranked.filteredOut).toBe(1);
+    expect(ranked.llmUsed).toBe(true);
+    expect(aiService.generateJson).toHaveBeenCalledTimes(1);
+    const promptSent = aiService.generateJson.mock.calls[0][0] as string;
+    expect(promptSent).toContain('lead-pass');
+    expect(promptSent).not.toContain('lead-excluded');
+    expect(ranked.results[0].jobLead.id).toBe('lead-pass');
+    expect(ranked.results[0].llmApplied).toBe(true);
+    expect(ranked.results[1].jobLead.id).toBe('lead-excluded');
+    expect(ranked.results[1].ruleFilter.passed).toBe(false);
+  });
 });

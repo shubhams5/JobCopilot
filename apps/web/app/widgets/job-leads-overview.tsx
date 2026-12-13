@@ -19,8 +19,11 @@ import {
   useCreateApplication,
   useCreateJobLead,
   useDeleteJobLeads,
+  useDiscoverySourcesStatus,
   useEmailTemplates,
+  useFetchJobLeadsNow,
   useJobLeads,
+  useRankJobLeads,
   useScoreJobLead,
   useUpdateJobLeadStatus,
 } from "./api";
@@ -93,11 +96,19 @@ export default function JobLeadsOverview() {
     source: typeof ALL_SOURCES | JobLeadSource;
     status: typeof ALL_STATUSES | JobLeadStatus;
     query: string;
+    sort: "score" | "recent";
   }>({
     source: ALL_SOURCES,
     status: ALL_STATUSES,
     query: "",
+    sort: "score",
   });
+  const [fetchForm, setFetchForm] = useState({
+    query: "",
+    greenhouseBoards: "",
+    leverCompanies: "",
+  });
+  const [useLlmRanking, setUseLlmRanking] = useState(false);
   const [leadForm, setLeadForm] = useState<LeadFormState>(emptyLeadForm);
   const [criteriaForm, setCriteriaForm] = useState<CriteriaFormState>(defaultCriteriaForm);
   const [autoFollowupForm, setAutoFollowupForm] = useState<AutoFollowupFormState>(defaultAutoFollowupForm);
@@ -106,8 +117,12 @@ export default function JobLeadsOverview() {
     source: filters.source !== ALL_SOURCES ? filters.source : undefined,
     status: filters.status !== ALL_STATUSES ? filters.status : undefined,
     query: filters.query || undefined,
-    limit: 25,
+    sort: filters.sort,
+    limit: 50,
   });
+  const sourcesStatusQuery = useDiscoverySourcesStatus();
+  const fetchJobLeadsNow = useFetchJobLeadsNow();
+  const rankJobLeads = useRankJobLeads();
   const createJobLead = useCreateJobLead();
   const deleteJobLeads = useDeleteJobLeads();
   const [selectedLeadIds, setSelectedLeadIds] = useState<string[]>([]);
@@ -160,6 +175,55 @@ export default function JobLeadsOverview() {
       toast({
         title: "Could not save job lead",
         description: getErrorMessage(error, "Check the lead details and try again."),
+        variant: "error",
+      });
+    }
+  }
+
+  async function handleFetchNow() {
+    try {
+      const result = await fetchJobLeadsNow.mutateAsync({
+        query: fetchForm.query.trim() || undefined,
+        greenhouseBoards: toList(fetchForm.greenhouseBoards),
+        leverCompanies: toList(fetchForm.leverCompanies),
+        includeEmailAlerts: true,
+        limit: 25,
+      });
+
+      const errorNote = result.errors.length ? ` (${result.errors.length} warning${result.errors.length === 1 ? "" : "s"})` : "";
+      toast({
+        title: "Job fetch complete",
+        description: `Discovered ${result.discovered}, saved ${result.saved} jobs${errorNote}.`,
+        variant: result.errors.length && result.saved === 0 ? "error" : "success",
+      });
+    } catch (error) {
+      toast({
+        title: "Could not fetch jobs",
+        description: getErrorMessage(error, "Check your IMAP or ATS board configuration and try again."),
+        variant: "error",
+      });
+    }
+  }
+
+  async function handleRankQueue() {
+    try {
+      const result = await rankJobLeads.mutateAsync({
+        ...toCriteriaInput(criteriaForm),
+        useLlm: useLlmRanking,
+        topN: 10,
+        limit: 50,
+      });
+
+      setFilters((current) => ({ ...current, sort: "score" }));
+      toast({
+        title: "Queue ranked",
+        description: `Ranked ${result.rankedCount} leads (${result.filteredOut} filtered out by rules${result.llmUsed ? ", AI re-ranking applied" : ""}).`,
+        variant: "success",
+      });
+    } catch (error) {
+      toast({
+        title: "Could not rank queue",
+        description: getErrorMessage(error, "Review your fit criteria and try again."),
         variant: "error",
       });
     }
@@ -318,6 +382,63 @@ export default function JobLeadsOverview() {
         ))}
       </div>
 
+      <div className="grid gap-3 rounded-xl border border-border bg-background/50 p-4">
+        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+          <div>
+            <div className="font-medium">Job Sources &amp; Live Fetch</div>
+            <div className="text-sm text-muted-foreground">
+              Ingest job-alert emails (IMAP) and public Greenhouse / Lever ATS boards without browser scraping.
+            </div>
+          </div>
+          <Button type="button" onClick={() => void handleFetchNow()} disabled={fetchJobLeadsNow.isPending}>
+            {fetchJobLeadsNow.isPending ? "Fetching..." : "Fetch Now"}
+          </Button>
+        </div>
+        <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+          <span className="rounded-md border border-border bg-muted/40 px-2.5 py-1">
+            IMAP Alerts: {sourcesStatusQuery.data?.imapConfigured ? "Configured" : "Not configured"}
+          </span>
+          <span className="rounded-md border border-border bg-muted/40 px-2.5 py-1">
+            Greenhouse Boards: {sourcesStatusQuery.data?.greenhouseBoards.length ?? 0}
+          </span>
+          <span className="rounded-md border border-border bg-muted/40 px-2.5 py-1">
+            Lever Companies: {sourcesStatusQuery.data?.leverCompanies.length ?? 0}
+          </span>
+          <span className="rounded-md border border-border bg-muted/40 px-2.5 py-1">
+            Hourly Poll: {sourcesStatusQuery.data?.pollingEnabled ? "Enabled" : "Manual only"}
+          </span>
+        </div>
+        <div className="grid gap-3 md:grid-cols-3">
+          <div className="grid gap-2">
+            <Label htmlFor="fetch-query">Keyword Filter (Optional)</Label>
+            <Input
+              id="fetch-query"
+              value={fetchForm.query}
+              onChange={(event) => setFetchForm((current) => ({ ...current, query: event.target.value }))}
+              placeholder="e.g. Backend Engineer"
+            />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="fetch-gh-boards">Greenhouse Board Tokens</Label>
+            <Input
+              id="fetch-gh-boards"
+              value={fetchForm.greenhouseBoards}
+              onChange={(event) => setFetchForm((current) => ({ ...current, greenhouseBoards: event.target.value }))}
+              placeholder="e.g. stripe, figma, vercel"
+            />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="fetch-lever-companies">Lever Company Slugs</Label>
+            <Input
+              id="fetch-lever-companies"
+              value={fetchForm.leverCompanies}
+              onChange={(event) => setFetchForm((current) => ({ ...current, leverCompanies: event.target.value }))}
+              placeholder="e.g. netflix, plaid"
+            />
+          </div>
+        </div>
+      </div>
+
       <form className="grid gap-3 rounded-xl border border-border bg-background/50 p-4" onSubmit={handleCreateLead}>
         <div>
           <div className="font-medium">Add Job Lead</div>
@@ -424,9 +545,26 @@ export default function JobLeadsOverview() {
       </div>
 
       <div className="grid gap-3 rounded-xl border border-border bg-background/50 p-4">
-        <div>
-          <div className="font-medium">Fit Criteria</div>
-          <div className="text-sm text-muted-foreground">These criteria are used when you score any lead below.</div>
+        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+          <div>
+            <div className="font-medium">Fit Criteria &amp; Queue Ranking</div>
+            <div className="text-sm text-muted-foreground">
+              Deterministic rule filters run first; optional AI re-ranking refines only the top rule-passing matches.
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={useLlmRanking}
+                onChange={(event) => setUseLlmRanking(event.target.checked)}
+              />
+              AI re-rank top 10
+            </label>
+            <Button type="button" onClick={() => void handleRankQueue()} disabled={rankJobLeads.isPending}>
+              {rankJobLeads.isPending ? "Ranking..." : "Rank Queue"}
+            </Button>
+          </div>
         </div>
         <div className="grid gap-3 md:grid-cols-2">
           <CriteriaInput id="target-roles" label="Target Roles" value={criteriaForm.targetRoles} onChange={(value) => setCriteriaForm((current) => ({ ...current, targetRoles: value }))} />
@@ -442,7 +580,19 @@ export default function JobLeadsOverview() {
       </div>
 
       <div className="grid gap-3 rounded-xl border border-border bg-background/50 p-4">
-        <div className="grid gap-3 md:grid-cols-3">
+        <div className="grid gap-3 md:grid-cols-4">
+          <div className="grid gap-2">
+            <Label htmlFor="job-leads-sort">Queue Order</Label>
+            <Select value={filters.sort} onValueChange={(value) => updateFilters({ sort: value as "score" | "recent" })}>
+              <SelectTrigger id="job-leads-sort">
+                <SelectValue placeholder="Sort order" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="score">Best Match (Ranked)</SelectItem>
+                <SelectItem value="recent">Most Recent</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
           <div className="grid gap-2">
             <Label htmlFor="job-leads-source-filter">Source Filter</Label>
             <Select value={filters.source} onValueChange={(value) => updateFilters({ source: value as typeof ALL_SOURCES | JobLeadSource })}>
@@ -500,15 +650,22 @@ export default function JobLeadsOverview() {
                 </Button>
               ) : null}
             </div>
-            {jobLeads.map((lead) => {
+            {jobLeads.map((lead, index) => {
               const latestScore = getLatestScore(lead);
 
               return (
                 <div key={lead.id} className="rounded-xl border border-border bg-background/60 p-4 shadow-sm">
-                  <label className="mb-3 inline-flex items-center gap-2 text-xs text-muted-foreground">
-                    <input type="checkbox" className="size-4 accent-primary" checked={selectedLeadIds.includes(lead.id)} onChange={() => toggleLeadSelection(lead.id)} aria-label={`Select ${lead.company} - ${lead.title}`} />
-                    Select job
-                  </label>
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+                      <input type="checkbox" className="size-4 accent-primary" checked={selectedLeadIds.includes(lead.id)} onChange={() => toggleLeadSelection(lead.id)} aria-label={`Select ${lead.company} - ${lead.title}`} />
+                      Select job
+                    </label>
+                    {filters.sort === "score" ? (
+                      <span className="rounded-full border border-border bg-muted/40 px-2.5 py-0.5 text-xs font-medium text-foreground">
+                        Rank #{index + 1}
+                      </span>
+                    ) : null}
+                  </div>
                   <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                     <div className="space-y-2">
                       <div>
@@ -658,6 +815,14 @@ function formatSource(source: JobLeadSource) {
 
   if (source === "naukri") {
     return "Naukri";
+  }
+
+  if (source === "greenhouse") {
+    return "Greenhouse";
+  }
+
+  if (source === "lever") {
+    return "Lever";
   }
 
   return source.charAt(0).toUpperCase() + source.slice(1);

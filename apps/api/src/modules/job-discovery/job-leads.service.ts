@@ -7,6 +7,7 @@ import {
   CreateJobLeadDto,
   FitScoreCriteriaDto,
   JobLeadFilterDto,
+  RankJobLeadsDto,
   UpdateJobLeadStatusDto,
 } from './job-lead.dto';
 import { JobLeadEntity, JobLeadStatus } from './job-lead.entity';
@@ -79,7 +80,22 @@ export class JobLeadsService {
       );
     }
 
-    return query.getMany();
+    const leads = await query.getMany();
+
+    if (filters.sort === 'score') {
+      return [...leads].sort((a, b) => {
+        const scoreA = a.fitScores?.[0]?.score ?? -1;
+        const scoreB = b.fitScores?.[0]?.score ?? -1;
+        if (scoreB !== scoreA) {
+          return scoreB - scoreA;
+        }
+        return (
+          new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+        );
+      });
+    }
+
+    return leads;
   }
 
   async findOne(id: string) {
@@ -117,16 +133,54 @@ export class JobLeadsService {
 
   async score(id: string, dto: FitScoreCriteriaDto) {
     const lead = await this.findOne(id);
+    const ruleFilter = this.fitScoringService.evaluateRuleFilters(lead, dto);
     const fitScore = await this.fitScoringService.scoreJobLead(lead, dto);
 
     if (lead.status !== 'Applied' && lead.status !== 'Ignored') {
-      lead.status = this.getStatusForScore(fitScore.score);
+      lead.status = ruleFilter.passed
+        ? this.getStatusForScore(fitScore.score)
+        : 'Rejected';
       await this.jobLeadsRepository.save(lead);
     }
 
     return {
       ...(await this.findOne(id)),
       latestFitScore: fitScore,
+    };
+  }
+
+  async rankQueue(dto: RankJobLeadsDto) {
+    const leads = await this.findAll({
+      limit: Math.min(dto.limit ?? 50, 100),
+    });
+
+    const activeLeads = leads.filter(
+      (lead) => lead.status !== 'Applied' && lead.status !== 'Ignored',
+    );
+
+    const { results, llmUsed, filteredOut } =
+      await this.fitScoringService.rankJobLeads(activeLeads, dto, {
+        useLlm: dto.useLlm,
+        topN: dto.topN,
+      });
+
+    for (const item of results) {
+      item.jobLead.status = item.ruleFilter.passed
+        ? this.getStatusForScore(item.fitScore.score)
+        : 'Rejected';
+      await this.jobLeadsRepository.save(item.jobLead);
+    }
+
+    return {
+      rankedCount: results.length,
+      filteredOut,
+      llmUsed,
+      ranked: results.map((item) => ({
+        ...item.jobLead,
+        latestFitScore: item.fitScore,
+        ruleFilter: item.ruleFilter,
+        llmApplied: item.llmApplied,
+      })),
     };
   }
 

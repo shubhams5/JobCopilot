@@ -15,6 +15,7 @@ import {
   FetchJobLeadsDto,
   FitScoreCriteriaDto,
   JobLeadFilterDto,
+  RankJobLeadsDto,
   UpdateJobLeadStatusDto,
 } from './job-lead.dto';
 import { JobDiscoveryService } from './job-discovery.service';
@@ -45,6 +46,11 @@ export class JobLeadsController {
   @Post('discover')
   async discover(@Body() dto: DiscoverJobLeadsDto) {
     return this.jobDiscoveryService.discover(dto);
+  }
+
+  @Post('rank')
+  async rankQueue(@Body() dto: RankJobLeadsDto) {
+    return this.jobLeadsService.rankQueue(dto);
   }
 
   @Delete('bulk')

@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { AiService } from '../ai/ai.service';
 import { FitScoreCriteriaDto } from '../job-discovery/job-lead.dto';
 import { JobLeadEntity } from '../job-discovery/job-lead.entity';
 import {
@@ -9,25 +10,84 @@ import {
   FitScoreEntity,
   FitScoreRecommendation,
 } from './fit-score.entity';
+import {
+  findKeywordMatches,
+  findSkillMatches,
+  matchesTermWithBoundaries,
+} from './skill-matcher';
+
+export type RuleFilterEvaluation = {
+  passed: boolean;
+  reasons: string[];
+};
+
+export type RankedLeadResult = {
+  jobLead: JobLeadEntity;
+  fitScore: FitScoreEntity;
+  ruleFilter: RuleFilterEvaluation;
+  llmApplied: boolean;
+};
 
 @Injectable()
 export class FitScoringService {
   constructor(
     @InjectRepository(FitScoreEntity)
     private readonly fitScoresRepository: Repository<FitScoreEntity>,
+    @Optional() private readonly aiService?: AiService,
   ) {}
+
+  evaluateRuleFilters(
+    jobLead: JobLeadEntity,
+    dto: FitScoreCriteriaDto,
+  ): RuleFilterEvaluation {
+    const criteria = this.normalizeCriteria(dto);
+    const searchableText = this.buildSearchableText(jobLead);
+    const reasons: string[] = [];
+
+    const excludedHits = findKeywordMatches(
+      searchableText,
+      criteria.excludedKeywords,
+    );
+    if (excludedHits.length > 0) {
+      reasons.push(`Excluded keywords matched: ${excludedHits.join(', ')}`);
+    }
+
+    if (criteria.minimumSalary) {
+      const advertisedMax = jobLead.salaryMax ?? jobLead.salaryMin;
+      if (
+        typeof advertisedMax === 'number' &&
+        advertisedMax > 0 &&
+        advertisedMax < criteria.minimumSalary
+      ) {
+        reasons.push(
+          `Advertised salary (${advertisedMax}) is below minimum (${criteria.minimumSalary})`,
+        );
+      }
+    }
+
+    if (
+      criteria.locations.length > 0 &&
+      jobLead.location?.trim() &&
+      !jobLead.remote
+    ) {
+      const locationText = jobLead.location;
+      const locHits = findKeywordMatches(locationText, criteria.locations);
+      if (locHits.length === 0) {
+        reasons.push(
+          `Location "${jobLead.location}" does not match preferred locations`,
+        );
+      }
+    }
+
+    return {
+      passed: reasons.length === 0,
+      reasons,
+    };
+  }
 
   async scoreJobLead(jobLead: JobLeadEntity, dto: FitScoreCriteriaDto) {
     const criteria = this.normalizeCriteria(dto);
-    const searchableText = [
-      jobLead.title,
-      jobLead.company,
-      jobLead.location,
-      jobLead.description,
-    ]
-      .filter(Boolean)
-      .join(' ')
-      .toLowerCase();
+    const searchableText = this.buildSearchableText(jobLead);
 
     const breakdown = [
       this.scoreRole(jobLead.title, searchableText, criteria.targetRoles),
@@ -51,6 +111,167 @@ export class FitScoringService {
     });
 
     return this.fitScoresRepository.save(fitScore);
+  }
+
+  /**
+   * Two-stage ranking pipeline:
+   * 1. Deterministic rule filters & word-boundary/alias scoring run on every lead.
+   * 2. Hard-filtered leads are excluded from LLM calls.
+   * 3. Optional LLM re-ranking refines only the top-N rule-passing leads.
+   */
+  async rankJobLeads(
+    leads: JobLeadEntity[],
+    dto: FitScoreCriteriaDto,
+    options: { useLlm?: boolean; topN?: number } = {},
+  ): Promise<{ results: RankedLeadResult[]; llmUsed: boolean; filteredOut: number }> {
+    const criteria = this.normalizeCriteria(dto);
+    const evaluated: RankedLeadResult[] = [];
+
+    for (const lead of leads) {
+      const ruleFilter = this.evaluateRuleFilters(lead, criteria);
+      const fitScore = await this.scoreJobLead(lead, criteria);
+      evaluated.push({
+        jobLead: lead,
+        fitScore,
+        ruleFilter,
+        llmApplied: false,
+      });
+    }
+
+    const passing = evaluated
+      .filter((item) => item.ruleFilter.passed)
+      .sort((a, b) => b.fitScore.score - a.fitScore.score);
+    const failing = evaluated
+      .filter((item) => !item.ruleFilter.passed)
+      .sort((a, b) => b.fitScore.score - a.fitScore.score);
+
+    let llmUsed = false;
+    const topN = Math.max(1, Math.min(options.topN ?? 10, 20));
+    const candidatesForLlm = passing.slice(0, topN);
+
+    if (options.useLlm && this.aiService && candidatesForLlm.length > 0) {
+      const llmAdjustments = await this.rankTopCandidatesWithLlm(
+        candidatesForLlm,
+        criteria,
+      );
+
+      if (llmAdjustments.size > 0) {
+        llmUsed = true;
+        for (const item of candidatesForLlm) {
+          const adjustment = llmAdjustments.get(item.jobLead.id);
+          if (!adjustment) {
+            continue;
+          }
+
+          // Blend deterministic score (70%) + LLM score (30%) to keep ranking grounded
+          const blended = Math.max(
+            0,
+            Math.min(
+              100,
+              Math.round(item.fitScore.score * 0.7 + adjustment.score * 0.3),
+            ),
+          );
+          item.fitScore.score = blended;
+          item.fitScore.recommendation = this.getRecommendation(blended);
+          item.fitScore.breakdown = [
+            ...item.fitScore.breakdown,
+            {
+              category: 'AI semantic ranking',
+              score: Math.round(adjustment.score),
+              maxScore: 100,
+              matched: [],
+              missing: [],
+              note: adjustment.reason,
+            },
+          ];
+          item.fitScore = await this.fitScoresRepository.save(item.fitScore);
+          item.llmApplied = true;
+        }
+      }
+    }
+
+    const sortedPassing = [...passing].sort(
+      (a, b) => b.fitScore.score - a.fitScore.score,
+    );
+
+    return {
+      results: [...sortedPassing, ...failing],
+      llmUsed,
+      filteredOut: failing.length,
+    };
+  }
+
+  private async rankTopCandidatesWithLlm(
+    candidates: RankedLeadResult[],
+    criteria: FitScoreCriteriaSnapshot,
+  ): Promise<Map<string, { score: number; reason: string }>> {
+    const map = new Map<string, { score: number; reason: string }>();
+    if (!this.aiService) {
+      return map;
+    }
+
+    const compactJobs = candidates.map((item) => ({
+      id: item.jobLead.id,
+      title: item.jobLead.title,
+      company: item.jobLead.company,
+      location: item.jobLead.location ?? (item.jobLead.remote ? 'Remote' : ''),
+      ruleScore: item.fitScore.score,
+      snippet: (item.jobLead.description ?? '').slice(0, 400),
+    }));
+
+    const prompt = [
+      'Score each job lead from 0 to 100 for semantic fit against the candidate criteria.',
+      `Target roles: ${criteria.targetRoles.join(', ') || 'Any'}`,
+      `Required skills: ${criteria.requiredSkills.join(', ') || 'None specified'}`,
+      `Preferred skills: ${criteria.preferredSkills.join(', ') || 'None specified'}`,
+      `Preferred locations: ${criteria.locations.join(', ') || 'Any'}`,
+      `Jobs: ${JSON.stringify(compactJobs)}`,
+      'Return JSON array: [{"id":"...","score":0-100,"reason":"one short sentence"}]',
+    ].join('\n');
+
+    try {
+      const response = await this.aiService.generateJson(prompt, 'fast');
+      const parsed = JSON.parse(response.text) as Array<{
+        id?: string;
+        score?: number;
+        reason?: string;
+      }>;
+
+      if (!Array.isArray(parsed)) {
+        return map;
+      }
+
+      for (const entry of parsed) {
+        if (
+          typeof entry?.id === 'string' &&
+          typeof entry?.score === 'number' &&
+          Number.isFinite(entry.score)
+        ) {
+          map.set(entry.id, {
+            score: Math.max(0, Math.min(100, entry.score)),
+            reason:
+              typeof entry.reason === 'string' && entry.reason.trim()
+                ? entry.reason.trim()
+                : 'LLM semantic fit evaluation.',
+          });
+        }
+      }
+    } catch {
+      // Gracefully fall back to deterministic rule score when AI is unavailable.
+    }
+
+    return map;
+  }
+
+  private buildSearchableText(jobLead: JobLeadEntity): string {
+    return [
+      jobLead.title,
+      jobLead.company,
+      jobLead.location,
+      jobLead.description,
+    ]
+      .filter(Boolean)
+      .join(' ');
   }
 
   private normalizeCriteria(
@@ -120,8 +341,8 @@ export class FitScoringService {
       return false;
     }
     if (
-      titleText.includes(normalizedRole) ||
-      searchableText.includes(normalizedRole)
+      matchesTermWithBoundaries(titleText, normalizedRole) ||
+      matchesTermWithBoundaries(searchableText, normalizedRole)
     ) {
       return true;
     }
@@ -134,18 +355,25 @@ export class FitScoringService {
       return false;
     }
 
-    // "Senior Software Engineer" should match title "Software Engineer"
-    // and "Backend Engineer" should match "Senior Backend Engineer".
-    const titleHits = roleTokens.filter((token) => titleText.includes(token));
+    const titleHits = roleTokens.filter((token) =>
+      matchesTermWithBoundaries(titleText, token),
+    );
     if (titleHits.length >= Math.ceil(roleTokens.length * 0.6)) {
       return true;
     }
 
     const synonyms: Record<string, string[]> = {
-      engineer: ['developer', 'dev', 'programmer'],
-      developer: ['engineer', 'dev', 'programmer'],
+      engineer: ['developer', 'developers', 'dev', 'programmer'],
+      developer: ['engineer', 'engineers', 'dev', 'programmer'],
       backend: ['back-end', 'back end', 'server', 'api', 'node'],
-      full: ['frontend', 'front-end', 'front end', 'full-stack', 'full stack', 'react'],
+      full: [
+        'frontend',
+        'front-end',
+        'front end',
+        'full-stack',
+        'full stack',
+        'react',
+      ],
       fullstack: [
         'full-stack',
         'full stack',
@@ -156,12 +384,14 @@ export class FitScoringService {
       ],
       stack: ['frontend', 'front-end', 'front end', 'full-stack', 'full stack'],
     };
-    const expandedTitle = ` ${titleText} `;
+
     const synonymHits = roleTokens.filter((token) => {
-      if (expandedTitle.includes(` ${token} `) || titleText.includes(token)) {
+      if (matchesTermWithBoundaries(titleText, token)) {
         return true;
       }
-      return (synonyms[token] ?? []).some((syn) => titleText.includes(syn));
+      return (synonyms[token] ?? []).some((syn) =>
+        matchesTermWithBoundaries(titleText, syn),
+      );
     });
     return synonymHits.length >= Math.ceil(roleTokens.length * 0.6);
   }
@@ -181,9 +411,7 @@ export class FitScoringService {
       };
     }
 
-    const matched = this.findMatches(searchableText, requiredSkills);
-    // Cap denominator so long skill lists (backend+frontend+devops) do not
-    // bury real overlap like React.js + TypeScript + Next.js on a JD.
+    const matched = findSkillMatches(searchableText, requiredSkills);
     const denominator = Math.min(requiredSkills.length, 5);
     const score = Math.round(Math.min(1, matched.length / denominator) * 30);
 
@@ -212,7 +440,7 @@ export class FitScoringService {
       };
     }
 
-    const matched = this.findMatches(searchableText, preferredSkills);
+    const matched = findSkillMatches(searchableText, preferredSkills);
     const score = Math.round((matched.length / preferredSkills.length) * 15);
 
     return {
@@ -242,8 +470,8 @@ export class FitScoringService {
 
     const locationText = `${jobLead.location ?? ''} ${
       jobLead.remote ? 'remote' : ''
-    }`.toLowerCase();
-    const matched = this.findMatches(locationText, locations);
+    }`;
+    const matched = findKeywordMatches(locationText, locations);
 
     return {
       category: 'Location',
@@ -293,7 +521,7 @@ export class FitScoringService {
     searchableText: string,
     excludedKeywords: string[],
   ): FitScoreBreakdownItem {
-    const matched = this.findMatches(searchableText, excludedKeywords);
+    const matched = findKeywordMatches(searchableText, excludedKeywords);
     const penalty = matched.length > 0 ? -30 : 0;
 
     return {
@@ -307,24 +535,6 @@ export class FitScoringService {
           ? 'Excluded keywords were found in the job text.'
           : 'No excluded keywords were found.',
     };
-  }
-
-  private findMatches(searchableText: string, terms: string[]) {
-    const haystack = this.normalizeMatchText(searchableText);
-    return terms.filter((term) =>
-      haystack.includes(this.normalizeMatchText(term)),
-    );
-  }
-
-  private normalizeMatchText(value: string) {
-    return value
-      .toLowerCase()
-      .replace(/node\.?\s*js/g, 'nodejs')
-      .replace(/react\.?\s*js/g, 'reactjs')
-      .replace(/next\.?\s*js/g, 'nextjs')
-      .replace(/[^a-z0-9+#]+/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
   }
 
   private getRecommendation(score: number): FitScoreRecommendation {

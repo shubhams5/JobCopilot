@@ -97,6 +97,10 @@ export class JobLeadFilterDto {
   query?: string;
 
   @IsOptional()
+  @IsIn(['recent', 'score'])
+  sort?: 'recent' | 'score';
+
+  @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
@@ -148,6 +152,24 @@ export class FitScoreCriteriaDto {
   @IsInt()
   @Min(0)
   minimumSalary?: number;
+}
+
+export class RankJobLeadsDto extends FitScoreCriteriaDto {
+  @IsOptional()
+  @IsBoolean()
+  useLlm?: boolean;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  topN?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  limit?: number;
 }
 
 export class DiscoverJobLeadsDto {

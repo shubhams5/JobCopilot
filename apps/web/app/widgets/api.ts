@@ -490,7 +490,7 @@ export type VerifyCandidateFactsInput = {
   screeningKeys?: string[];
 };
 
-export const JOB_LEAD_SOURCES = ["linkedin", "indeed", "naukri", "manual"] as const;
+export const JOB_LEAD_SOURCES = ["linkedin", "indeed", "naukri", "greenhouse", "lever", "manual"] as const;
 export const JOB_LEAD_STATUSES = ["Discovered", "Qualified", "Rejected", "Applied", "Ignored"] as const;
 
 export type JobLeadSource = (typeof JOB_LEAD_SOURCES)[number];
@@ -560,6 +560,7 @@ export type JobLeadFilters = {
   source?: JobLeadSource;
   status?: JobLeadStatus;
   query?: string;
+  sort?: "recent" | "score";
   limit?: number;
 };
 
@@ -570,6 +571,60 @@ export type FitScoreCriteriaInput = {
   excludedKeywords?: string[];
   locations?: string[];
   minimumSalary?: number;
+};
+
+export type RankJobLeadsInput = FitScoreCriteriaInput & {
+  useLlm?: boolean;
+  topN?: number;
+  limit?: number;
+};
+
+export type RankJobLeadsResult = {
+  rankedCount: number;
+  filteredOut: number;
+  llmUsed: boolean;
+  ranked: JobLead[];
+};
+
+export type DiscoverySourcesStatus = {
+  imapConfigured: boolean;
+  greenhouseBoards: string[];
+  leverCompanies: string[];
+  pollingEnabled: boolean;
+  isPolling: boolean;
+  lastRunAt: string | null;
+};
+
+export type FetchJobLeadsInput = {
+  query?: string;
+  location?: string;
+  includeEmailAlerts?: boolean;
+  greenhouseBoards?: string[];
+  leverCompanies?: string[];
+  limit?: number;
+};
+
+export type FetchJobLeadsResult = {
+  triggeredAt: string;
+  discovered: number;
+  saved: number;
+  emailAlerts: {
+    configured: boolean;
+    scanned: number;
+    skippedAlreadyProcessed: number;
+    processed: number;
+    discovered: number;
+    saved: number;
+    errors: string[];
+  };
+  atsBoards: Array<{
+    source: "greenhouse" | "lever";
+    board: string;
+    discovered: number;
+    saved: number;
+    errors: string[];
+  }>;
+  errors: string[];
 };
 
 export function getErrorMessage(error: unknown, fallback: string) {
@@ -653,12 +708,54 @@ export function useJobLeads(filters: JobLeadFilters = {}) {
         searchParams.set("query", filters.query.trim());
       }
 
+      if (filters.sort) {
+        searchParams.set("sort", filters.sort);
+      }
+
       if (filters.limit) {
         searchParams.set("limit", String(filters.limit));
       }
 
       const suffix = searchParams.size > 0 ? `?${searchParams.toString()}` : "";
       return request<JobLead[]>(`/job-leads${suffix}`);
+    },
+  });
+}
+
+export function useDiscoverySourcesStatus() {
+  return useQuery({
+    queryKey: ["discoverySourcesStatus"],
+    queryFn: async () => request<DiscoverySourcesStatus>("/job-leads/sources/status"),
+  });
+}
+
+export function useFetchJobLeadsNow() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (payload: FetchJobLeadsInput = {}) =>
+      request<FetchJobLeadsResult>("/job-leads/fetch-now", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["jobLeads"] });
+      void queryClient.invalidateQueries({ queryKey: ["discoverySourcesStatus"] });
+    },
+  });
+}
+
+export function useRankJobLeads() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (payload: RankJobLeadsInput) =>
+      request<RankJobLeadsResult>("/job-leads/rank", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["jobLeads"] });
     },
   });
 }
