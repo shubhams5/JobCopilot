@@ -160,26 +160,6 @@ const RULES: Array<{
     pattern: /portfolio|personal\s*website/i,
     resolve: (c) => nonEmpty(c.portfolioUrl),
   },
-  {
-    pattern:
-      /restrictive\s*covenant|non-?compete|litigation|criminal|conviction|conflict\s*of\s*interest/i,
-    resolve: (c) =>
-      nonEmpty(c.screeningAnswers?.['Restrictive covenants']) ??
-      nonEmpty(c.screeningAnswers?.['Litigation']),
-    verified: (c) =>
-      c.screeningAnswerMeta?.['Restrictive covenants']?.verified === true ||
-      c.screeningAnswerMeta?.['Litigation']?.verified === true,
-    reason: 'Legal answers are used only when already stored.',
-  },
-  {
-    pattern:
-      /if\s*yes|otherwise.*n\/?a|brief\s*description|please\s*type.*n\/?a|please\s*explain/i,
-    resolve: () => 'N/A',
-  },
-  {
-    pattern: /^use\s*name\s*only$/i,
-    resolve: () => 'Yes',
-  },
 ];
 
 export function matchLexiconField(

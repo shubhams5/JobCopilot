@@ -43,15 +43,11 @@ function isYesNoField(field: NormalizedField): boolean {
   return /yes\s*\/\s*no|\byes\b.*\bno\b/i.test(field.label);
 }
 
-function isComplianceFollowUpField(field: NormalizedField): boolean {
-  if (field.type !== 'textarea' && field.type !== 'text') return false;
-  return /if\s*yes|otherwise.*n\/?a|brief\s*description|please\s*type.*n\/?a|please\s*explain|additional\s*(details|information)/i.test(
-    field.label,
-  );
-}
+const RESTRICTED_NO_GUESS_PATTERN =
+  /\b(work\s*authori[sz]ation|authori[sz]ed\s+to\s+work|legally\s+authori[sz]ed|visa|sponsorship|sponsor\b|passport|citizenship|right\s+to\s+work|restrictive\s+covenant|non-?compete|litigation|criminal|conviction|felony|background\s+check|conflict\s+of\s+interest|start\s+within|join\s+within|earliest\s+start|availability\s+to\s+start|available\s+to\s+join|serving\s+notice|use\s+name\s+only)\b/i;
 
-function isUseNameOnlyField(field: NormalizedField): boolean {
-  return field.type === 'checkbox' && /use\s*name\s*only/i.test(field.label);
+function isRestrictedNoGuessQuestion(label: string): boolean {
+  return RESTRICTED_NO_GUESS_PATTERN.test(label);
 }
 
 function elapsedMs(startedAt: number) {
@@ -112,28 +108,6 @@ export class AiFieldMapperService {
 
       if (isWorkHistoryField(field.label)) {
         unknown.push(field);
-        continue;
-      }
-
-      if (isUseNameOnlyField(field)) {
-        answers.push({
-          fieldId: field.id,
-          label: field.label,
-          value: 'Yes',
-          source: 'lexicon',
-        });
-        answeredIds.add(field.id);
-        continue;
-      }
-
-      if (isComplianceFollowUpField(field)) {
-        answers.push({
-          fieldId: field.id,
-          label: field.label,
-          value: 'N/A',
-          source: 'lexicon',
-        });
-        answeredIds.add(field.id);
         continue;
       }
 
@@ -201,7 +175,7 @@ export class AiFieldMapperService {
         continue;
       }
 
-      if (!resolved.eligibleForDraft) {
+      if (!resolved.eligibleForDraft || isRestrictedNoGuessQuestion(field.label)) {
         answers.push({
           fieldId: field.id,
           label: field.label,
@@ -209,7 +183,9 @@ export class AiFieldMapperService {
           source: 'memory',
           verified: false,
           requiresReview: true,
-          reason: resolved.reason ?? 'Unknown. Not invented.',
+          reason:
+            resolved.reason ??
+            'Requires manual review; answer is not inferred automatically.',
           resolutionSource: 'candidate_fact',
           confidence: 0,
         });

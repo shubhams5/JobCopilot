@@ -343,18 +343,6 @@ function factAnswer(
   };
 }
 
-function skillListed(facts: CandidateFacts, skill: string): boolean {
-  const pools = [
-    ...(facts.backendSkills ?? []),
-    ...(facts.frontendSkills ?? []),
-    ...(facts.databaseSkills ?? []),
-    ...(facts.cloudSkills ?? []),
-    ...(facts.devopsSkills ?? []),
-    ...(facts.aiSkills ?? []),
-  ];
-  return pools.some((item) => extractSkillSubject(item) === skill || item.toLowerCase() === skill);
-}
-
 function yearsFromMonths(months?: number | null): string | null {
   if (months == null || Number.isNaN(months)) return null;
   const years = Math.round((months / 12) * 10) / 10;
@@ -483,18 +471,9 @@ export function resolveAnswer(
   }
 
   if (parsed.kind === 'skill_yesno' && parsed.skill) {
-    if (skillListed(facts, parsed.skill)) {
-      return factAnswer(
-        question,
-        'Yes',
-        `skill:${parsed.skill}`,
-        false,
-        `${parsed.skill} is listed in skills. This is not a years-of-experience answer and still needs review.`,
-      );
-    }
     return missing(
       question,
-      `No ${parsed.skill} fact in Candidate Memory. A related technology was not used.`,
+      `No explicitly confirmed screening answer for ${parsed.skill}. Skills lists are not used to auto-answer yes/no questions.`,
       false,
     );
   }

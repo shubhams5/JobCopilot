@@ -262,4 +262,85 @@ describe('AiFieldMapperService', () => {
       'Alex Developer',
     );
   });
+
+  it('never auto-answers legal, work authorization, availability, AWS/Azure, compliance follow-up, or Use name only fields', async () => {
+    const localMemory = {
+      getCandidate: jest.fn(async () => ({
+        ...candidate,
+        cloudSkills: ['AWS', 'Azure'],
+        devopsSkills: ['Kubernetes', 'Docker'],
+        screeningAnswers: {},
+        screeningAnswerMeta: {},
+      })),
+    } as unknown as CandidateMemoryService;
+    const local = new AiFieldMapperService(
+      localMemory,
+      { generateJson } as unknown as AiService,
+    );
+
+    const fieldsToCheck: NormalizedField[] = [
+      field({ id: 'auth', label: 'Are you legally authorized to work in India?', type: 'radio', options: ['Yes', 'No'] }),
+      field({ id: 'visa', label: 'Will you now or in the future require visa sponsorship?', type: 'radio', options: ['Yes', 'No'] }),
+      field({ id: 'cov', label: 'Are you bound by any restrictive covenants or non-compete agreements?', type: 'radio', options: ['Yes', 'No'] }),
+      field({ id: 'lit', label: 'Have you ever been involved in litigation with a former employer?', type: 'radio', options: ['Yes', 'No'] }),
+      field({ id: 'join', label: 'Can you start within 2 months?', type: 'radio', options: ['Yes', 'No'] }),
+      field({ id: 'aws', label: 'Do you have enterprise AWS experience?', type: 'radio', options: ['Yes', 'No'] }),
+      field({ id: 'azure', label: 'How many years of Azure experience do you have?', type: 'number' }),
+      field({ id: 'k8s', label: 'How many years of Kubernetes experience do you have?', type: 'number' }),
+      field({ id: 'followup', label: 'If yes, please explain (otherwise type N/A)', type: 'textarea' }),
+      field({ id: 'nameonly', label: 'Use name only', type: 'checkbox' }),
+    ];
+
+    const result = await local.mapFields(fieldsToCheck);
+
+    expect(generateJson).not.toHaveBeenCalled();
+    for (const f of fieldsToCheck) {
+      const ans = result.answers.find((a) => a.fieldId === f.id);
+      expect(ans).toBeDefined();
+      expect(ans?.value).toBe('');
+      expect(ans?.requiresReview).toBe(true);
+      expect(ans?.verified).toBe(false);
+    }
+  });
+
+  it('reuses explicitly verified screening answer for work authorization without AI call', async () => {
+    const localMemory = {
+      getCandidate: jest.fn(async () => ({
+        ...candidate,
+        screeningAnswers: {
+          'Are you legally authorized to work in India?': 'Yes',
+        },
+        screeningAnswerMeta: {
+          'Are you legally authorized to work in India?': {
+            source: 'user',
+            verified: true,
+          },
+        },
+      })),
+    } as unknown as CandidateMemoryService;
+    const local = new AiFieldMapperService(
+      localMemory,
+      { generateJson } as unknown as AiService,
+    );
+
+    const result = await local.mapFields([
+      field({
+        id: 'auth',
+        label: 'Are you legally authorized to work in India?',
+        type: 'radio',
+        options: ['Yes', 'No'],
+      }),
+    ]);
+
+    expect(generateJson).not.toHaveBeenCalled();
+    expect(result.answers[0]).toEqual(
+      expect.objectContaining({
+        fieldId: 'auth',
+        value: 'Yes',
+        verified: true,
+        requiresReview: false,
+        resolutionSource: 'verified_memory',
+      }),
+    );
+  });
 });
