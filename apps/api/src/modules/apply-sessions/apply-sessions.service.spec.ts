@@ -296,10 +296,26 @@ describe('ApplySessionsService bulk outcome confirmation', () => {
       session,
       item,
       item.jobLead,
+      'Application confirmed by user',
     );
     expect(item.status).toBe('Submitted');
     expect(session.stats.paused).toBe(0);
     expect(internals.completeIfDone).toHaveBeenCalledWith('session-1');
+  });
+
+  it('is idempotent on repeated applied confirmation and does not duplicate stats or tracker', async () => {
+    const { service, internals, item, session } = createService();
+
+    await service.confirmBulkItem('session-1', 'item-1', {
+      outcome: 'applied',
+    });
+    await service.confirmBulkItem('session-1', 'item-1', {
+      outcome: 'applied',
+    });
+
+    expect(internals.markItemSubmitted).toHaveBeenCalledTimes(1);
+    expect(item.status).toBe('Submitted');
+    expect(session.stats.paused).toBe(0);
   });
 
   it('does not create a tracker when the user confirms it was not applied', async () => {
@@ -326,8 +342,174 @@ describe('ApplySessionsService bulk outcome confirmation', () => {
       session,
       item,
       null,
+      'Application confirmed by user',
     );
     expect(item.status).toBe('Submitted');
+  });
+});
+
+describe('ApplySessionsService submit verification', () => {
+  const originalEnv = process.env.APPLY_SESSIONS_ENABLED;
+
+  afterEach(() => {
+    if (originalEnv === undefined) {
+      delete process.env.APPLY_SESSIONS_ENABLED;
+    } else {
+      process.env.APPLY_SESSIONS_ENABLED = originalEnv;
+    }
+  });
+
+  function createSubmitHarness(submitResult: {
+    status: 'verified' | 'unverified' | 'navigation_only' | 'not_found' | 'blocked';
+    evidence?: { type: 'confirmation_text'; detail: string };
+    reason?: string;
+  }) {
+    process.env.APPLY_SESSIONS_ENABLED = 'true';
+
+    const item = {
+      id: 'item-1',
+      title: 'Backend Engineer',
+      company: 'Acme',
+      externalUrl: 'https://boards.greenhouse.io/acme/jobs/1',
+      status: 'AwaitingReview',
+      answers: [],
+      browserLog: [],
+      formState: { fields: [], coverLetterRequired: false, detectedAt: '' },
+      jobLead: { id: 'lead-1', company: 'Acme', title: 'Backend Engineer', url: 'https://boards.greenhouse.io/acme/jobs/1' },
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+    } as unknown as ApplySessionItemEntity;
+
+    const session = {
+      id: 'session-1',
+      source: 'greenhouse',
+      status: 'Paused',
+      criteria: { mode: 'direct', limit: 1, relevanceMode: 'search_only', minFitScore: 0 },
+      profile: { fullName: 'Alex', email: 'alex@example.com' },
+      answerBank: {},
+      stats: { discovered: 1, skipped: 0, applied: 0, paused: 1, failed: 0 },
+      logs: [],
+      items: [item],
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+    } as unknown as ApplySessionEntity;
+
+    const applicationsService = {
+      findExistingApplication: jest.fn(async () => null),
+      create: jest.fn(async (dto) => ({ id: 'app-1', ...dto })),
+    };
+    const jobLeadsService = {
+      updateStatus: jest.fn(async () => undefined),
+    };
+    const itemsRepository = {
+      findOne: jest.fn(async () => item),
+      save: jest.fn(async (entity) => entity),
+      count: jest.fn(async () => 0),
+    };
+    const sessionsRepository = {
+      findOne: jest.fn(async () => session),
+      save: jest.fn(async (entity) => entity),
+    };
+    const page = {
+      goto: jest.fn(async () => undefined),
+      url: jest.fn(() => 'https://boards.greenhouse.io/acme/jobs/1'),
+      locator: jest.fn(() => ({
+        first: () => ({
+          count: jest.fn(async () => 0),
+          isVisible: jest.fn(async () => false),
+        }),
+      })),
+    };
+    const browser = {
+      close: jest.fn(async () => undefined),
+    };
+
+    const service = new ApplySessionsService(
+      sessionsRepository as unknown as Repository<ApplySessionEntity>,
+      itemsRepository as unknown as Repository<ApplySessionItemEntity>,
+      jobLeadsService as unknown as JobLeadsService,
+      {} as FitScoringService,
+      applicationsService as unknown as ApplicationsService,
+      {} as CandidateMemoryService,
+      { detect: jest.fn(async () => []) } as never,
+      {
+        fill: jest.fn(async () => undefined),
+        submit: jest.fn(async () => submitResult),
+      } as never,
+      { mapFields: jest.fn() } as never,
+      { recommend: jest.fn(async () => null) } as never,
+      { generate: jest.fn(async () => '') } as never,
+      { emit: jest.fn(), stream: jest.fn(), complete: jest.fn() } as never,
+      {
+        launch: jest.fn(async () => ({ browser, page, context: {} })),
+        resolveStorageStatePath: jest.fn(() => null),
+      } as never,
+    );
+
+    return { service, session, item, applicationsService, jobLeadsService };
+  }
+
+  it('moves item to AwaitingConfirmation when submit click has no confirmation evidence', async () => {
+    const { service, session, item, applicationsService } = createSubmitHarness({
+      status: 'unverified',
+      reason: 'No confirmation detected',
+    });
+
+    await service.submit('session-1');
+
+    expect(item.status).toBe('AwaitingConfirmation');
+    expect(session.status).toBe('Paused');
+    expect(session.stats.applied).toBe(0);
+    expect(applicationsService.create).not.toHaveBeenCalled();
+  });
+
+  it('moves item to AwaitingConfirmation when only navigation buttons exist', async () => {
+    const { service, session, item, applicationsService } = createSubmitHarness({
+      status: 'navigation_only',
+      reason: 'Only Next/Continue found',
+    });
+
+    await service.submit('session-1');
+
+    expect(item.status).toBe('AwaitingConfirmation');
+    expect(session.status).toBe('Paused');
+    expect(session.stats.applied).toBe(0);
+    expect(applicationsService.create).not.toHaveBeenCalled();
+  });
+
+  it('marks application Applied and increments stats when submit is verified', async () => {
+    const { service, session, item, applicationsService, jobLeadsService } =
+      createSubmitHarness({
+        status: 'verified',
+        evidence: {
+          type: 'confirmation_text',
+          detail: 'Detected confirmation message: "Thank you for applying"',
+        },
+      });
+
+    await service.submit('session-1');
+
+    expect(item.status).toBe('Submitted');
+    expect(session.stats.applied).toBe(1);
+    expect(session.stats.paused).toBe(0);
+    expect(applicationsService.create).toHaveBeenCalledTimes(1);
+    expect(jobLeadsService.updateStatus).toHaveBeenCalledWith('lead-1', {
+      status: 'Applied',
+    });
+  });
+
+  it('marks item Failed and does not increment applied stats when submit button is not found', async () => {
+    const { service, session, item, applicationsService } = createSubmitHarness({
+      status: 'not_found',
+      reason: 'Final submit button not found',
+    });
+
+    await service.submit('session-1');
+
+    expect(item.status).toBe('Failed');
+    expect(session.stats.applied).toBe(0);
+    expect(session.stats.failed).toBe(1);
+    expect(applicationsService.create).not.toHaveBeenCalled();
   });
 });
 

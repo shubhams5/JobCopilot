@@ -355,19 +355,27 @@ export class ApplySessionsService {
         coverLetter: coverLetter ?? undefined,
       });
 
-      const submitted = await this.formFiller.submit(page);
-      if (!submitted) {
+      const submitResult = await this.formFiller.submit(page);
+      if (
+        submitResult.status === 'not_found' ||
+        submitResult.status === 'blocked'
+      ) {
         item.status = 'Failed';
-        item.notes = 'Submit button was not found or click failed';
+        item.notes =
+          submitResult.reason ?? 'Submit button was not found or click failed';
         item.progress = {
           step: 'Failed',
           percent: 100,
           message: item.notes,
         };
         await this.itemsRepository.save(item);
-        await this.bumpStat(id, 'failed');
+        session.stats = {
+          ...session.stats,
+          paused: Math.max(0, session.stats.paused - 1),
+        };
         session.logs = [...session.logs, createApplyLog('error', item.notes)];
         await this.sessionsRepository.save(session);
+        await this.bumpStat(id, 'failed');
         this.progressHub.emit(id, {
           type: 'error',
           message: item.notes,
@@ -378,12 +386,60 @@ export class ApplySessionsService {
         return this.findOne(id);
       }
 
+      if (
+        submitResult.status === 'unverified' ||
+        submitResult.status === 'navigation_only'
+      ) {
+        const reason =
+          submitResult.reason ??
+          'Submission outcome could not be verified automatically; please confirm manually';
+        item.status = 'AwaitingConfirmation';
+        item.notes = reason;
+        item.progress = {
+          step: 'AwaitingConfirmation',
+          percent: 90,
+          message:
+            'Could not verify submission automatically. Confirm whether the application was submitted.',
+        };
+        await this.itemsRepository.save(item);
+        session.status = 'Paused';
+        session.logs = [
+          ...session.logs,
+          createApplyLog(
+            'warning',
+            `Awaiting user confirmation for ${item.title}: ${reason}`,
+          ),
+        ];
+        await this.sessionsRepository.save(session);
+        this.progressHub.emit(id, {
+          type: 'status',
+          step: 'AwaitingConfirmation',
+          percent: 90,
+          status: 'Paused',
+          message: item.progress.message,
+          payload: { itemId: item.id },
+        });
+        return this.findOne(id);
+      }
+
       session.stats = {
         ...session.stats,
         paused: Math.max(0, session.stats.paused - 1),
       };
+      session.logs = [
+        ...session.logs,
+        createApplyLog(
+          'info',
+          `Verified submission for ${item.title}${submitResult.evidence ? ` (${submitResult.evidence.detail})` : ''}`,
+        ),
+      ];
       await this.sessionsRepository.save(session);
-      await this.markItemSubmitted(session, item, item.jobLead);
+      await this.markItemSubmitted(
+        session,
+        item,
+        item.jobLead,
+        submitResult.evidence?.detail,
+      );
 
       this.progressHub.emit(id, {
         type: 'status',
@@ -415,14 +471,31 @@ export class ApplySessionsService {
   ) {
     const session = await this.requireSession(sessionId);
     const item = session.items?.find((candidate) => candidate.id === itemId);
-    if (!item || item.status !== 'AwaitingConfirmation') {
+    if (!item) {
+      throw new BadRequestException(
+        `Apply session item ${itemId} is not awaiting confirmation`,
+      );
+    }
+
+    if (item.status === 'Submitted' && dto.outcome === 'applied') {
+      return this.findOne(sessionId);
+    }
+    if (item.status === 'Failed' && dto.outcome === 'not_applied') {
+      return this.findOne(sessionId);
+    }
+    if (item.status !== 'AwaitingConfirmation') {
       throw new BadRequestException(
         `Apply session item ${itemId} is not awaiting confirmation`,
       );
     }
 
     if (dto.outcome === 'applied') {
-      await this.markItemSubmitted(session, item, item.jobLead);
+      await this.markItemSubmitted(
+        session,
+        item,
+        item.jobLead,
+        'Application confirmed by user',
+      );
     } else {
       item.status = 'Failed';
       item.notes = 'User confirmed the application was not submitted';
@@ -565,7 +638,17 @@ export class ApplySessionsService {
     if (pausedItem) {
       const resolution = dto.pausedItemResolution ?? 'skip';
       if (resolution === 'submitted') {
-        await this.markItemSubmitted(session, pausedItem, pausedItem.jobLead);
+        session.stats = {
+          ...session.stats,
+          paused: Math.max(0, session.stats.paused - 1),
+        };
+        await this.sessionsRepository.save(session);
+        await this.markItemSubmitted(
+          session,
+          pausedItem,
+          pausedItem.jobLead,
+          'Application confirmed by user on resume',
+        );
       } else {
         pausedItem.status = 'Skipped';
         pausedItem.notes =
@@ -1689,7 +1772,12 @@ export class ApplySessionsService {
     session: ApplySessionEntity,
     item: ApplySessionItemEntity,
     jobLead?: JobLeadEntity | null,
+    evidenceNote?: string,
   ) {
+    if (item.status === 'Submitted') {
+      return;
+    }
+
     const company = jobLead?.company ?? item.company;
     const role = jobLead?.title ?? item.title;
     const jobLink = jobLead?.url ?? item.externalUrl;
@@ -1717,11 +1805,11 @@ export class ApplySessionsService {
     item.status = 'Submitted';
     item.application = application;
     item.jobLead = jobLead ?? null;
-    item.notes = item.notes ?? 'Application submitted and saved';
+    item.notes = evidenceNote ?? item.notes ?? 'Application submitted and saved';
     item.progress = {
       step: 'Submitted',
       percent: 100,
-      message: 'Application submitted and saved',
+      message: evidenceNote ?? 'Application submitted and saved',
     };
     await this.itemsRepository.save(item);
     await this.bumpStat(session.id, 'applied');

@@ -315,6 +315,7 @@ export type ApplySession = {
     relevanceMode: ApplyRelevanceMode;
     minFitScore: number;
     naukriMode?: NaukriApplyMode;
+    executionMode?: "playwright" | "extension";
     requireCoverLetter?: boolean;
     fitCriteria?: FitScoreCriteriaInput;
   };
