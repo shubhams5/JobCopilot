@@ -7,8 +7,8 @@ import {
   isInNaukriChatbotDrawer,
   isNaukriChatbotUploader,
   naukriChatbotSelectorFor,
-} from "../sites/naukri-chatbot";
-import { isFinalSubmitLabel } from "./fill-policy";
+} from "../sites/naukri-chatbot.ts";
+import { isFinalSubmitLabel } from "./fill-policy.ts";
 
 function cssPath(el: Element): string {
   const naukriSelector = naukriChatbotSelectorFor(el);
@@ -962,11 +962,16 @@ function fillCheckbox(el: HTMLInputElement, value: string): boolean {
   return el.checked === shouldCheck;
 }
 
+export type FillFailure = {
+  label: string;
+  reason: string;
+};
+
 export type FillResult = {
   filled: string[];
   filledFieldIds: string[];
   skippedFiles: string[];
-  failed: string[];
+  failed: FillFailure[];
   /** Counts only — no field values / PII. */
   stats: {
     text: number;
@@ -979,67 +984,192 @@ export async function fillFormFields(answers: Array<{ fieldId: string; selector?
   const filled: string[] = [];
   const filledFieldIds: string[] = [];
   const skippedFiles: string[] = [];
-  const failed: string[] = [];
+  const failed: FillFailure[] = [];
   const stats = { text: 0, location: 0, fallbackChars: 0 };
   const byId = new Map(fields.map((f) => [f.id, f]));
   const markFilled = (fieldId: string, label: string) => {
     filled.push(label);
     filledFieldIds.push(fieldId);
   };
+  const logFillDebug = (info: {
+    fieldId: string;
+    label: string;
+    selector?: string;
+    metaFound: boolean;
+    elementFound: boolean;
+    branch: string;
+    outcome: string;
+    reason?: string;
+  }) => {
+    console.log("[ApplyAssist] fill debug", info);
+  };
+  const recordFailure = (info: {
+    fieldId: string;
+    label: string;
+    selector?: string;
+    metaFound: boolean;
+    elementFound: boolean;
+    branch: string;
+    reason: string;
+  }) => {
+    failed.push({ label: info.label, reason: info.reason });
+    logFillDebug({ ...info, outcome: "failed" });
+  };
 
   for (const answer of answers) {
     const meta = byId.get(answer.fieldId);
+    const metaFound = Boolean(meta);
     const selector = answer.selector || meta?.selector;
     const label = meta?.label || answer.fieldId;
     if (!answer.value?.trim()) {
+      logFillDebug({
+        fieldId: answer.fieldId,
+        label,
+        selector,
+        metaFound,
+        elementFound: false,
+        branch: "empty-value",
+        outcome: "skipped",
+        reason: "Empty answer value",
+      });
       continue;
     }
     if (!selector) {
-      failed.push(label);
+      recordFailure({
+        fieldId: answer.fieldId,
+        label,
+        selector,
+        metaFound,
+        elementFound: false,
+        branch: "missing-selector",
+        reason: "No CSS selector available for field",
+      });
       continue;
     }
 
     if (meta?.type === "file" || /type=["']?file/i.test(selector)) {
       skippedFiles.push(label);
+      logFillDebug({
+        fieldId: answer.fieldId,
+        label,
+        selector,
+        metaFound,
+        elementFound: false,
+        branch: "file-meta",
+        outcome: "skipped-file",
+        reason: "File upload requires manual selection",
+      });
       continue;
     }
 
     if (meta?.type === "radio" || /\[type=["']?radio["']?\]/i.test(selector)) {
       if (fillRadioGroup(selector, answer.value)) {
         markFilled(answer.fieldId, label);
+        logFillDebug({
+          fieldId: answer.fieldId,
+          label,
+          selector,
+          metaFound,
+          elementFound: true,
+          branch: "radio",
+          outcome: "filled",
+        });
       } else {
-        failed.push(label);
+        recordFailure({
+          fieldId: answer.fieldId,
+          label,
+          selector,
+          metaFound,
+          elementFound: false,
+          branch: "radio",
+          reason: "No matching radio option found",
+        });
       }
       continue;
     }
 
     const el = querySelectorAllDeep(selector)[0] ?? null;
     if (!el || isOurWidget(el)) {
-      failed.push(label);
+      recordFailure({
+        fieldId: answer.fieldId,
+        label,
+        selector,
+        metaFound,
+        elementFound: false,
+        branch: "element-lookup",
+        reason: !el ? `Selector matched no element (${selector})` : "Matched element belongs to JobCopilot widget",
+      });
       continue;
     }
 
     const controlType = el instanceof HTMLInputElement ? el.type : el.getAttribute("type");
     const controlText = (el.innerText || el.getAttribute("aria-label") || el.getAttribute("value") || "").trim();
     if (isFinalSubmitLabel(controlType, controlText)) {
+      logFillDebug({
+        fieldId: answer.fieldId,
+        label,
+        selector,
+        metaFound,
+        elementFound: true,
+        branch: "final-submit-guard",
+        outcome: "skipped",
+        reason: `Refused to interact with submit control (${controlText || controlType})`,
+      });
       continue;
     }
 
     if (meta?.type === "select" && el.getAttribute("role") === "combobox") {
       if (await fillCustomCombobox(el, answer.value)) {
         markFilled(answer.fieldId, label);
+        logFillDebug({
+          fieldId: answer.fieldId,
+          label,
+          selector,
+          metaFound,
+          elementFound: true,
+          branch: "custom-combobox",
+          outcome: "filled",
+        });
       } else {
-        failed.push(label);
+        recordFailure({
+          fieldId: answer.fieldId,
+          label,
+          selector,
+          metaFound,
+          elementFound: true,
+          branch: "custom-combobox",
+          reason: "No matching combobox option found",
+        });
       }
       continue;
     }
 
     if (el instanceof HTMLButtonElement || (el instanceof HTMLInputElement && ["submit", "button", "image"].includes(el.type))) {
+      logFillDebug({
+        fieldId: answer.fieldId,
+        label,
+        selector,
+        metaFound,
+        elementFound: true,
+        branch: "button-guard",
+        outcome: "skipped",
+        reason: "Refused to fill button control",
+      });
       continue;
     }
 
     if (el instanceof HTMLInputElement && el.type === "file") {
       skippedFiles.push(label);
+      logFillDebug({
+        fieldId: answer.fieldId,
+        label,
+        selector,
+        metaFound,
+        elementFound: true,
+        branch: "file-input",
+        outcome: "skipped-file",
+        reason: "File input requires manual upload",
+      });
       continue;
     }
 
@@ -1055,8 +1185,25 @@ export async function fillFormFields(answers: Array<{ fieldId: string; selector?
         el.dispatchEvent(new Event("input", { bubbles: true }));
         el.dispatchEvent(new Event("change", { bubbles: true }));
         markFilled(answer.fieldId, label);
+        logFillDebug({
+          fieldId: answer.fieldId,
+          label,
+          selector,
+          metaFound,
+          elementFound: true,
+          branch: "select",
+          outcome: "filled",
+        });
       } else {
-        failed.push(label);
+        recordFailure({
+          fieldId: answer.fieldId,
+          label,
+          selector,
+          metaFound,
+          elementFound: true,
+          branch: "select",
+          reason: `No matching <select> option for "${answer.value}"`,
+        });
       }
       continue;
     }
@@ -1064,8 +1211,25 @@ export async function fillFormFields(answers: Array<{ fieldId: string; selector?
     if (el instanceof HTMLInputElement && el.type === "checkbox") {
       if (fillCheckbox(el, answer.value)) {
         markFilled(answer.fieldId, label);
+        logFillDebug({
+          fieldId: answer.fieldId,
+          label,
+          selector,
+          metaFound,
+          elementFound: true,
+          branch: "checkbox",
+          outcome: "filled",
+        });
       } else {
-        failed.push(label);
+        recordFailure({
+          fieldId: answer.fieldId,
+          label,
+          selector,
+          metaFound,
+          elementFound: true,
+          branch: "checkbox",
+          reason: "Checkbox state did not update",
+        });
       }
       continue;
     }
@@ -1076,19 +1240,53 @@ export async function fillFormFields(answers: Array<{ fieldId: string; selector?
       if (isChecked !== shouldCheck) el.click();
       if (el.getAttribute("aria-checked") === String(shouldCheck) || isChecked === shouldCheck) {
         markFilled(answer.fieldId, label);
+        logFillDebug({
+          fieldId: answer.fieldId,
+          label,
+          selector,
+          metaFound,
+          elementFound: true,
+          branch: "role-checkbox",
+          outcome: "filled",
+        });
       } else {
-        failed.push(label);
+        recordFailure({
+          fieldId: answer.fieldId,
+          label,
+          selector,
+          metaFound,
+          elementFound: true,
+          branch: "role-checkbox",
+          reason: "ARIA checkbox state did not update",
+        });
       }
       continue;
     }
 
-    if (el.isContentEditable || el.getAttribute("role") === "textbox") {
+    if (el.isContentEditable || el.getAttribute("contenteditable") === "true" || el.getAttribute("role") === "textbox") {
       if (isInNaukriChatbotDrawer(el)) {
         const outcome = fillNaukriChatbotInput(el, answer.value);
         if (outcome.ok) {
           markFilled(answer.fieldId, label);
+          logFillDebug({
+            fieldId: answer.fieldId,
+            label,
+            selector,
+            metaFound,
+            elementFound: true,
+            branch: "naukri-contenteditable",
+            outcome: "filled",
+          });
         } else {
-          failed.push(label);
+          recordFailure({
+            fieldId: answer.fieldId,
+            label,
+            selector,
+            metaFound,
+            elementFound: true,
+            branch: "naukri-contenteditable",
+            reason: outcome.reason || "Naukri chat input validation failed",
+          });
         }
         continue;
       }
@@ -1096,6 +1294,15 @@ export async function fillFormFields(answers: Array<{ fieldId: string; selector?
       el.textContent = answer.value;
       el.dispatchEvent(new InputEvent("input", { bubbles: true, data: answer.value }));
       markFilled(answer.fieldId, label);
+      logFillDebug({
+        fieldId: answer.fieldId,
+        label,
+        selector,
+        metaFound,
+        elementFound: true,
+        branch: "contenteditable",
+        outcome: "filled",
+      });
       continue;
     }
 
@@ -1105,8 +1312,25 @@ export async function fillFormFields(answers: Array<{ fieldId: string; selector?
         const ok = await fillLocationTypeahead(el, answer.value);
         if (ok) {
           markFilled(answer.fieldId, label);
+          logFillDebug({
+            fieldId: answer.fieldId,
+            label,
+            selector,
+            metaFound,
+            elementFound: true,
+            branch: "location-typeahead",
+            outcome: "filled",
+          });
         } else {
-          failed.push(label);
+          recordFailure({
+            fieldId: answer.fieldId,
+            label,
+            selector,
+            metaFound,
+            elementFound: true,
+            branch: "location-typeahead",
+            reason: "Location typeahead value did not stick",
+          });
         }
       } else {
         stats.text += 1;
@@ -1116,11 +1340,39 @@ export async function fillFormFields(answers: Array<{ fieldId: string; selector?
         }
         if (outcome.ok && el.getAttribute("aria-invalid") !== "true") {
           markFilled(answer.fieldId, label);
+          logFillDebug({
+            fieldId: answer.fieldId,
+            label,
+            selector,
+            metaFound,
+            elementFound: true,
+            branch: "text-control",
+            outcome: "filled",
+          });
         } else {
-          failed.push(label);
+          recordFailure({
+            fieldId: answer.fieldId,
+            label,
+            selector,
+            metaFound,
+            elementFound: true,
+            branch: "text-control",
+            reason: outcome.ok ? "Field marked aria-invalid=true after filling" : "Text control did not retain filled value",
+          });
         }
       }
+      continue;
     }
+
+    recordFailure({
+      fieldId: answer.fieldId,
+      label,
+      selector,
+      metaFound,
+      elementFound: true,
+      branch: "unhandled-element",
+      reason: `Unsupported element <${el.tagName.toLowerCase()}>`,
+    });
   }
 
   return { filled, filledFieldIds, skippedFiles, failed, stats };

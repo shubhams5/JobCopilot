@@ -190,7 +190,7 @@ export function FillReportSummary({
       </p>
       <p className="jc-status-line">
         {report.failed.length
-          ? `Failed ${report.failed.join(", ")}`
+          ? `Failed (${report.failed.length}): ${report.failed.map((item) => `${item.label} (${item.reason})`).join(", ")}`
           : "No failed fields"}
       </p>
       <p className="jc-status-line">

@@ -751,6 +751,11 @@ export function JobCopilotWidget({ job: initialJob, onUserHide }: Props) {
         isFieldEmpty: isFieldEmptyOnPage,
       });
 
+      console.log("[ApplyAssist] confirmFill payload", {
+        ...plan.debug,
+        kind: plan.kind,
+      });
+
       if (plan.kind === "no-answers") {
         updateStep("review", "waiting", plan.message);
         return plan.message;
@@ -797,7 +802,12 @@ export function JobCopilotWidget({ job: initialJob, onUserHide }: Props) {
       const detectedFileLabels = fields.filter((field) => field.type === "file").map((field) => field.label);
       const allSkippedFiles = [...new Set([...skippedFiles, ...detectedFileLabels])];
       setFillReport({ filled, failed, skippedFiles: allSkippedFiles });
-      console.log(`[ApplyAssist] browser filling: ${Date.now() - fillStarted}ms (filled=${filled.length} text=${stats.text} location=${stats.location} fallbackChars=${stats.fallbackChars})`);
+      const failedSummary = failed.length
+        ? ` failedReasons=${failed.map((item) => `${item.label}: ${item.reason}`).join("; ")}`
+        : "";
+      console.log(
+        `[ApplyAssist] browser filling: ${Date.now() - fillStarted}ms (filled=${filled.length} failed=${failed.length} text=${stats.text} location=${stats.location} fallbackChars=${stats.fallbackChars}${failedSummary})`,
+      );
       const currentStorageKey = activeStorageKey ?? storageKey;
       const stored = await browser.storage.local.get(currentStorageKey);
       const storedContext = stored[currentStorageKey] as StoredAssistContext | undefined;
@@ -848,7 +858,9 @@ export function JobCopilotWidget({ job: initialJob, onUserHide }: Props) {
       }
 
       const auditLine = emptyRequired.length ? `\nStill empty required: ${emptyRequired.map((item) => item.label).join(", ")}` : "\nNo empty required fields detected.";
-      const failLine = failed.length ? `\nDid not stick: ${failed.join(", ")}` : "";
+      const failLine = failed.length
+        ? `\nDid not stick (${failed.length}): ${failed.map((item) => `${item.label} (${item.reason})`).join(", ")}`
+        : "";
 
       const conflictLine = confirmed.conflicts?.length ? `\nStored answer conflicts (page still uses your review): ${confirmed.conflicts.map((item) => item.question).join(", ")}` : "";
       return moreAnswers || moreUnmapped ? `Filled ${filled.length} fields. Continue with Next fields${moreUnmapped ? " or Map remaining" : ""}.${failLine}${auditLine}${conflictLine}` : `Filled ${filled.length} fields. Submit the form yourself when ready.${failLine}${auditLine}${conflictLine}`;

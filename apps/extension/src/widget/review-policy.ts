@@ -13,10 +13,18 @@ export type FillPayloadRow = {
   value: string;
 };
 
+export type FillPlanDebug = {
+  fillScope: AssistFillScope;
+  batchLength: number;
+  afterNonEmptyCount: number;
+  afterFillScopeCount: number;
+  finalPayloadCount: number;
+};
+
 export type FillPlan =
-  | { kind: "no-answers"; message: string; payload: [] }
-  | { kind: "already-filled"; message: string; payload: [] }
-  | { kind: "ready"; payload: FillPayloadRow[] };
+  | { kind: "no-answers"; message: string; payload: []; debug: FillPlanDebug }
+  | { kind: "already-filled"; message: string; payload: []; debug: FillPlanDebug }
+  | { kind: "ready"; payload: FillPayloadRow[]; debug: FillPlanDebug };
 
 export function canFillReviewBatch(
   batch: ReadonlyArray<Pick<ApplyFieldAnswer, "value">>,
@@ -56,15 +64,26 @@ export function resolveFillPlan(args: {
       kind: "no-answers",
       message: NO_SAVED_ANSWER_HINT,
       payload: [],
+      debug: {
+        fillScope,
+        batchLength: batch.length,
+        afterNonEmptyCount: 0,
+        afterFillScopeCount: 0,
+        finalPayloadCount: 0,
+      },
     };
   }
 
-  const payload: FillPayloadRow[] = nonEmptyRows
-    .filter((row) => {
-      if (fillScope === "all" || !row.field) return true;
-      return isFieldEmpty(row.field);
-    })
-    .map(({ fieldId, selector, value }) => ({ fieldId, selector, value }));
+  const afterFillScopeRows = nonEmptyRows.filter((row) => {
+    if (fillScope === "all" || !row.field) return true;
+    return isFieldEmpty(row.field);
+  });
+
+  const payload: FillPayloadRow[] = afterFillScopeRows.map(({ fieldId, selector, value }) => ({
+    fieldId,
+    selector,
+    value,
+  }));
 
   if (hasCoverCandidate && coverField) {
     if (fillScope === "all" || isFieldEmpty(coverField)) {
@@ -76,15 +95,24 @@ export function resolveFillPlan(args: {
     }
   }
 
+  const debug: FillPlanDebug = {
+    fillScope,
+    batchLength: batch.length,
+    afterNonEmptyCount: nonEmptyRows.length,
+    afterFillScopeCount: afterFillScopeRows.length,
+    finalPayloadCount: payload.length,
+  };
+
   if (payload.length === 0) {
     return {
       kind: "already-filled",
       message: ALREADY_FILLED_SKIP_MESSAGE,
       payload: [],
+      debug,
     };
   }
 
-  return { kind: "ready", payload };
+  return { kind: "ready", payload, debug };
 }
 
 export function shouldShowRememberCheckbox(

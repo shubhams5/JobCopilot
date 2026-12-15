@@ -76,9 +76,9 @@ export function naukriChatbotSelectorFor(el: Element): string | null {
   if (el.matches('div.textArea[contenteditable="true"]')) {
     const id = el.getAttribute("id") || "";
     if (id.startsWith("userInput__")) {
-      return '.chatbot_Drawer .chatbot_SendMessageContainer div.textArea[contenteditable="true"][id^="userInput__"]';
+      return '.chatbot_Drawer div.textArea[contenteditable="true"][id^="userInput__"]';
     }
-    return '.chatbot_Drawer .chatbot_SendMessageContainer div.textArea[contenteditable="true"]';
+    return '.chatbot_Drawer div.textArea[contenteditable="true"]';
   }
   return null;
 }
@@ -133,8 +133,18 @@ export function fillNaukriChatbotInput(el: HTMLElement, value: string, doc?: Doc
 
   el.focus();
 
-  if (normalizeText(el.textContent)) {
-    el.textContent = "";
+  // Place the DOM selection inside the contenteditable so execCommand('insertText')
+  // always targets `el` even when triggered via keyboard shortcut or after widget focus.
+  try {
+    const selection = targetDoc?.defaultView?.getSelection?.();
+    if (selection && typeof targetDoc?.createRange === "function") {
+      const range = targetDoc.createRange();
+      range.selectNodeContents(el);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
+  } catch {
+    // Ignore selection errors in restricted environments; fallback handles insertion.
   }
 
   let insertedViaExecCommand = false;
@@ -148,6 +158,9 @@ export function fillNaukriChatbotInput(el: HTMLElement, value: string, doc?: Doc
   }
 
   if (!insertedViaExecCommand) {
+    if (normalizeText(el.textContent)) {
+      el.textContent = "";
+    }
     dispatchInputLikeEvent(el, "beforeinput", value);
     el.textContent = value;
     dispatchInputLikeEvent(el, "input", value);

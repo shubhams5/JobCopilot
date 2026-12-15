@@ -15,11 +15,13 @@ export type FitInsight = {
   missingSkills?: string[];
 };
 
+import type { FillFailure } from "../form/detect-fill";
+
 export type AssistStage = "review" | "fill" | "verify" | "done";
 
 export type FillReport = {
   filled: string[];
-  failed: string[];
+  failed: FillFailure[];
   skippedFiles: string[];
 };
 
