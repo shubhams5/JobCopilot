@@ -13,6 +13,11 @@ import { detectFormFieldsWithRetry, fillFormFields, auditEmptyRequiredFields, fi
 import { extractJobPageMeta, mapSiteToApplySource } from "../sites/detect";
 import { dispatchKeyboardCommand, type CommandHandlerState } from "./command-dispatcher";
 import {
+  collectAnswersToRemember,
+  isRememberChecked,
+  resolveFillPlan,
+} from "./review-policy";
+import {
   assistContextKey,
   confidenceFor,
   hasSubmissionSuccessSignal,
@@ -62,6 +67,8 @@ export function JobCopilotWidget({ job: initialJob, onUserHide }: Props) {
   const [steps, setSteps] = useState<ProgressStep[]>([]);
   const [fields, setFields] = useState<NormalizedField[]>([]);
   const [answers, setAnswers] = useState<ApplyFieldAnswer[]>([]);
+  const [manuallyTyped, setManuallyTyped] = useState<Record<string, boolean>>({});
+  const [rememberAnswers, setRememberAnswers] = useState<Record<string, boolean>>({});
   const [coverLetter, setCoverLetter] = useState("");
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [reviewMode, setReviewMode] = useState(false);
@@ -559,6 +566,8 @@ export function JobCopilotWidget({ job: initialJob, onUserHide }: Props) {
       setReviewMode(false);
       setBatchOffset(0);
       setAnswers([]);
+      setManuallyTyped({});
+      setRememberAnswers({});
       setFields([]);
       if (isNewSession) {
         setFilledFieldIds([]);
@@ -733,49 +742,55 @@ export function JobCopilotWidget({ job: initialJob, onUserHide }: Props) {
       }
       setFillAllArmed(false);
 
+      const plan = resolveFillPlan({
+        batch,
+        fields,
+        fillScope,
+        coverLetter,
+        batchOffset,
+        isFieldEmpty: isFieldEmptyOnPage,
+      });
+
+      if (plan.kind === "no-answers") {
+        updateStep("review", "waiting", plan.message);
+        return plan.message;
+      }
+
+      if (plan.kind === "already-filled") {
+        updateStep("fill", "done", "Nothing to fill — fields already have values on the page");
+        return plan.message;
+      }
+
       updateStep("review", "done", "Review confirmed");
-      updateStep("fill", "pending", `Filling ${batch.length} fields…`);
+      updateStep("fill", "pending", `Filling ${plan.payload.length} fields…`);
+
+      const toRemember = collectAnswersToRemember(batch, manuallyTyped, rememberAnswers);
+      for (const item of toRemember) {
+        await apiRequest("/candidate-memory/screening-answer", {
+          body: {
+            question: item.question,
+            answer: item.answer,
+            overwrite: fillAllArmed,
+          },
+        });
+      }
 
       const confirmed = await apiRequest<{ conflicts?: Array<{ question: string; existing: string }> }>(`/extension/assist-sessions/${sessionId}/confirm-fill`, {
         body: {
-          answers: batch.filter((answer) => answer.value.trim()),
+          answers: batch
+            .filter((answer) => answer.value.trim())
+            .map((answer) => ({
+              ...answer,
+              remember: manuallyTyped[answer.fieldId]
+                ? isRememberChecked(answer.fieldId, rememberAnswers)
+                : true,
+            })),
           coverLetter: coverLetter || undefined,
           overwriteConflicts: fillAllArmed,
         },
       });
 
-      const coverField = fields.find((f) => /cover\s*letter/i.test(f.label + (f.name ?? "")));
-      const payload = batch
-        .map((a) => {
-          const field = fields.find((f) => f.id === a.fieldId);
-          return {
-            fieldId: a.fieldId,
-            selector: field?.selector,
-            value: a.value,
-            field,
-          };
-        })
-        .filter((row) => row.value.trim())
-        .filter((row) => {
-          if (fillScope === "all" || !row.field) return true;
-          return isFieldEmptyOnPage(row.field);
-        })
-        .map(({ fieldId, selector, value }) => ({ fieldId, selector, value }));
-
-      if (coverLetter && coverField && batchOffset === 0) {
-        if (fillScope === "all" || isFieldEmptyOnPage(coverField)) {
-          payload.push({
-            fieldId: coverField.id,
-            selector: coverField.selector,
-            value: coverLetter,
-          });
-        }
-      }
-
-      if (!payload.length) {
-        updateStep("fill", "done", "Nothing to fill — fields already have values on the page");
-        return "Skipped fill: those fields are already filled (unfilled-only mode). Switch to Fill all to overwrite.";
-      }
+      const payload = plan.payload;
 
       const fillStarted = Date.now();
       const { filled, filledFieldIds: successfulFieldIds, skippedFiles, failed, stats } = await fillFormFields(payload, fields);
@@ -1039,6 +1054,8 @@ export function JobCopilotWidget({ job: initialJob, onUserHide }: Props) {
               needsReviewCount={needsReviewCount}
               unansweredCount={unansweredFields.length}
               filledFieldIds={filledFieldIds}
+              manuallyTyped={manuallyTyped}
+              rememberAnswers={rememberAnswers}
               fillScope={fillScope}
               batchOffset={batchOffset}
               coverLetter={coverLetter}
@@ -1048,6 +1065,10 @@ export function JobCopilotWidget({ job: initialJob, onUserHide }: Props) {
               remainingAfterBatch={remainingAfterBatch}
               hasMoreToMap={hasMoreToMap}
               onUpdateAnswer={(fieldId, value) => {
+                setManuallyTyped((current) => ({ ...current, [fieldId]: true }));
+                setRememberAnswers((current) =>
+                  fieldId in current ? current : { ...current, [fieldId]: true },
+                );
                 setAnswers((current) =>
                   current.map((row) =>
                     row.fieldId === fieldId
@@ -1055,6 +1076,9 @@ export function JobCopilotWidget({ job: initialJob, onUserHide }: Props) {
                       : row,
                   ),
                 );
+              }}
+              onToggleRemember={(fieldId, checked) => {
+                setRememberAnswers((current) => ({ ...current, [fieldId]: checked }));
               }}
               onChangeCoverLetter={setCoverLetter}
               onConfirmFill={confirmFill}

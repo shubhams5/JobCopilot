@@ -6,6 +6,12 @@ import {
   displayLabel,
   sourceLabel,
 } from "./widget-helpers";
+import {
+  NO_SAVED_ANSWER_HINT,
+  canFillReviewBatch,
+  isRememberChecked,
+  shouldShowRememberCheckbox,
+} from "./review-policy";
 
 type ReviewPanelProps = {
   mappableCount: number;
@@ -14,6 +20,8 @@ type ReviewPanelProps = {
   needsReviewCount: number;
   unansweredCount: number;
   filledFieldIds: string[];
+  manuallyTyped: Record<string, boolean>;
+  rememberAnswers: Record<string, boolean>;
   fillScope: AssistFillScope;
   batchOffset: number;
   coverLetter: string;
@@ -23,6 +31,7 @@ type ReviewPanelProps = {
   remainingAfterBatch: number;
   hasMoreToMap: boolean;
   onUpdateAnswer: (fieldId: string, value: string) => void;
+  onToggleRemember: (fieldId: string, checked: boolean) => void;
   onChangeCoverLetter: (value: string) => void;
   onConfirmFill: (event: MouseEvent<HTMLButtonElement>) => void;
   onFillNextBatch: (event: MouseEvent<HTMLButtonElement>) => void;
@@ -36,6 +45,8 @@ export function ReviewPanel({
   needsReviewCount,
   unansweredCount,
   filledFieldIds,
+  manuallyTyped,
+  rememberAnswers,
   fillScope,
   batchOffset,
   coverLetter,
@@ -45,11 +56,14 @@ export function ReviewPanel({
   remainingAfterBatch,
   hasMoreToMap,
   onUpdateAnswer,
+  onToggleRemember,
   onChangeCoverLetter,
   onConfirmFill,
   onFillNextBatch,
   onMapNextBatch,
 }: ReviewPanelProps) {
+  const canFill = canFillReviewBatch(currentBatch, batchOffset === 0 && coverHasContent);
+  const fillableCount = currentBatch.filter((answer) => answer.value.trim().length > 0).length;
   return (
     <div className="jc-review">
       <p className="jc-trust-title">🛡 Review required</p>
@@ -68,39 +82,57 @@ export function ReviewPanel({
       </p>
       {currentBatch.map((answer) => {
         const band = confidenceBand(answer.confidence);
+        const isEmpty = !answer.value.trim();
+        const showRemember = shouldShowRememberCheckbox(answer.fieldId, answer.value, manuallyTyped);
         return (
-          <label key={answer.fieldId} className="jc-field">
-            <span className="jc-field-label">{displayLabel(answer.label)}</span>
-            <span className="jc-field-meta">
-              <span
-                className={`jc-source is-${sourceLabel(answer).toLowerCase().replace(/\s+/g, "-")}`}
-              >
-                {sourceLabel(answer)}
+          <div key={answer.fieldId} className="jc-field">
+            <label className="jc-field-inner">
+              <span className="jc-field-label">{displayLabel(answer.label)}</span>
+              <span className="jc-field-meta">
+                <span
+                  className={`jc-source is-${sourceLabel(answer).toLowerCase().replace(/\s+/g, "-")}`}
+                >
+                  {sourceLabel(answer)}
+                </span>
+                {answer.source === "ai" || band.tone === "review" ? (
+                  <span className={`jc-confidence is-${band.tone}`}>
+                    {band.percent}% · {band.label}
+                  </span>
+                ) : (
+                  <span className={`jc-confidence is-${band.tone}`}>
+                    {band.percent}%
+                  </span>
+                )}
+                {filledFieldIds.includes(answer.fieldId) ? (
+                  <span className="jc-filled-tag">filled</span>
+                ) : null}
               </span>
-              {answer.source === "ai" || band.tone === "review" ? (
-                <span className={`jc-confidence is-${band.tone}`}>
-                  {band.percent}% · {band.label}
-                </span>
-              ) : (
-                <span className={`jc-confidence is-${band.tone}`}>
-                  {band.percent}%
-                </span>
-              )}
-              {filledFieldIds.includes(answer.fieldId) ? (
-                <span className="jc-filled-tag">filled</span>
+              {isEmpty ? (
+                <span className="jc-field-reason">{NO_SAVED_ANSWER_HINT}</span>
+              ) : answer.reason ? (
+                <span className="jc-field-reason">{answer.reason}</span>
               ) : null}
-            </span>
-            {answer.reason ? (
-              <span className="jc-field-reason">{answer.reason}</span>
+              <input
+                value={answer.value}
+                aria-label={displayLabel(answer.label)}
+                onChange={(event) =>
+                  onUpdateAnswer(answer.fieldId, event.target.value)
+                }
+              />
+            </label>
+            {showRemember ? (
+              <label className="jc-remember">
+                <input
+                  type="checkbox"
+                  checked={isRememberChecked(answer.fieldId, rememberAnswers)}
+                  onChange={(event) =>
+                    onToggleRemember(answer.fieldId, event.target.checked)
+                  }
+                />
+                <span>Remember this answer</span>
+              </label>
             ) : null}
-            <input
-              value={answer.value}
-              aria-label={displayLabel(answer.label)}
-              onChange={(event) =>
-                onUpdateAnswer(answer.fieldId, event.target.value)
-              }
-            />
-          </label>
+          </div>
         );
       })}
       {batchOffset === 0 ? (
@@ -126,10 +158,10 @@ export function ReviewPanel({
         <button
           type="button"
           className="jc-primary"
-          disabled={busy || currentBatch.length === 0}
+          disabled={busy || !canFill}
           onClick={onConfirmFill}
         >
-          ✓ Fill {currentBatch.length} approved fields
+          ✓ Fill {fillableCount} approved fields
         </button>
         {hasMoreToFill || remainingAfterBatch > 0 ? (
           <button

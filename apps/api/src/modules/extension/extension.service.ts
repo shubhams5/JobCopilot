@@ -408,6 +408,7 @@ export class ExtensionService {
     for (const answer of dto.answers) {
       const value = answer.value?.trim();
       if (!value) continue;
+      if (answer.remember === false) continue;
       if (/cover\s*letter|resume|curriculum/i.test(answer.label)) continue;
       const saved = await this.candidateMemoryService.saveScreeningAnswer({
         question: answer.label,

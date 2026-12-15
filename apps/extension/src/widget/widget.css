@@ -652,3 +652,24 @@
   overflow: auto;
   margin: 6px 0 0;
 }
+
+.jc-field-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.jc-remember {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: #cbd5e1;
+  margin-top: 4px;
+  cursor: pointer;
+}
+
+.jc-remember input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+}

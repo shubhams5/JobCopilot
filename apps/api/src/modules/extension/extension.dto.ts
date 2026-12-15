@@ -139,6 +139,10 @@ export class ExtensionAnswerDto implements ApplyFieldAnswer {
 
   @IsIn(['memory', 'ai', 'user', 'lexicon'])
   source: 'memory' | 'ai' | 'user' | 'lexicon';
+
+  @IsOptional()
+  @IsBoolean()
+  remember?: boolean;
 }
 
 export class ExtensionSaveJobDto {
