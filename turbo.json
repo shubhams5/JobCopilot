@@ -1,11 +1,19 @@
 {
   "tasks": {
     "dev": {
+      "dependsOn": ["^build"],
       "cache": false,
       "persistent": true
     },
     "build": {
+      "dependsOn": ["^build"],
       "outputs": ["dist/**", ".next/**", ".output/**"]
+    },
+    "test": {
+      "dependsOn": ["^build"]
+    },
+    "compile": {
+      "dependsOn": ["^build"]
     },
     "zip": {
       "dependsOn": ["build"],
