@@ -66,6 +66,10 @@ export class CreateApplicationDto {
   recruiterId?: string;
 
   @IsOptional()
+  @IsDateString()
+  dueDate?: string | null;
+
+  @IsOptional()
   @IsString()
   notes?: string;
 
@@ -107,6 +111,10 @@ export class UpdateApplicationDto {
   recruiterId?: string;
 
   @IsOptional()
+  @IsDateString()
+  dueDate?: string | null;
+
+  @IsOptional()
   @IsString()
   notes?: string;
 }
@@ -115,4 +123,8 @@ export class ApplicationFilterDto {
   @IsOptional()
   @IsEnum(ApplicationStatus)
   status?: ApplicationStatus;
+
+  @IsOptional()
+  @IsString()
+  dueToday?: string;
 }

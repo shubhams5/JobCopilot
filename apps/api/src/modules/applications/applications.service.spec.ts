@@ -104,4 +104,18 @@ describe('ApplicationsService', () => {
     expect(applicationsRepository.save).not.toHaveBeenCalled();
     expect(followupsService.create).not.toHaveBeenCalled();
   });
+
+  it('filters applications by dueToday using YYYY-MM-DD date', async () => {
+    const find = jest.fn().mockResolvedValue([]);
+    (applicationsRepository as unknown as { find: jest.Mock }).find = find;
+
+    await service.findAll({ dueToday: 'true' });
+
+    const today = new Date().toISOString().slice(0, 10);
+    expect(find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { dueDate: today },
+      }),
+    );
+  });
 });

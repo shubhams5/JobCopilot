@@ -411,6 +411,11 @@ Compatibility endpoints still exist for legacy clients:
 - `GET /candidate-profile`
 - `PUT /candidate-profile`
 
+## Legacy & Deprecated Modules
+
+- **Removed (routes/services/modules deleted; database entities preserved for historical data):** `SentEmailsModule`, `EmailTemplatesModule`, `NextActionsModule`, `RecruiterModule`, `RecruiterResponsesModule`, `ApplicationAutomationModule`.
+- **Deprecated (kept because `ApplicationsModule` still supports optional `autoFollowup` on `POST /applications`):** `FollowupsModule` and `EmailDeliveryModule`. Prefer the `dueDate` field and `GET /applications?dueToday=true` filter for lightweight follow-up reminders.
+
 The Apply Sessions dashboard saves contact data, skill buckets, preferred roles, resume file ID/path reference, and screening answers into Candidate Memory. When starting an apply session, omitted profile fields are filled from Candidate Memory. `fullName` and `email` are still required after merge.
 
 Example Candidate Memory payload:

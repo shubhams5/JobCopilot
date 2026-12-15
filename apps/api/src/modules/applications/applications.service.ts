@@ -74,6 +74,7 @@ export class ApplicationsService {
       jobLink: dto.jobLink,
       salaryMin: dto.salaryMin,
       salaryMax: dto.salaryMax,
+      dueDate: dto.dueDate ?? null,
       notes: dto.notes,
       recruiter: recruiter ?? undefined,
     });
@@ -85,8 +86,16 @@ export class ApplicationsService {
   }
 
   async findAll(filters: ApplicationFilterDto = {}) {
+    const where: Record<string, unknown> = {};
+    if (filters.status) {
+      where.status = filters.status;
+    }
+    if (filters.dueToday === 'true') {
+      where.dueDate = new Date().toISOString().slice(0, 10);
+    }
+
     return this.applicationsRepository.find({
-      where: filters.status ? { status: filters.status } : {},
+      where,
       relations: { recruiter: true },
       order: { company: 'ASC', role: 'ASC' },
     });
@@ -120,6 +129,7 @@ export class ApplicationsService {
       jobLink: dto.jobLink ?? application.jobLink,
       salaryMin: dto.salaryMin ?? application.salaryMin,
       salaryMax: dto.salaryMax ?? application.salaryMax,
+      dueDate: dto.dueDate !== undefined ? dto.dueDate : application.dueDate,
       notes: dto.notes ?? application.notes,
       recruiter: recruiter ?? undefined,
     });

@@ -36,7 +36,6 @@ const DASHBOARD_TABS = [
 type DashboardTab = (typeof DASHBOARD_TABS)[number]["id"];
 
 export default function Dashboard() {
-  const applicationsQuery = useApplications();
   const createApplication = useCreateApplication();
   const updateApplication = useUpdateApplication();
   const deleteApplication = useDeleteApplication();
@@ -45,14 +44,17 @@ export default function Dashboard() {
   const [activeTab, setActiveTab] = useState<DashboardTab>("find-jobs");
   const [findJobsSection, setFindJobsSection] = useState<"queue" | "sessions">("queue");
   const [selectedStatus, setSelectedStatus] = useState<"All" | ApplicationStatus>("All");
+  const [dueTodayOnly, setDueTodayOnly] = useState(false);
   const [applicationForm, setApplicationForm] = useState({
     id: "",
     company: "",
     role: "",
     status: "Applied" as ApplicationStatus,
+    dueDate: "",
     notes: "",
   });
 
+  const applicationsQuery = useApplications({ dueToday: dueTodayOnly });
   const applications = applicationsQuery.data ?? [];
   const filteredApplications =
     selectedStatus === "All"
@@ -66,6 +68,7 @@ export default function Dashboard() {
       company: applicationForm.company,
       role: applicationForm.role,
       status: applicationForm.status,
+      dueDate: applicationForm.dueDate || null,
       notes: applicationForm.notes || undefined,
     };
 
@@ -96,6 +99,7 @@ export default function Dashboard() {
         company: "",
         role: "",
         status: "Applied",
+        dueDate: "",
         notes: "",
       });
     } catch (error) {
@@ -161,6 +165,7 @@ export default function Dashboard() {
       company: application.company,
       role: application.role,
       status: application.status,
+      dueDate: application.dueDate ? application.dueDate.slice(0, 10) : "",
       notes: application.notes ?? "",
     });
     setActiveTab("applications");
@@ -172,6 +177,7 @@ export default function Dashboard() {
       company: "",
       role: "",
       status: "Applied",
+      dueDate: "",
       notes: "",
     });
   }
@@ -320,6 +326,15 @@ export default function Dashboard() {
                     </SelectContent>
                   </Select>
                 </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="application-due-date">Due Date</Label>
+                  <Input
+                    id="application-due-date"
+                    type="date"
+                    value={applicationForm.dueDate}
+                    onChange={(event) => setApplicationForm((current) => ({ ...current, dueDate: event.target.value }))}
+                  />
+                </div>
                 <div className="grid gap-2 md:col-span-2">
                   <Label htmlFor="application-notes">Notes</Label>
                   <Textarea
@@ -370,6 +385,14 @@ export default function Dashboard() {
                     ))}
                   </SelectContent>
                 </Select>
+                <label className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    checked={dueTodayOnly}
+                    onChange={(event) => setDueTodayOnly(event.target.checked)}
+                  />
+                  Due today
+                </label>
               </div>
               <KanbanBoard applications={filteredApplications} />
             </CardContent>
@@ -394,6 +417,9 @@ export default function Dashboard() {
                         <div>
                           <div className="text-lg font-semibold text-foreground">{application.company}</div>
                           <div className="text-sm text-muted-foreground">{application.role}</div>
+                          {application.dueDate ? (
+                            <div className="text-xs text-muted-foreground">Due: {application.dueDate.slice(0, 10)}</div>
+                          ) : null}
                           {application.notes ? <div className="mt-2 text-sm text-muted-foreground">{application.notes}</div> : null}
                         </div>
                         <div className="flex flex-wrap items-center gap-2">

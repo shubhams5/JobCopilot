@@ -28,6 +28,7 @@ export type Application = {
   salaryMin?: number;
   salaryMax?: number;
   recruiter?: Recruiter | null;
+  dueDate?: string | null;
   notes?: string;
 };
 
@@ -47,6 +48,7 @@ export type CreateApplicationInput = {
   salaryMin?: number;
   salaryMax?: number;
   recruiterId?: string;
+  dueDate?: string | null;
   notes?: string;
   autoFollowup?: {
     templateId?: string;
@@ -674,14 +676,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-export function useApplications(status?: ApplicationStatus) {
+export function useApplications(options?: { status?: ApplicationStatus; dueToday?: boolean }) {
   return useQuery({
-    queryKey: ["applications", status ?? "all"],
+    queryKey: ["applications", options?.status ?? "all", options?.dueToday ? "dueToday" : "allDates"],
     queryFn: async () => {
       const searchParams = new URLSearchParams();
 
-      if (status) {
-        searchParams.set("status", status);
+      if (options?.status) {
+        searchParams.set("status", options.status);
+      }
+
+      if (options?.dueToday) {
+        searchParams.set("dueToday", "true");
       }
 
       const suffix = searchParams.size > 0 ? `?${searchParams.toString()}` : "";

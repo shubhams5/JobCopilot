@@ -38,6 +38,9 @@ export class ApplicationEntity {
   @OneToMany(() => FollowupEntity, (followup) => followup.application)
   followups?: FollowupEntity[];
 
+  @Column({ type: 'date', nullable: true })
+  dueDate?: string | null;
+
   @Column({ nullable: true })
   notes?: string;
 }
