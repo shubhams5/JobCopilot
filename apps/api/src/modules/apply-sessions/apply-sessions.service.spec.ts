@@ -139,12 +139,12 @@ describe('ApplySessionsService profile merge', () => {
       {
         launch: jest.fn(),
         getScreenshotDir: jest.fn(),
-        resolveStorageStatePath: jest.fn(() => 'storage-state.json'),
       } as never,
     );
 
     const result = await service.create({
-      source: 'linkedin',
+      source: 'greenhouse',
+      jobUrl: 'https://boards.greenhouse.io/acme/jobs/123',
       query: 'Backend Engineer',
       relevanceMode: 'search_only',
     });
@@ -232,17 +232,51 @@ describe('ApplySessionsService profile merge', () => {
       {
         launch: jest.fn(),
         getScreenshotDir: jest.fn(),
-        resolveStorageStatePath: jest.fn(() => 'storage-state.json'),
       } as never,
+    );
+
+    await expect(
+      service.create({
+        source: 'greenhouse',
+        jobUrl: 'https://boards.greenhouse.io/acme/jobs/123',
+        query: 'Backend Engineer',
+        relevanceMode: 'search_only',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('rejects linkedin and naukri apply sessions with extension and alert-email guidance', async () => {
+    process.env.APPLY_SESSIONS_ENABLED = 'true';
+
+    const service = new ApplySessionsService(
+      {} as Repository<ApplySessionEntity>,
+      {} as Repository<ApplySessionItemEntity>,
+      {} as JobLeadsService,
+      {} as FitScoringService,
+      {} as ApplicationsService,
+      {} as CandidateMemoryService,
+      { detect: jest.fn() } as never,
+      { fill: jest.fn(), submit: jest.fn() } as never,
+      { mapFields: jest.fn() } as never,
+      { recommend: jest.fn(async () => null) } as never,
+      { generate: jest.fn(async () => '') } as never,
+      { emit: jest.fn(), stream: jest.fn(), complete: jest.fn() } as never,
+      { launch: jest.fn(), getScreenshotDir: jest.fn() } as never,
     );
 
     await expect(
       service.create({
         source: 'linkedin',
         query: 'Backend Engineer',
-        relevanceMode: 'search_only',
       }),
-    ).rejects.toBeInstanceOf(BadRequestException);
+    ).rejects.toThrow(/Chrome extension.*alert-email/i);
+
+    await expect(
+      service.create({
+        source: 'naukri',
+        query: 'Backend Engineer',
+      }),
+    ).rejects.toThrow(/Chrome extension.*alert-email/i);
   });
 });
 
@@ -452,7 +486,6 @@ describe('ApplySessionsService submit verification', () => {
       { emit: jest.fn(), stream: jest.fn(), complete: jest.fn() } as never,
       {
         launch: jest.fn(async () => ({ browser, page, context: {} })),
-        resolveStorageStatePath: jest.fn(() => null),
       } as never,
     );
 

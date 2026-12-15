@@ -29,18 +29,19 @@ import {
   ApplySessionStats,
 } from './apply-session.entity';
 import { ApplySessionItemEntity } from './apply-session-item.entity';
-import { getJobApplyAdapter } from './browser-job-apply-adapters';
+import {
+  getJobApplyAdapter,
+  LINKEDIN_NAUKRI_UNSUPPORTED_PLAYWRIGHT_MESSAGE,
+} from './browser-job-apply-adapters';
 import { CoverLetterService } from './cover-letter.service';
-import { EXTENSION_ONLY_APPLICATION_MESSAGE } from '../application-automation/extension-only-hosts';
+import {
+  EXTENSION_ONLY_APPLICATION_MESSAGE,
+  isExtensionOnlyApplicationHost,
+} from '../application-automation/extension-only-hosts';
 import { ApplyBrowserContextService } from './form-engine/browser-context';
 import { FormDetectorService } from './form-engine/form-detector.service';
 import { FormFillerService } from './form-engine/form-filler.service';
 import { ApplyListingCandidate, createApplyLog } from './job-apply-adapter';
-import {
-  clusterNameFromId,
-  formatNaukriClusterNote,
-  parseNaukriClusterFromNotes,
-} from './naukri-recommended-tabs';
 import { ResumeSelectorService } from './resume-selector.service';
 
 @Injectable()
@@ -68,11 +69,17 @@ export class ApplySessionsService {
   async create(dto: CreateApplySessionDto) {
     this.assertEnabled();
 
-    const mode: ApplySessionMode =
-      dto.mode ??
-      (dto.source === 'linkedin' || dto.source === 'naukri'
-        ? 'discovery'
-        : 'direct');
+    if (dto.source === 'linkedin' || dto.source === 'naukri') {
+      throw new BadRequestException(
+        LINKEDIN_NAUKRI_UNSUPPORTED_PLAYWRIGHT_MESSAGE,
+      );
+    }
+
+    if (dto.jobUrl && isExtensionOnlyApplicationHost(dto.jobUrl)) {
+      throw new BadRequestException(EXTENSION_ONLY_APPLICATION_MESSAGE);
+    }
+
+    const mode: ApplySessionMode = dto.mode ?? 'direct';
 
     const savedProfile = await this.getProfileForMerge();
     const queries = normalizeQueries(
@@ -91,16 +98,6 @@ export class ApplySessionsService {
           }
         : undefined);
     this.validateCreateDto(dto, mode, queries, Boolean(fitCriteria));
-
-    if (
-      dto.executionMode !== 'extension' &&
-      (dto.source === 'linkedin' || dto.source === 'naukri') &&
-      !this.browserContextService.resolveStorageStatePath(dto.source)
-    ) {
-      throw new BadRequestException(
-        `No Playwright storage-state file found for ${dto.source}. Create one while logged in and set APPLY_SESSIONS_${dto.source.toUpperCase()}_STORAGE_STATE_PATH or APPLY_SESSIONS_STORAGE_STATE_PATH. Example: corepack pnpm --filter api exec playwright codegen https://www.${dto.source === 'naukri' ? 'naukri' : 'linkedin'}.com --save-storage=./storage-state.${dto.source}.json`,
-      );
-    }
 
     const { profile, answerBank } = await this.resolveProfileAndAnswers(
       dto,
@@ -314,7 +311,7 @@ export class ApplySessionsService {
       await this.itemsRepository.save(item);
       await this.sessionsRepository.save(session);
 
-      const launched = await this.browserContextService.launch(session.source);
+      const launched = await this.browserContextService.launch();
       browser = launched.browser;
       const { page } = launched;
       const adapter = getJobApplyAdapter(session.source);
@@ -792,18 +789,9 @@ export class ApplySessionsService {
       });
 
       const adapter = getJobApplyAdapter(session.source);
-      const launched = await this.browserContextService.launch(session.source);
+      const launched = await this.browserContextService.launch();
       browser = launched.browser;
-      const { page, context } = launched;
-      session.logs = [
-        ...session.logs,
-        createApplyLog(
-          'info',
-          launched.storageStatePath
-            ? `Using storage-state: ${launched.storageStatePath}`
-            : 'No storage-state configured (guest browser session)',
-        ),
-      ];
+      const { page } = launched;
       await this.sessionsRepository.save(session);
 
       const onLog = async (entry: ReturnType<typeof createApplyLog>) => {
@@ -824,135 +812,31 @@ export class ApplySessionsService {
 
       if (!options.resume) {
         await onLog(createApplyLog('info', 'Starting listing collection'));
-        const mode = session.criteria.mode ?? 'discovery';
-        const queries = session.criteria.queries?.length
-          ? session.criteria.queries
-          : session.criteria.query
-            ? [session.criteria.query]
-            : [];
-
-        const experienceYears = await this.resolveExperienceYears();
-        if (experienceYears != null) {
-          await onLog(
-            createApplyLog(
-              'info',
-              `Using experienceYears=${experienceYears} for Naukri search filters`,
-            ),
-          );
-        }
-
+        const mode = session.criteria.mode ?? 'direct';
         const collectedListings: ApplyListingCandidate[] = [];
-        const seenUrls = new Set<string>();
 
-        if (mode === 'direct') {
-          const collected = await adapter.collectListings({
-            page,
-            query: session.criteria.jobTitle ?? session.criteria.query,
-            location: session.criteria.location,
-            experienceYears,
-            limit: session.criteria.limit,
-            naukriMode: session.criteria.naukriMode,
-            jobUrl: session.criteria.jobUrl,
-            onLog,
+        const collected = await adapter.collectListings({
+          page,
+          query: session.criteria.jobTitle ?? session.criteria.query,
+          location: session.criteria.location,
+          limit: session.criteria.limit,
+          jobUrl: session.criteria.jobUrl,
+          onLog,
+        });
+        for (const listing of collected.listings) {
+          collectedListings.push({
+            ...listing,
+            title:
+              session.criteria.jobTitle?.trim() ||
+              listing.title ||
+              'Application',
+            company:
+              session.criteria.companyName?.trim() ||
+              listing.company ||
+              'Unknown company',
+            description:
+              session.criteria.jobDescription?.trim() || listing.description,
           });
-          for (const listing of collected.listings) {
-            collectedListings.push({
-              ...listing,
-              title:
-                session.criteria.jobTitle?.trim() ||
-                listing.title ||
-                'Application',
-              company:
-                session.criteria.companyName?.trim() ||
-                listing.company ||
-                'Unknown company',
-              description:
-                session.criteria.jobDescription?.trim() || listing.description,
-            });
-          }
-        } else if (session.criteria.naukriMode === 'recommended') {
-          // Recommended is query-agnostic — hit it once. Never reopen it per query
-          // (that was crashing the browser: "Target page ... has been closed").
-          const discoverLimit = Math.max(session.criteria.limit * 10, 50);
-          const collected = await adapter.collectListings({
-            page,
-            location: session.criteria.location,
-            experienceYears,
-            limit: session.criteria.limit,
-            discoverLimit,
-            naukriMode: 'recommended',
-            onLog,
-          });
-          // Live logger already persisted adapter logs; avoid duplicating in final save.
-          for (const listing of collected.listings) {
-            if (seenUrls.has(listing.url)) {
-              continue;
-            }
-            seenUrls.add(listing.url);
-            collectedListings.push(listing);
-          }
-          await onLog(
-            createApplyLog(
-              'info',
-              `Recommended candidate pool size=${collectedListings.length} (discoverLimit=${discoverLimit}, applyLimit=${session.criteria.limit})`,
-            ),
-          );
-
-          if (collectedListings.length === 0) {
-            const searchQueries =
-              queries.length > 0 ? queries : ['software engineer'];
-            await onLog(
-              createApplyLog(
-                'warning',
-                'Naukri recommended returned 0 jobs; falling back to search mode',
-              ),
-            );
-            for (const query of searchQueries) {
-              if (collectedListings.length >= session.criteria.limit) {
-                break;
-              }
-              await onLog(createApplyLog('info', `Search query: ${query}`));
-              const collectedSearch = await adapter.collectListings({
-                page,
-                query,
-                location: session.criteria.location,
-                experienceYears,
-                limit: session.criteria.limit,
-                naukriMode: 'search',
-                // Recommended path already opened the browser session.
-                skipSessionWarmup: true,
-                onLog,
-              });
-              for (const listing of collectedSearch.listings) {
-                if (seenUrls.has(listing.url)) {
-                  continue;
-                }
-                seenUrls.add(listing.url);
-                collectedListings.push(listing);
-              }
-            }
-          }
-        } else {
-          for (const [index, query] of queries.entries()) {
-            await onLog(createApplyLog('info', `Search query: ${query}`));
-            const collected = await adapter.collectListings({
-              page,
-              query,
-              location: session.criteria.location,
-              experienceYears,
-              limit: session.criteria.limit,
-              naukriMode: session.criteria.naukriMode,
-              skipSessionWarmup: index > 0,
-              onLog,
-            });
-            for (const listing of collected.listings) {
-              if (seenUrls.has(listing.url)) {
-                continue;
-              }
-              seenUrls.add(listing.url);
-              collectedListings.push(listing);
-            }
-          }
         }
 
         const candidatePool = collectedListings;
@@ -980,9 +864,8 @@ export class ApplySessionsService {
             .catch(() => undefined);
         }
 
-        // If we already scraped listings, do not treat leftover login modals as logout.
         if (candidatePool.length === 0) {
-          const loginIssue = await detectLoginWall(page, session.source);
+          const loginIssue = await detectLoginWall(page);
           if (loginIssue) {
             await this.failSession(sessionId, loginIssue);
             return;
@@ -990,19 +873,10 @@ export class ApplySessionsService {
 
           await this.failSession(
             sessionId,
-            mode === 'direct'
-              ? 'Direct apply URL produced no listing. Confirm jobUrl and storage-state.'
-              : 'No job listings were found. Confirm you are logged in (per-site storage-state), Naukri recommended/search cards are visible, and APPLY_SESSIONS_HEADLESS=false while debugging. Check session logs for cardCount/apiHits and any screenshot path.',
+            'Direct apply URL produced no listing. Confirm jobUrl points to a supported company application portal.',
           );
           return;
         }
-
-        await this.persistStorageStateIfAuthenticated(
-          context,
-          session.source,
-          page,
-          sessionId,
-        );
 
         let queuedCount = 0;
         let skippedAlreadyApplied = 0;
@@ -1080,140 +954,6 @@ export class ApplySessionsService {
           ];
           await this.sessionsRepository.save(exhausted);
         }
-      }
-
-      const sessionForBulk = await this.requireSession(sessionId);
-      const eligibleItems = await this.itemsRepository.find({
-        where: {
-          session: { id: sessionId },
-          status: 'Queued',
-        },
-        relations: { jobLead: true },
-        order: { createdAt: 'ASC' },
-      });
-
-      if (
-        sessionForBulk.source === 'naukri' &&
-        sessionForBulk.criteria.naukriMode === 'recommended' &&
-        adapter.tryBulkApply &&
-        eligibleItems.length > 0 &&
-        !options.resume
-      ) {
-        // Select in Naukri-sized batches, but leave final submission to the user.
-        const batchSize = 5;
-        sessionForBulk.logs = [
-          ...sessionForBulk.logs,
-          createApplyLog(
-            'info',
-            `Preparing ${eligibleItems.length} Naukri jobs for manual submission in batches of ${batchSize}`,
-          ),
-        ];
-        await this.sessionsRepository.save(sessionForBulk);
-        this.progressHub.emit(sessionId, {
-          type: 'log',
-          message: `Preparing ${eligibleItems.length} Naukri jobs for manual submission in batches of ${batchSize}`,
-        });
-
-        const toListing = (item: ApplySessionItemEntity) => {
-          const clusterId = parseNaukriClusterFromNotes(item.notes);
-          return {
-            title: item.title,
-            company: item.company,
-            url: item.externalUrl,
-            easyApply: true as const,
-            clusterId,
-            clusterName: clusterNameFromId(clusterId),
-          };
-        };
-
-        let awaitingConfirmation = false;
-        for (
-          let offset = 0;
-          offset < eligibleItems.length;
-          offset += batchSize
-        ) {
-          const batch = eligibleItems.slice(offset, offset + batchSize);
-          const batchNumber = Math.floor(offset / batchSize) + 1;
-          const totalBatches = Math.ceil(eligibleItems.length / batchSize);
-
-          await onLog(
-            createApplyLog(
-              'info',
-              `Naukri recommended batch ${batchNumber}/${totalBatches} (${batch.length} jobs)`,
-            ),
-          );
-
-          // Clear prior selection state between batches when possible.
-          await page.keyboard.press('Escape').catch(() => undefined);
-          await page.waitForTimeout(300).catch(() => undefined);
-
-          let matched = new Set<string>();
-          const bulk = await adapter.tryBulkApply({
-            page,
-            listings: batch.map(toListing),
-          });
-          const latestSession = await this.requireSession(sessionId);
-          sessionForBulk.logs = [...latestSession.logs, ...bulk.logs];
-          sessionForBulk.stats = latestSession.stats;
-          await this.sessionsRepository.save(sessionForBulk);
-
-          if (bulk.selected) {
-            matched = new Set(
-              (bulk.matchedListings ?? []).map(
-                (listing) =>
-                  `${listing.company.trim().toLowerCase()}::${listing.title.trim().toLowerCase()}`,
-              ),
-            );
-          }
-
-          for (const item of batch) {
-            const key = `${item.company.trim().toLowerCase()}::${item.title.trim().toLowerCase()}`;
-            if (matched.has(key) && item.jobLead) {
-              awaitingConfirmation = true;
-              item.status = 'AwaitingConfirmation';
-              item.notes =
-                'Selected in Naukri; submit manually, then confirm the result before tracking';
-              item.progress = {
-                step: 'AwaitingConfirmation',
-                percent: 95,
-                message:
-                  'Submit on Naukri, then confirm the application result',
-              };
-              await this.itemsRepository.save(item);
-              sessionForBulk.stats = {
-                ...sessionForBulk.stats,
-                paused: sessionForBulk.stats.paused + 1,
-              };
-              continue;
-            }
-            item.status = 'Failed';
-            item.notes =
-              matched.size === 0
-                ? 'Could not select the matching Naukri job card'
-                : 'Not selected on Naukri recommended page (avoided unrelated card)';
-            await this.itemsRepository.save(item);
-            sessionForBulk.stats = {
-              ...sessionForBulk.stats,
-              failed: sessionForBulk.stats.failed + 1,
-            };
-          }
-
-          // Brief pause so Naukri can settle before the next selection batch.
-          await this.sessionsRepository.save(sessionForBulk);
-          await page.waitForTimeout(800).catch(() => undefined);
-        }
-
-        sessionForBulk.status = awaitingConfirmation ? 'Paused' : 'Running';
-        await this.sessionsRepository.save(sessionForBulk);
-        this.progressHub.emit(sessionId, {
-          type: 'status',
-          status: awaitingConfirmation ? 'Paused' : 'Running',
-          message: awaitingConfirmation
-            ? 'Confirm Naukri application outcomes in Apply Sessions'
-            : 'No Naukri jobs selected for manual submission',
-        });
-        await this.completeIfDone(sessionId);
-        return;
       }
 
       const queuedItems = await this.itemsRepository.find({
@@ -1422,35 +1162,6 @@ export class ApplySessionsService {
         }
         await browser.close().catch(() => undefined);
       }
-    }
-  }
-
-  private async persistStorageStateIfAuthenticated(
-    context: import('playwright').BrowserContext,
-    source: ApplySessionEntity['source'],
-    page: Page,
-    sessionId: string,
-  ) {
-    const loginIssue = await detectLoginWall(page, source);
-    if (loginIssue) {
-      return;
-    }
-    try {
-      const path = await this.browserContextService.persistStorageState(
-        context,
-        source,
-      );
-      if (!path) {
-        return;
-      }
-      const session = await this.requireSession(sessionId);
-      session.logs = [
-        ...session.logs,
-        createApplyLog('info', `Refreshed storage-state at ${path}`),
-      ];
-      await this.sessionsRepository.save(session);
-    } catch {
-      // Non-fatal: session can continue without rewriting cookies.
     }
   }
 
@@ -1809,24 +1520,8 @@ export class ApplySessionsService {
       browserLog: [],
       resume: session.resume ?? null,
       coverLetter: session.coverLetter ?? null,
-      notes: listing.clusterId
-        ? formatNaukriClusterNote(listing.clusterId)
-        : undefined,
     });
     return this.itemsRepository.save(item);
-  }
-
-  private async resolveExperienceYears(): Promise<number | undefined> {
-    try {
-      const candidate = await this.candidateMemoryService.getCandidate();
-      const months = candidate.totalExperienceMonths;
-      if (typeof months === 'number' && months > 0) {
-        return Math.max(0, Math.round(months / 12));
-      }
-    } catch {
-      // Profile optional for search filters.
-    }
-    return undefined;
   }
 
   private async markItemSubmitted(
@@ -2249,52 +1944,17 @@ function mapJobLeadSource(source: ApplySessionSource): JobLeadSource {
   return source === 'linkedin' || source === 'naukri' ? source : 'manual';
 }
 
-async function detectLoginWall(
-  page: Page,
-  source: ApplySessionEntity['source'],
-): Promise<string | null> {
-  const url = page.url().toLowerCase();
-
-  if (source === 'naukri') {
-    const onLoginPage =
-      url.includes('/nlogin') ||
-      url.includes('mnjuser/login') ||
-      (url.includes('/login') &&
-        !url.includes('recommended') &&
-        !url.includes('job'));
-    if (onLoginPage) {
-      return 'Naukri appears to require login. Re-export APPLY_SESSIONS_NAUKRI_STORAGE_STATE_PATH with playwright codegen while logged in. Session marked Failed — not Completed.';
-    }
-  }
-
-  if (source === 'linkedin') {
-    // URL-only: LinkedIn jobs pages often keep hidden password fields / join modals
-    // in the DOM even when logged in (that caused false "logged out" after discovering jobs).
-    const onLoginPage =
-      url.includes('/uas/login') ||
-      url.includes('/login') ||
-      url.includes('authwall') ||
-      url.includes('/checkpoint/lg/') ||
-      url.includes('/checkpoint/challenges');
-    const onJobsOrFeed =
-      url.includes('/jobs') || url.includes('/feed') || url.includes('/in/');
-    if (onLoginPage && !onJobsOrFeed) {
-      return 'LinkedIn session invalid or logged out (automation often triggers this). Re-run codegen login into APPLY_SESSIONS_LINKEDIN_STORAGE_STATE_PATH, keep HEADLESS=false, use system Chrome. Do not reuse a storage-state after LinkedIn forced logout. Session marked Failed — not Completed.';
-    }
-  }
-
-  if (source !== 'linkedin' && source !== 'naukri') {
-    const passwordCount = await page
-      .locator('input[type="password"]')
-      .count()
-      .catch(() => 0);
-    const fieldCount = await page
-      .locator('input:not([type="hidden"]), textarea, select')
-      .count()
-      .catch(() => 0);
-    if (passwordCount > 0 && fieldCount === passwordCount) {
-      return 'Apply page appears to require login (password field only). Create a Playwright storage-state while logged in and set APPLY_SESSIONS_STORAGE_STATE_PATH (see docs). Session marked Failed — not Completed.';
-    }
+async function detectLoginWall(page: Page): Promise<string | null> {
+  const passwordCount = await page
+    .locator('input[type="password"]')
+    .count()
+    .catch(() => 0);
+  const fieldCount = await page
+    .locator('input:not([type="hidden"]), textarea, select')
+    .count()
+    .catch(() => 0);
+  if (passwordCount > 0 && fieldCount === passwordCount) {
+    return 'Apply page appears to require login (password field only). Log in manually in the browser before continuing. Session marked Failed — not Completed.';
   }
 
   return null;

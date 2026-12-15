@@ -179,34 +179,17 @@ Optional tuning:
 
 ## Apply Sessions
 
-Job application filling for LinkedIn and Naukri belongs to the Chrome extension. Playwright apply sessions must not log into those sites, open their apply forms, or click submit. `POST /apply-sessions/:id/submit` rejects LinkedIn and Naukri and points back to the extension. Discovery of job listings can still run in Playwright. Other portals pause in **Manual Review** before any submit, and LinkedIn/Naukri final submit is never automated.
+LinkedIn and Naukri are handled exclusively by the Chrome extension (with the user present) and the IMAP alert-email feed. `POST /apply-sessions` rejects `source: "linkedin"` and `source: "naukri"` and points back to the Chrome extension or alert-email feed.
 
-### Enable and authenticate
+Playwright apply sessions are reserved for supported direct company portals (Greenhouse, Lever, Ashby, Workday) where the user logs in manually if required and reviews before submitting.
 
-Set these variables before calling `POST /apply-sessions` or using the dashboard Apply Sessions widget:
+### Enable
 
-- `APPLY_SESSIONS_ENABLED=true`
-- `APPLY_SESSIONS_HEADLESS=false` so you can see login/search failures and review fills
-- `APPLY_SESSIONS_STORAGE_STATE_PATH=/path/to/storage-state.json` (shared fallback)
-- `APPLY_SESSIONS_LINKEDIN_STORAGE_STATE_PATH` — preferred for LinkedIn (separate cookies)
-- `APPLY_SESSIONS_NAUKRI_STORAGE_STATE_PATH` — preferred for Naukri (separate cookies)
-
-Do not use a stored LinkedIn or Naukri session to apply. Storage-state files are only for permitted discovery (for example Recommended Jobs). Application login, navigation, and submission for those sites stay in the extension.
-
-Create storage-state while logged in:
-
-```bash
-corepack pnpm --filter api exec playwright codegen https://www.naukri.com --save-storage=./storage-state.naukri.json
-corepack pnpm --filter api exec playwright codegen https://www.linkedin.com --save-storage=./storage-state.linkedin.json
-```
-
-Then in `apps/api/.env`:
+Set these variables in `apps/api/.env` before calling `POST /apply-sessions` for direct company portals:
 
 ```env
 APPLY_SESSIONS_ENABLED=true
 APPLY_SESSIONS_HEADLESS=false
-APPLY_SESSIONS_NAUKRI_STORAGE_STATE_PATH=D:\Projects\JobCopilot\storage-state.naukri.json
-APPLY_SESSIONS_LINKEDIN_STORAGE_STATE_PATH=D:\Projects\JobCopilot\storage-state.linkedin.json
 ```
 
 Optional tuning:
@@ -217,29 +200,10 @@ Optional tuning:
 - `APPLY_SESSIONS_FILL_TIMEOUT_MS`
 - `APPLY_SESSIONS_JOB_DELAY_MS`
 - `APPLY_SESSIONS_SLOW_MO_MS`
-- `APPLY_SESSIONS_KEEP_OPEN_MS` (default `8000`) — keeps the browser open briefly after Failed/Paused when headless is false, so you can see login walls
-- `APPLY_SESSIONS_BROWSER_CHANNEL=chrome` (default on Windows/macOS) — use installed Chrome instead of Chromium (helps LinkedIn)
+- `APPLY_SESSIONS_KEEP_OPEN_MS` (default `8000`) — keeps the browser open briefly after Failed/Paused when headless is false
+- `APPLY_SESSIONS_BROWSER_CHANNEL=chrome` (default on Windows/macOS) — use installed Chrome instead of Chromium
 - `APPLY_SESSIONS_USE_CHROMIUM=true` — force bundled Chromium
 - `APPLY_SESSIONS_LOCALE` / `APPLY_SESSIONS_TIMEZONE` (defaults `en-IN` / `Asia/Kolkata`)
-
-#### LinkedIn session tips
-
-LinkedIn aggressively invalidates automation cookies. If the first run briefly shows you as logged in then kicks you out, the storage-state is already dead for the next run — **re-export it**:
-
-1. Keep `APPLY_SESSIONS_HEADLESS=false`
-2. Prefer system Chrome (default channel)
-3. Re-run codegen, log in, browse `/feed` once, then close
-4. Do not share one storage-state file across machines/users
-
-#### Naukri recommended tips
-
-If Recommended opens but the session finds 0 jobs, check session logs for `cardCount` / `apiHits` and any screenshot under `automation-artifacts/apply-sessions`. Try **search** mode with a query as a control. The engine also falls back from recommended → search automatically when recommended returns empty.
-
-Recommended discovery cycles **Applies / Profile / Preferences / You might like**. Logs should show per-tab lines like `Recommended tab Profile: apiDelta=…`. Apply switches back to the tab that owns each queued card (`naukriCluster=…` on the item).
-
-Naukri only allows selecting **5 jobs per Apply click**. Sessions with `limit > 5` apply in batches of 5 until the queue is exhausted.
-
-**Relevance vs Naukri Mode:** Relevance (`fit_score` / `search_only`) only controls filtering after discovery. **Naukri Mode** chooses the page: `recommended` opens Recommended jobs; `search` runs keyword search from Search Queries.
 
 #### Browser extension API
 
@@ -302,24 +266,6 @@ Direct example:
 ```
 
 Flow: detect form → map fields (lexicon + screening answers + AI) → `AwaitingReview` → user reviews → `POST .../submit`.
-
-Naukri `recommended` **bulk apply** remains an exception (no per-field review when bulk succeeds).
-
-#### Create a logged-in storage-state (required for Naukri/LinkedIn)
-
-Without a valid storage-state, Naukri/LinkedIn open as a guest, find zero jobs (or a login form), and the session is marked **Failed** (not Completed).
-
-```bash
-# From repo root — use the api workspace Playwright binary
-corepack pnpm --filter api exec playwright codegen https://www.naukri.com --save-storage=./storage-state.naukri.json
-```
-
-1. In the opened browser, log in to Naukri (or LinkedIn) manually.
-2. Confirm you can see recommended jobs / search results while still logged in.
-3. Close the codegen window so the storage file is written.
-4. Point `APPLY_SESSIONS_STORAGE_STATE_PATH` at that JSON file and restart the API.
-
-Repeat with a LinkedIn URL if you use LinkedIn Easy Apply.
 
 ### Multiple search queries
 

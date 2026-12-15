@@ -290,18 +290,11 @@ Then set in `apps/api/.env`:
 ```env
 APPLY_SESSIONS_ENABLED=true
 APPLY_SESSIONS_HEADLESS=false
-APPLY_SESSIONS_STORAGE_STATE_PATH=C:\path\to\storage-state.json
 ```
 
-**Logged-in session is required.** Without `APPLY_SESSIONS_STORAGE_STATE_PATH`, Naukri/LinkedIn open as a guest, find no jobs, and the session is marked **Failed** (not Completed). Create storage-state once:
+LinkedIn and Naukri are assisted only via the Chrome extension (`Alt+Shift+F` / `Alt+Shift+G`) and the IMAP alert-email feed. Playwright apply sessions support direct company portals (Greenhouse, Lever, Ashby, Workday) where you review and submit.
 
-```bash
-corepack pnpm --filter api exec playwright codegen https://www.naukri.com --save-storage=./storage-state.naukri.json
-```
-
-Log in in the opened browser, then close it so the file is saved. Point the env var at that file and restart the API.
-
-Start a session from the **Apply** dashboard tab or `POST /apply-sessions`.
+Start a session from the **Find Jobs -> Apply Sessions** tab or `POST /apply-sessions`.
 
 - **Multiple search queries:** send `queries: ["Backend Engineer", "NestJS"]` (or one query per line in the dashboard). Results are de-duplicated by URL.
 - **Skills:** save skill buckets in Candidate Memory (Dashboard -> Candidate Memory, or `PATCH /candidate-memory`). Used for fit scoring when `relevanceMode` is `fit_score`.
