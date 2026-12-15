@@ -1043,9 +1043,59 @@ export function useConfirmApplySessionItem() {
   });
 }
 
-export function getApplySessionEventsUrl(id: string) {
+export function subscribeApplySessionEvents(
+  id: string,
+  onMessage: (data: string) => void,
+): () => void {
+  const controller = new AbortController();
   const url = `${API_BASE_URL}/apply-sessions/${id}/events`;
-  return API_SECRET ? `${url}?secret=${encodeURIComponent(API_SECRET)}` : url;
+
+  void (async () => {
+    try {
+      const response = await fetch(url, {
+        method: "GET",
+        headers: {
+          Accept: "text/event-stream",
+          ...(API_SECRET ? { [API_SECRET_HEADER]: API_SECRET } : {}),
+        },
+        signal: controller.signal,
+      });
+
+      if (!response.ok || !response.body) {
+        return;
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) {
+          break;
+        }
+        buffer += decoder.decode(value, { stream: true });
+        const frames = buffer.split(/\r?\n\r?\n/);
+        buffer = frames.pop() ?? "";
+
+        for (const frame of frames) {
+          const dataLines = frame
+            .split(/\r?\n/)
+            .filter((line) => line.startsWith("data:"))
+            .map((line) => line.slice(5).trimStart());
+          if (dataLines.length > 0) {
+            onMessage(dataLines.join("\n"));
+          }
+        }
+      }
+    } catch {
+      // Stream aborted on unmount or closed by server.
+    }
+  })();
+
+  return () => {
+    controller.abort();
+  };
 }
 
 export function useDeleteApplySession() {

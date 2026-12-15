@@ -42,20 +42,6 @@ export class ApiSecretGuard implements CanActivate {
       return true;
     }
 
-    // EventSource cannot send custom headers; allow query secret only for SSE events stream.
-    const isSseEventsRoute =
-      request.method === 'GET' &&
-      /^\/apply-sessions\/[^/]+\/events$/.test(request.path);
-    if (isSseEventsRoute) {
-      const querySecret =
-        typeof request.query?.secret === 'string'
-          ? request.query.secret.trim()
-          : '';
-      if (querySecret && safeEquals(querySecret, expected)) {
-        return true;
-      }
-    }
-
     throw new UnauthorizedException('Invalid or missing API secret header');
   }
 }

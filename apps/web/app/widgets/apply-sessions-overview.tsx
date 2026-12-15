@@ -11,7 +11,7 @@ import {
   APPLY_RELEVANCE_MODES,
   APPLY_SESSION_MODES,
   APPLY_SESSION_SOURCES,
-  getApplySessionEventsUrl,
+  subscribeApplySessionEvents,
   getErrorMessage,
   NAUKRI_APPLY_MODES,
   type ApplyFieldAnswer,
@@ -171,19 +171,9 @@ export default function ApplySessionsOverview() {
       return;
     }
 
-    const source = new EventSource(getApplySessionEventsUrl(activeSession.id));
-
-    source.onmessage = (event) => {
-      setLiveEvents((current) => [...current.slice(-19), event.data]);
-    };
-
-    source.onerror = () => {
-      source.close();
-    };
-
-    return () => {
-      source.close();
-    };
+    return subscribeApplySessionEvents(activeSession.id, (data) => {
+      setLiveEvents((current) => [...current.slice(-19), data]);
+    });
   }, [activeSession?.id]);
 
   useEffect(() => {

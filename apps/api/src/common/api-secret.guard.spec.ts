@@ -65,9 +65,9 @@ describe('ApiSecretGuard', () => {
     expect(guard.canActivate(mockContext({ method: 'OPTIONS' }))).toBe(true);
   });
 
-  it('allows query secret only for SSE events route', () => {
+  it('rejects query secret even on SSE events route', () => {
     process.env.JOBCOPILOT_API_SECRET = 'top-secret-123';
-    expect(
+    expect(() =>
       guard.canActivate(
         mockContext({
           method: 'GET',
@@ -75,7 +75,7 @@ describe('ApiSecretGuard', () => {
           query: { secret: 'top-secret-123' },
         }),
       ),
-    ).toBe(true);
+    ).toThrow(UnauthorizedException);
 
     expect(() =>
       guard.canActivate(
