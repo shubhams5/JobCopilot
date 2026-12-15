@@ -1,3 +1,4 @@
+import { Type } from 'class-transformer';
 import {
   IsArray,
   IsBoolean,
@@ -10,6 +11,7 @@ import {
   IsString,
   IsUrl,
   ValidateIf,
+  ValidateNested,
 } from 'class-validator';
 
 type JsonObject = Record<string, unknown>;
@@ -210,6 +212,21 @@ export class SaveScreeningAnswerDto {
   @IsOptional()
   @IsBoolean()
   overwrite?: boolean;
+}
+
+export class BulkScreeningAnswerItemDto {
+  @IsString()
+  question: string;
+
+  @IsString()
+  answer: string;
+}
+
+export class ImportScreeningAnswersDto {
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => BulkScreeningAnswerItemDto)
+  screeningAnswers: BulkScreeningAnswerItemDto[];
 }
 
 export class VerifyCandidateFactsDto {

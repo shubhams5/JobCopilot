@@ -163,7 +163,7 @@ function looksLikeDuration(value?: string): boolean {
   return /\d/.test(value ?? '');
 }
 
-function canonicalQuestion(question: string, answer?: string): {
+export function canonicalQuestion(question: string, answer?: string): {
   canonical: string;
   skill?: string;
   kind:

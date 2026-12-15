@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import {
   ImportResumeDto,
+  ImportScreeningAnswersDto,
   SaveScreeningAnswerDto,
   UpdateCandidateMemoryDto,
   VerifyCandidateFactsDto,
@@ -15,6 +16,7 @@ import {
   validateResumeFile,
 } from './resume-storage.util';
 import {
+  canonicalQuestion,
   resolveQuestionBatch,
   upsertScreeningAnswer,
   type FullTextHit,
@@ -463,6 +465,69 @@ export class CandidateMemoryService {
       screeningAnswers: saved.screeningAnswers,
       screeningAnswerMeta: saved.screeningAnswerMeta,
     };
+  }
+
+  async importScreeningAnswers(dto: ImportScreeningAnswersDto) {
+    const candidate = await this.ensureCandidate();
+    let bank = { ...(candidate.screeningAnswers ?? {}) };
+    let meta = { ...(candidate.screeningAnswerMeta ?? {}) };
+
+    let added = 0;
+    let updated = 0;
+    const skipped: Array<{ question: string; reason: string }> = [];
+
+    for (const item of dto.screeningAnswers) {
+      const question = item.question.trim();
+      const answer = item.answer.trim();
+
+      if (!question) {
+        skipped.push({ question, reason: 'Empty question' });
+        continue;
+      }
+      if (!answer) {
+        skipped.push({ question, reason: 'Empty answer' });
+        continue;
+      }
+      if (/<[^<>]+>/.test(answer)) {
+        skipped.push({ question, reason: 'Answer contains placeholder' });
+        continue;
+      }
+
+      const targetCanonical = canonicalQuestion(question).canonical;
+      const existingKey =
+        Object.keys(bank).find(
+          (key) => canonicalQuestion(key).canonical === targetCanonical,
+        ) ?? null;
+
+      if (
+        existingKey &&
+        bank[existingKey] === answer &&
+        meta[existingKey]?.verified === true
+      ) {
+        continue;
+      }
+
+      const savedState = upsertScreeningAnswer(bank, meta, question, answer, {
+        overwrite: true,
+        source: 'user',
+      });
+      bank = savedState.bank;
+      meta = savedState.meta;
+
+      if (existingKey) {
+        updated += 1;
+      } else {
+        added += 1;
+      }
+    }
+
+    if (added > 0 || updated > 0) {
+      candidate.screeningAnswers = bank;
+      candidate.screeningAnswerMeta = meta;
+      await this.candidateMemoryRepository.save(candidate);
+    }
+
+    return { added, updated, skipped };
   }
 
   async getSkillSummary() {

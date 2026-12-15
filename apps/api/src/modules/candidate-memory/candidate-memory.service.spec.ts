@@ -198,4 +198,45 @@ BSc CS`;
     const afterDelete = await service.deleteScreeningAnswer('work authorization');
     expect(afterDelete.screeningAnswers['work authorization']).toBeUndefined();
   });
+
+  it('bulk imports screening answers, skips empty and placeholder values, updates duplicates, and stays idempotent', async () => {
+    const { service } = createInMemoryService();
+
+    const first = await service.importScreeningAnswers({
+      screeningAnswers: [
+        { question: '  Notice period in days  ', answer: '  30  ' },
+        { question: 'Current CTC', answer: '<enter current ctc>' },
+        { question: 'Expected CTC', answer: '   ' },
+        { question: '   ', answer: 'Yes' },
+        { question: 'What is your notice period?', answer: '45' },
+      ],
+    });
+
+    expect(first.added).toBe(1);
+    expect(first.updated).toBe(1);
+    expect(first.skipped).toEqual([
+      { question: 'Current CTC', reason: 'Answer contains placeholder' },
+      { question: 'Expected CTC', reason: 'Empty answer' },
+      { question: '', reason: 'Empty question' },
+    ]);
+
+    const afterFirst = await service.getCandidate();
+    expect(Object.keys(afterFirst.screeningAnswers)).toHaveLength(1);
+    const storedKey = Object.keys(afterFirst.screeningAnswers)[0];
+    expect(afterFirst.screeningAnswers[storedKey]).toBe('45');
+    expect(afterFirst.screeningAnswerMeta[storedKey]?.verified).toBe(true);
+    expect(afterFirst.screeningAnswerMeta[storedKey]?.source).toBe('user');
+
+    // Repeat import with identical answer is idempotent and creates no duplicates.
+    const repeat = await service.importScreeningAnswers({
+      screeningAnswers: [
+        { question: 'Notice period in days', answer: '45' },
+      ],
+    });
+    expect(repeat).toEqual({ added: 0, updated: 0, skipped: [] });
+
+    const afterRepeat = await service.getCandidate();
+    expect(Object.keys(afterRepeat.screeningAnswers)).toHaveLength(1);
+    expect(afterRepeat.screeningAnswers[storedKey]).toBe('45');
+  });
 });

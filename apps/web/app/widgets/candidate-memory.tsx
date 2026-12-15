@@ -12,10 +12,12 @@ import {
   useCandidateMemory,
   useDeleteCandidateMemoryScreeningAnswer,
   useImportCandidateMemoryResume,
+  useImportCandidateMemoryScreeningAnswers,
   usePatchCandidateMemory,
   useSaveCandidateMemoryScreeningAnswer,
   useVerifyCandidateFacts,
   type CandidateMemory,
+  type ImportScreeningAnswersResult,
   type UpdateCandidateMemoryInput,
 } from "./api";
 
@@ -27,6 +29,7 @@ export default function CandidateMemoryEditor() {
   const patchCandidateMemory = usePatchCandidateMemory();
   const importResume = useImportCandidateMemoryResume();
   const saveScreeningAnswer = useSaveCandidateMemoryScreeningAnswer();
+  const importScreeningAnswers = useImportCandidateMemoryScreeningAnswers();
   const deleteScreeningAnswer = useDeleteCandidateMemoryScreeningAnswer();
   const verifyFacts = useVerifyCandidateFacts();
   const { toast } = useFeedback();
@@ -43,6 +46,8 @@ export default function CandidateMemoryEditor() {
 
   const [screeningQuestion, setScreeningQuestion] = useState("");
   const [screeningAnswer, setScreeningAnswer] = useState("");
+  const [importJsonText, setImportJsonText] = useState("");
+  const [importResult, setImportResult] = useState<ImportScreeningAnswersResult | null>(null);
   const [selectedResumeFile, setSelectedResumeFile] = useState<File | null>(null);
 
   useEffect(() => {
@@ -243,6 +248,78 @@ export default function CandidateMemoryEditor() {
     }
   }
 
+  async function handleImportScreeningAnswers() {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(importJsonText);
+    } catch {
+      toast({
+        variant: "error",
+        title: "Invalid JSON",
+        description: 'Provide valid JSON like {"screeningAnswers":[{"question":"...","answer":"..."}]}.',
+      });
+      return;
+    }
+
+    const items =
+      parsed && typeof parsed === "object" && "screeningAnswers" in parsed && Array.isArray((parsed as { screeningAnswers: unknown }).screeningAnswers)
+        ? (parsed as { screeningAnswers: Array<{ question: string; answer: string }> }).screeningAnswers
+        : null;
+
+    if (!items) {
+      toast({
+        variant: "error",
+        title: "Invalid payload",
+        description: 'JSON must include a "screeningAnswers" array of { question, answer } objects.',
+      });
+      return;
+    }
+
+    try {
+      const result = await importScreeningAnswers.mutateAsync({ screeningAnswers: items });
+      setImportResult(result);
+      const refreshed = await candidateMemoryQuery.refetch();
+      if (refreshed.data) {
+        setDraft(refreshed.data);
+      }
+      toast({
+        variant: "success",
+        title: "Screening answers imported",
+        description: `Added ${result.added}, updated ${result.updated}, skipped ${result.skipped.length}.`,
+      });
+    } catch (error) {
+      toast({
+        variant: "error",
+        title: "Could not import screening answers",
+        description: getErrorMessage(error, "Please check the JSON format and try again."),
+      });
+    }
+  }
+
+  async function handleExportScreeningAnswers() {
+    const payload = {
+      screeningAnswers: screeningEntries.map(([question, answer]) => ({ question, answer })),
+    };
+    const serialized = JSON.stringify(payload, null, 2);
+    setImportJsonText(serialized);
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(serialized);
+      }
+      toast({
+        variant: "success",
+        title: "Exported screening answers",
+        description: `Formatted ${payload.screeningAnswers.length} answer(s) as JSON and copied to clipboard.`,
+      });
+    } catch {
+      toast({
+        variant: "info",
+        title: "Exported screening answers",
+        description: `Formatted ${payload.screeningAnswers.length} answer(s) in the Import JSON box.`,
+      });
+    }
+  }
+
   async function handleSaveScreeningAnswer(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -426,6 +503,41 @@ export default function CandidateMemoryEditor() {
               </Button>
             </div>
           </form>
+
+          <div className="grid gap-2 rounded-lg border border-border bg-muted/20 p-3">
+            <Label htmlFor="cm-screening-import-json">Import JSON</Label>
+            <Textarea
+              id="cm-screening-import-json"
+              className="min-h-32 font-mono text-xs"
+              value={importJsonText}
+              onChange={(event) => setImportJsonText(event.target.value)}
+              placeholder='{"screeningAnswers":[{"question":"Notice period in days","answer":"30"}]}'
+            />
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" onClick={() => void handleImportScreeningAnswers()} disabled={importScreeningAnswers.isPending || !importJsonText.trim()}>
+                {importScreeningAnswers.isPending ? "Importing..." : "Import"}
+              </Button>
+              <Button type="button" variant="outline" onClick={() => void handleExportScreeningAnswers()}>
+                Export JSON
+              </Button>
+            </div>
+            {importResult ? (
+              <div className="rounded-md border border-border bg-background p-2 text-xs">
+                <div className="font-medium">
+                  Added: {importResult.added} · Updated: {importResult.updated} · Skipped: {importResult.skipped.length}
+                </div>
+                {importResult.skipped.length > 0 ? (
+                  <ul className="mt-1 list-disc pl-4 text-muted-foreground">
+                    {importResult.skipped.map((entry, idx) => (
+                      <li key={`${entry.question}-${idx}`}>
+                        {entry.question || "(empty question)"}: {entry.reason}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
 
           <div className="grid gap-2">
             <div className="text-sm font-medium">Existing Answers</div>

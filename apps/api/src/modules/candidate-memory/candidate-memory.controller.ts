@@ -13,6 +13,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import {
   DeleteScreeningAnswerDto,
   ImportResumeDto,
+  ImportScreeningAnswersDto,
   SaveScreeningAnswerDto,
   UpdateCandidateMemoryDto,
   VerifyCandidateFactsDto,
@@ -55,6 +56,11 @@ export class CandidateMemoryController {
   @Post('screening-answer')
   async saveScreeningAnswer(@Body() dto: SaveScreeningAnswerDto) {
     return this.candidateMemoryService.saveScreeningAnswer(dto);
+  }
+
+  @Post('screening-answers/import')
+  async importScreeningAnswers(@Body() dto: ImportScreeningAnswersDto) {
+    return this.candidateMemoryService.importScreeningAnswers(dto);
   }
 
   @Delete('screening-answer')

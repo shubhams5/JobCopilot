@@ -1236,6 +1236,32 @@ export function useSaveCandidateMemoryScreeningAnswer() {
   });
 }
 
+export type ImportScreeningAnswersResult = {
+  added: number;
+  updated: number;
+  skipped: Array<{ question: string; reason: string }>;
+};
+
+export function useImportCandidateMemoryScreeningAnswers() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (payload: {
+      screeningAnswers: Array<{ question: string; answer: string }>;
+    }) =>
+      request<ImportScreeningAnswersResult>(
+        "/candidate-memory/screening-answers/import",
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        },
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["candidateMemory"] });
+    },
+  });
+}
+
 export function useDeleteCandidateMemoryScreeningAnswer() {
   const queryClient = useQueryClient();
 
