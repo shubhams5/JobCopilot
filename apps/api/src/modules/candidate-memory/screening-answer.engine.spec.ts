@@ -130,4 +130,79 @@ describe('screening answer engine', () => {
     expect(resolved.answer).toBeNull();
     expect(resolved.eligibleForDraft).toBe(true);
   });
+
+  it('matches canonical skill aliases for Naukri years-of-experience questions', () => {
+    const aliasGroups: Array<{
+      storedKey: string;
+      storedValue: string;
+      aliases: string[];
+    }> = [
+      {
+        storedKey: 'Years of experience in React',
+        storedValue: '5',
+        aliases: ['React', 'React.js', 'ReactJS', 'React.Js'],
+      },
+      {
+        storedKey: 'Years of experience in Node.js',
+        storedValue: '6',
+        aliases: ['Node', 'Node.js', 'NodeJS'],
+      },
+      {
+        storedKey: 'Years of experience in Next.js',
+        storedValue: '3',
+        aliases: ['Next', 'Next.js', 'NextJS'],
+      },
+      {
+        storedKey: 'Years of experience in NestJS',
+        storedValue: '4',
+        aliases: ['Nest', 'NestJS', 'Nest.js'],
+      },
+      {
+        storedKey: 'Years of experience in MongoDB',
+        storedValue: '5',
+        aliases: ['Mongo', 'MongoDB'],
+      },
+      {
+        storedKey: 'Years of experience in PostgreSQL',
+        storedValue: '4',
+        aliases: ['Postgres', 'PostgreSQL'],
+      },
+      {
+        storedKey: 'Years of experience in Kubernetes',
+        storedValue: '2',
+        aliases: ['K8s', 'Kubernetes'],
+      },
+    ];
+
+    for (const group of aliasGroups) {
+      const facts = {
+        screeningAnswers: { [group.storedKey]: group.storedValue },
+        screeningAnswerMeta: verified(group.storedKey),
+      };
+
+      for (const alias of group.aliases) {
+        const question = `How many years of experience do you have in ${alias}?`;
+        const resolved = resolveAnswer(question, facts);
+        expect(resolved.answer).toBe(group.storedValue);
+        expect(resolved.source).toBe('verified_memory');
+        expect(resolved.verified).toBe(true);
+      }
+    }
+  });
+
+  it('never copies total experience into a skill-specific alias question', () => {
+    for (const alias of ['React.Js', 'Node', 'Next', 'Nest', 'Mongo', 'Postgres', 'K8s']) {
+      const resolved = resolveAnswer(
+        `How many years of experience do you have in ${alias}?`,
+        {
+          totalExperienceMonths: 84,
+          factProvenance: { experienceVerified: true },
+          screeningAnswers: { 'Total experience': '7' },
+          screeningAnswerMeta: verified('Total experience'),
+        },
+      );
+      expect(resolved.answer).toBeNull();
+      expect(resolved.eligibleForDraft).toBe(false);
+    }
+  });
 });
