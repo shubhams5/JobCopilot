@@ -234,7 +234,15 @@ function mapType(el: HTMLElement): NormalizedFieldType {
 }
 
 function isOurWidget(el: Element): boolean {
-  return Boolean(el.closest("#jobcopilot-root, [data-jobcopilot-widget]"));
+  if (el.closest("#jobcopilot-root, [data-jobcopilot-widget]")) {
+    return true;
+  }
+  const root = typeof el.getRootNode === "function" ? el.getRootNode() : null;
+  if (typeof ShadowRoot !== "undefined" && root instanceof ShadowRoot) {
+    const host = root.host;
+    return host.id === "jobcopilot-root" || host.hasAttribute("data-jobcopilot-host");
+  }
+  return false;
 }
 
 /** Pronoun grids: skip all options except "Use name only". */
@@ -351,6 +359,9 @@ function isVisible(el: HTMLElement): boolean {
 }
 
 function pushOpenShadowRoots(host: Element, into: ParentNode[]) {
+  if (host.id === "jobcopilot-root" || host.hasAttribute("data-jobcopilot-host")) {
+    return;
+  }
   const root = host.shadowRoot;
   if (!root) return;
   into.push(root);

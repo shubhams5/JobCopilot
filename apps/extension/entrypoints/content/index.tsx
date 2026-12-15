@@ -1,3 +1,4 @@
+import { installWidgetEventShield } from '../../src/widget/event-shield';
 import { installJobCopilotContentRuntime } from '../../src/widget/mount';
 
 export default defineContentScript({
@@ -16,8 +17,19 @@ export default defineContentScript({
     '*://jobs.ashbyhq.com/*',
     '*://*.ashbyhq.com/*',
   ],
-  runAt: 'document_idle',
+  runAt: 'document_start',
   main() {
+    installWidgetEventShield(window);
+    if (document.readyState === 'loading') {
+      document.addEventListener(
+        'DOMContentLoaded',
+        () => {
+          installJobCopilotContentRuntime();
+        },
+        { once: true },
+      );
+      return;
+    }
     installJobCopilotContentRuntime();
   },
 });

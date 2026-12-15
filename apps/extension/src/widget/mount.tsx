@@ -7,9 +7,10 @@ import {
   pageHiddenKey,
   shouldAutoShowLauncher,
 } from '../shared/widget-prefs';
+import { installWidgetEventShield } from './event-shield';
 import { canInjectJobCopilotHost } from './injection-guard';
 import { JobCopilotWidget } from './JobCopilotWidget';
-import './widget.css';
+import widgetCss from './widget.css?inline';
 
 const ROOT_ID = 'jobcopilot-root';
 const APP_ID = 'jobcopilot-app';
@@ -174,16 +175,35 @@ function renderWidget(job: JobPageMeta, expand: boolean) {
     host.id = ROOT_ID;
     host.setAttribute('data-jobcopilot-host', 'true');
     host.dataset.jcHidden = 'false';
+    const shadow = host.attachShadow({ mode: 'open' });
+    const styleEl = document.createElement('style');
+    styleEl.setAttribute('data-jc-style', 'true');
+    styleEl.textContent = widgetCss;
+    shadow.appendChild(styleEl);
     const app = document.createElement('div');
     app.id = APP_ID;
-    host.appendChild(app);
+    shadow.appendChild(app);
     document.documentElement.appendChild(host);
+    installWidgetEventShield(window);
     installHostClickShield(host);
     reactRoot = ReactDOM.createRoot(app);
   }
 
   styleHostVisible(host);
-  const app = host.querySelector(`#${APP_ID}`) ?? host;
+  const shadow = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
+  let styleEl = shadow.querySelector('style[data-jc-style]');
+  if (!styleEl) {
+    styleEl = document.createElement('style');
+    styleEl.setAttribute('data-jc-style', 'true');
+    styleEl.textContent = widgetCss;
+    shadow.appendChild(styleEl);
+  }
+  let app = shadow.getElementById(APP_ID);
+  if (!app) {
+    app = document.createElement('div');
+    app.id = APP_ID;
+    shadow.appendChild(app);
+  }
   if (!reactRoot) {
     reactRoot = ReactDOM.createRoot(app);
   }
@@ -311,6 +331,7 @@ function watchApplySurfaces() {
 }
 
 export function installJobCopilotContentRuntime() {
+  installWidgetEventShield(window);
   if (runtimeInstalled) {
     void mountJobCopilotWidget({ force: false });
     return;
