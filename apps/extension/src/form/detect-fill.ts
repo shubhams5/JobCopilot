@@ -1,7 +1,20 @@
 import type { NormalizedField, NormalizedFieldType } from "../shared/types";
+import {
+  NAUKRI_CHATBOT_BOT_ITEM_SELECTOR,
+  NAUKRI_CHATBOT_DRAWER_SELECTOR,
+  extractNaukriChatbotQuestion,
+  fillNaukriChatbotInput,
+  isInNaukriChatbotDrawer,
+  isNaukriChatbotUploader,
+  naukriChatbotSelectorFor,
+} from "../sites/naukri-chatbot";
 import { isFinalSubmitLabel } from "./fill-policy";
 
 function cssPath(el: Element): string {
+  const naukriSelector = naukriChatbotSelectorFor(el);
+  if (naukriSelector) {
+    return naukriSelector;
+  }
   if (el.id) {
     return `#${CSS.escape(el.id)}`;
   }
@@ -111,6 +124,9 @@ function optionLabelFor(el: HTMLElement): string {
 }
 
 function labelFor(el: HTMLElement): string {
+  const naukriQuestion = extractNaukriChatbotQuestion(el);
+  if (naukriQuestion) return naukriQuestion;
+
   const question = applicationQuestionLabel(el);
   if (question) return question;
 
@@ -236,7 +252,7 @@ function isUseNameOnlyCheckbox(label: string, option?: string): boolean {
 }
 
 /** Surfaces where ATS / Easy Apply host the live questions. */
-const APPLY_OVERLAY_SELECTOR = [".jobs-easy-apply-modal", ".jobs-easy-apply-content", '[class*="jobs-easy-apply" i]', '[class*="easy-apply" i]', '[class*="EasyApply" i]', '[aria-modal="true"]', '[role="dialog"]'].join(", ");
+const APPLY_OVERLAY_SELECTOR = [".jobs-easy-apply-modal", ".jobs-easy-apply-content", '[class*="jobs-easy-apply" i]', '[class*="easy-apply" i]', '[class*="EasyApply" i]', NAUKRI_CHATBOT_DRAWER_SELECTOR, '[aria-modal="true"]', '[role="dialog"]'].join(", ");
 
 const APPLY_CONTAINER_SELECTOR = [
   APPLY_OVERLAY_SELECTOR,
@@ -390,10 +406,12 @@ function collectRoots(): ParentNode[] {
   inaccessibleFrames = 0;
   const easyApply = Array.from(document.querySelectorAll([".jobs-easy-apply-modal", ".jobs-easy-apply-content", '[class*="jobs-easy-apply" i]', '[class*="easy-apply" i]', '[class*="EasyApply" i]'].join(", "))).filter(isLikelyOpenOverlay);
 
+  const naukriDrawer = Array.from(document.querySelectorAll(NAUKRI_CHATBOT_DRAWER_SELECTOR)).filter(isLikelyOpenOverlay);
+
   const dialogs = Array.from(document.querySelectorAll('[aria-modal="true"], [role="dialog"]')).filter(isLikelyOpenOverlay);
 
-  // Prefer Easy Apply surfaces; otherwise any open dialog/modal.
-  const preferApplyOnly = easyApply.length ? easyApply : dialogs;
+  // Prefer Easy Apply surfaces or Naukri's chat drawer; otherwise any open dialog/modal.
+  const preferApplyOnly = easyApply.length ? easyApply : naukriDrawer.length ? naukriDrawer : dialogs;
 
   // When Easy Apply / a dialog is open, scope to it so job-search chrome is ignored.
   const primary: ParentNode[] = preferApplyOnly.length ? preferApplyOnly : [document, ...Array.from(document.querySelectorAll(APPLY_CONTAINER_SELECTOR))];
@@ -501,9 +519,16 @@ function scanRoot(root: ParentNode, fields: NormalizedField[], indexStart: numbe
 
   for (const el of nodes) {
     if (seenElements.has(el)) continue;
+    if (isNaukriChatbotUploader(el)) {
+      seenElements.add(el);
+      continue;
+    }
     if (!isVisible(el)) continue;
     const type = mapType(el);
     if (type === "password" || type === "unknown") continue;
+
+    // TODO: Naukri chat-drawer questions with options (chips, radio buttons) are left
+    // on the generic radio/toggle path below until sample HTML is available.
 
     const earlyLabel = labelFor(el);
     if (isCountryCodeControl(el, earlyLabel)) {
@@ -636,7 +661,12 @@ export function watchFormChanges(onChange: () => void): () => void {
       return nodes.some((node) => {
         if (!(node instanceof Element)) return false;
         if (node.closest("#jobcopilot-root, [data-jobcopilot-widget]")) return false;
-        return node.matches(FIELD_SELECTOR) || Boolean(node.querySelector(FIELD_SELECTOR));
+        return (
+          node.matches(FIELD_SELECTOR) ||
+          Boolean(node.querySelector(FIELD_SELECTOR)) ||
+          node.matches(NAUKRI_CHATBOT_BOT_ITEM_SELECTOR) ||
+          Boolean(node.querySelector(NAUKRI_CHATBOT_BOT_ITEM_SELECTOR))
+        );
       });
     });
     if (!meaningful) return;
@@ -1042,6 +1072,15 @@ export async function fillFormFields(answers: Array<{ fieldId: string; selector?
     }
 
     if (el.isContentEditable || el.getAttribute("role") === "textbox") {
+      if (isInNaukriChatbotDrawer(el)) {
+        const outcome = fillNaukriChatbotInput(el, answer.value);
+        if (outcome.ok) {
+          markFilled(answer.fieldId, label);
+        } else {
+          failed.push(label);
+        }
+        continue;
+      }
       el.focus();
       el.textContent = answer.value;
       el.dispatchEvent(new InputEvent("input", { bubbles: true, data: answer.value }));
