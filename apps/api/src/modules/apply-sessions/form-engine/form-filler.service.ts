@@ -16,7 +16,8 @@ export type SubmitOutcomeStatus =
   | 'unverified'
   | 'navigation_only'
   | 'not_found'
-  | 'blocked';
+  | 'blocked'
+  | 'failed';
 
 export type SubmitEvidence = {
   type: 'confirmation_text' | 'confirmation_id' | 'url_transition';
@@ -544,6 +545,8 @@ export class FormFillerService {
     ];
 
     let sawNavigationOnly = false;
+    let lastClickError: string | null = null;
+    let lastClickButtonText: string | undefined;
 
     for (const selector of selectors) {
       const isSubmitType =
@@ -574,11 +577,12 @@ export class FormFillerService {
           continue;
         }
 
-        const clicked = await locator
-          .click({ timeout: 5000 })
-          .then(() => true)
-          .catch(() => false);
-        if (!clicked) {
+        try {
+          await locator.click({ timeout: 5000 });
+        } catch (error) {
+          lastClickError =
+            error instanceof Error ? error.message : 'Unknown click error';
+          lastClickButtonText = label || undefined;
           continue;
         }
 
@@ -586,16 +590,26 @@ export class FormFillerService {
           .waitForLoadState('networkidle', { timeout: 4000 })
           .catch(() => undefined);
 
-        const afterUrl = page.url();
-        const bodyText = await page
-          .locator('body')
-          .innerText({ timeout: 2000 })
-          .catch(() => '');
-        const alertText = await page
-          .locator('[role="alert"], .error, .invalid-feedback')
-          .allInnerTexts()
-          .then((texts) => texts.join(' '))
-          .catch(() => '');
+        let afterUrl: string;
+        let bodyText: string;
+        let alertText: string;
+        try {
+          afterUrl = page.url();
+          bodyText = await page.locator('body').innerText({ timeout: 2000 });
+          alertText = (
+            await page
+              .locator('[role="alert"], .error, .invalid-feedback')
+              .allInnerTexts()
+          ).join(' ');
+        } catch (error) {
+          const readError =
+            error instanceof Error ? error.message : 'Unknown page read error';
+          return {
+            status: 'unverified',
+            clickedButtonText: label || undefined,
+            reason: `Submit button was clicked, but reading the post-submit page failed: ${readError}`,
+          };
+        }
 
         const detection = detectSubmissionEvidence({
           beforeUrl,
@@ -631,6 +645,14 @@ export class FormFillerService {
       }
     }
 
+    if (lastClickError) {
+      return {
+        status: 'failed',
+        clickedButtonText: lastClickButtonText,
+        reason: `Submit click failed: ${lastClickError}`,
+      };
+    }
+
     if (sawNavigationOnly) {
       return {
         status: 'navigation_only',
@@ -641,7 +663,7 @@ export class FormFillerService {
 
     return {
       status: 'not_found',
-      reason: 'Final submit button was not found or click failed',
+      reason: 'Final submit button was not found',
     };
   }
 

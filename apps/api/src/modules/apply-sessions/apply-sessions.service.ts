@@ -417,7 +417,8 @@ export class ApplySessionsService {
       const submitResult = await this.formFiller.submit(page);
       if (
         submitResult.status === 'not_found' ||
-        submitResult.status === 'blocked'
+        submitResult.status === 'blocked' ||
+        submitResult.status === 'failed'
       ) {
         item.status = 'Failed';
         item.notes =

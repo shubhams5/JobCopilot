@@ -394,7 +394,7 @@ describe('ApplySessionsService submit verification', () => {
   });
 
   function createSubmitHarness(submitResult: {
-    status: 'verified' | 'unverified' | 'navigation_only' | 'not_found' | 'blocked';
+    status: 'verified' | 'unverified' | 'navigation_only' | 'not_found' | 'blocked' | 'failed';
     evidence?: { type: 'confirmation_text'; detail: string };
     reason?: string;
   }) {
@@ -552,6 +552,37 @@ describe('ApplySessionsService submit verification', () => {
     expect(item.status).toBe('Failed');
     expect(session.stats.applied).toBe(0);
     expect(session.stats.failed).toBe(1);
+    expect(applicationsService.create).not.toHaveBeenCalled();
+  });
+
+  it('marks item Failed and never Applied when submit click fails', async () => {
+    const { service, session, item, applicationsService } = createSubmitHarness({
+      status: 'failed',
+      reason: 'Submit click failed: Element intercepted by overlay',
+    });
+
+    await service.submit('session-1');
+
+    expect(item.status).toBe('Failed');
+    expect(item.notes).toContain('Submit click failed');
+    expect(session.stats.applied).toBe(0);
+    expect(session.stats.failed).toBe(1);
+    expect(applicationsService.create).not.toHaveBeenCalled();
+  });
+
+  it('moves item to AwaitingConfirmation and never Applied when post-submit page read fails', async () => {
+    const { service, session, item, applicationsService } = createSubmitHarness({
+      status: 'unverified',
+      reason:
+        'Submit button was clicked, but reading the post-submit page failed: Execution context was destroyed',
+    });
+
+    await service.submit('session-1');
+
+    expect(item.status).toBe('AwaitingConfirmation');
+    expect(item.notes).toContain('reading the post-submit page failed');
+    expect(session.status).toBe('Paused');
+    expect(session.stats.applied).toBe(0);
     expect(applicationsService.create).not.toHaveBeenCalled();
   });
 });

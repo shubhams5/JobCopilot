@@ -375,4 +375,80 @@ describe('FormFillerService filling, validation, and safety', () => {
     expect(summary.filledCount).toBe(0);
     expect(summary.success).toBe(false);
   });
+
+  it('records a failed outcome when clicking the final submit button throws', async () => {
+    const submitButton = {
+      isVisible: jest.fn(async () => true),
+      isDisabled: jest.fn(async () => false),
+      innerText: jest.fn(async () => 'Submit Application'),
+      getAttribute: jest.fn(async () => null),
+      click: jest.fn(async () => {
+        throw new Error('Element intercepted by overlay');
+      }),
+    };
+
+    const page = {
+      url: jest.fn(() => 'https://boards.greenhouse.io/acme/jobs/123'),
+      locator: jest.fn((selector: string) => {
+        if (selector === 'button[type="submit"]') {
+          return {
+            count: jest.fn(async () => 1),
+            nth: jest.fn(() => submitButton),
+          };
+        }
+        return {
+          count: jest.fn(async () => 0),
+          nth: jest.fn(),
+        };
+      }),
+    } as unknown as Page;
+
+    const result = await service.submit(page);
+
+    expect(result.status).toBe('failed');
+    expect(result.clickedButtonText).toBe('Submit Application');
+    expect(result.reason).toContain('Element intercepted by overlay');
+  });
+
+  it('records an unverified outcome when reading the post-submit page throws', async () => {
+    const submitButton = {
+      isVisible: jest.fn(async () => true),
+      isDisabled: jest.fn(async () => false),
+      innerText: jest.fn(async () => 'Submit Application'),
+      getAttribute: jest.fn(async () => null),
+      click: jest.fn(async () => undefined),
+    };
+
+    const page = {
+      url: jest.fn(() => 'https://boards.greenhouse.io/acme/jobs/123'),
+      waitForLoadState: jest.fn(async () => undefined),
+      locator: jest.fn((selector: string) => {
+        if (selector === 'button[type="submit"]') {
+          return {
+            count: jest.fn(async () => 1),
+            nth: jest.fn(() => submitButton),
+          };
+        }
+        if (selector === 'body') {
+          return {
+            innerText: jest.fn(async () => {
+              throw new Error('Execution context was destroyed');
+            }),
+          };
+        }
+        return {
+          count: jest.fn(async () => 0),
+          nth: jest.fn(),
+          allInnerTexts: jest.fn(async () => []),
+        };
+      }),
+    } as unknown as Page;
+
+    const result = await service.submit(page);
+
+    expect(result.status).toBe('unverified');
+    expect(result.clickedButtonText).toBe('Submit Application');
+    expect(result.reason).toContain('reading the post-submit page failed');
+    expect(result.reason).toContain('Execution context was destroyed');
+  });
 });
