@@ -212,6 +212,19 @@ export class SaveScreeningAnswerDto {
   @IsOptional()
   @IsBoolean()
   overwrite?: boolean;
+
+  @IsOptional()
+  @IsIn(['user', 'naukri-manual'])
+  source?: 'user' | 'naukri-manual';
+
+  @IsOptional()
+  @IsObject()
+  context?: {
+    jobTitle?: string;
+    company?: string;
+    jobUrl?: string;
+    capturedAt?: string;
+  };
 }
 
 export class BulkScreeningAnswerItemDto {

@@ -12,7 +12,11 @@ import {
 } from "../shared/widget-prefs";
 import { detectFormFieldsWithRetry, fillFormFields, auditEmptyRequiredFields, filterFieldsByFillScope, inaccessibleFrameCount, isFieldEmptyOnPage, watchFormChanges, type AssistFillScope } from "../form/detect-fill";
 import { extractJobPageMeta, mapSiteToApplySource } from "../sites/detect";
-import { isExactVerifiedAnswer, observeNaukriChatbotQuestions } from "../sites/naukri-chatbot";
+import {
+  isExactVerifiedAnswer,
+  observeNaukriChatbotQuestions,
+  observeNaukriManualAnswers,
+} from "../sites/naukri-chatbot";
 import { dispatchKeyboardCommand, type CommandHandlerState } from "./command-dispatcher";
 import {
   collectAnswersToRemember,
@@ -71,6 +75,7 @@ export function JobCopilotWidget({ job: initialJob, onUserHide }: Props) {
   const [answers, setAnswers] = useState<ApplyFieldAnswer[]>([]);
   const [manuallyTyped, setManuallyTyped] = useState<Record<string, boolean>>({});
   const [rememberAnswers, setRememberAnswers] = useState<Record<string, boolean>>({});
+  const [savedNote, setSavedNote] = useState<string>("");
   const [coverLetter, setCoverLetter] = useState("");
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [reviewMode, setReviewMode] = useState(false);
@@ -946,7 +951,7 @@ export function JobCopilotWidget({ job: initialJob, onUserHide }: Props) {
     if (job.site !== "naukri") {
       return;
     }
-    return observeNaukriChatbotQuestions({
+    const stopQuestions = observeNaukriChatbotQuestions({
       debounceMs: 400,
       onNewQuestion: () => {
         if (commandHandlersRef.current.busy || commandHandlersRef.current.restoringAssist) {
@@ -959,6 +964,45 @@ export function JobCopilotWidget({ job: initialJob, onUserHide }: Props) {
         });
       },
     });
+    const stopManualCapture = observeNaukriManualAnswers({
+      onCapture: ({ question, answer }) => {
+        void (async () => {
+          try {
+            const settings = await getSettings();
+            if (settings.saveTypedNaukriAnswers === false) return;
+            const current = refreshJob();
+            const response = await apiRequest<{
+              conflict?: boolean;
+              skippedSensitive?: boolean;
+            }>("/candidate-memory/screening-answer", {
+              body: {
+                question,
+                answer,
+                source: "naukri-manual",
+                context: {
+                  jobTitle: current.title,
+                  company: current.company,
+                  jobUrl: current.url,
+                  capturedAt: new Date().toISOString(),
+                },
+              },
+            });
+            if (response.skippedSensitive) return;
+            setSavedNote(
+              response.conflict
+                ? "Flagged alternative answer for review in Screening Answers"
+                : "Saved to your screening answers",
+            );
+          } catch {
+            // Best-effort capture; never interfere with Naukri submission.
+          }
+        })();
+      },
+    });
+    return () => {
+      stopQuestions();
+      stopManualCapture();
+    };
   }, [job.site]);
 
   const fillNextBatch = (event: MouseEvent) => {
@@ -1153,6 +1197,7 @@ export function JobCopilotWidget({ job: initialJob, onUserHide }: Props) {
           ) : null}
 
           {busy ? <p className="jc-status">Working: {busy}…</p> : null}
+          {savedNote ? <p className="jc-status">{savedNote}</p> : null}
           {error ? <p className="jc-error">{error}</p> : null}
           {result && !reviewMode ? (
             <pre className="jc-result">{result}</pre>

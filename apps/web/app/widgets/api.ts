@@ -451,7 +451,31 @@ export type CandidateMemory = {
   resumeText?: string | null;
   resumeVersion?: string | null;
   screeningAnswers: Record<string, string>;
-  screeningAnswerMeta?: Record<string, { source: "user" | "seed" | "import" | "ai"; verified: boolean; updatedAt?: string }>;
+  screeningAnswerMeta?: Record<
+    string,
+    {
+      source: "user" | "seed" | "import" | "ai" | "naukri-manual";
+      verified: boolean;
+      updatedAt?: string;
+      context?: {
+        jobTitle?: string;
+        company?: string;
+        jobUrl?: string;
+        capturedAt?: string;
+      };
+      alternatives?: Array<{
+        answer: string;
+        source: string;
+        capturedAt: string;
+        context?: {
+          jobTitle?: string;
+          company?: string;
+          jobUrl?: string;
+          capturedAt?: string;
+        };
+      }>;
+    }
+  >;
   factProvenance?: {
     seeded?: boolean;
     profileVerified?: boolean;

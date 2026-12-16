@@ -5,10 +5,26 @@ export type AnswerResolutionSource =
   | 'ai_draft'
   | 'user';
 
+export type ScreeningAnswerContext = {
+  jobTitle?: string;
+  company?: string;
+  jobUrl?: string;
+  capturedAt?: string;
+};
+
+export type ScreeningAnswerAlternative = {
+  answer: string;
+  source: string;
+  capturedAt: string;
+  context?: ScreeningAnswerContext;
+};
+
 export type ScreeningAnswerMeta = {
-  source: 'user' | 'seed' | 'import' | 'ai';
+  source: 'user' | 'seed' | 'import' | 'ai' | 'naukri-manual';
   verified: boolean;
   updatedAt?: string;
+  context?: ScreeningAnswerContext;
+  alternatives?: ScreeningAnswerAlternative[];
 };
 
 export type FactProvenance = {
@@ -736,12 +752,40 @@ export function resolveQuestionBatch(
   );
 }
 
+const SENSITIVE_QUESTION_PATTERN =
+  /\b(password|passcode|otp|one[\s-]?time[\s-]?password|cvv|aadhaar|aadhar|pan\s*(?:card|number|no)|passport\s*(?:number|no)|ssn|social\s*security|driving\s*licen[cs]e|voter\s*id|pin\s*code)\b/i;
+
+export function isSensitiveScreeningEntry(
+  question: string,
+  answer: string,
+): boolean {
+  const q = question.trim();
+  const a = answer.trim();
+  if (!a) return false;
+  if (SENSITIVE_QUESTION_PATTERN.test(q)) return true;
+  // Indian PAN (ABCDE1234F)
+  if (/^[A-Z]{5}\d{4}[A-Z]$/i.test(a)) return true;
+  // Indian Aadhaar (12 digits with optional spaces/hyphens)
+  if (/^\d{4}[\s-]?\d{4}[\s-]?\d{4}$/.test(a)) return true;
+  // US SSN (123-45-6789)
+  if (/^\d{3}-\d{2}-\d{4}$/.test(a)) return true;
+  // OTP / verification code
+  if (/\b(otp|verification\s*code|security\s*code|passcode|pin)\b/i.test(q) && /^\d{4,8}$/.test(a)) {
+    return true;
+  }
+  return false;
+}
+
 export function upsertScreeningAnswer(
   bank: Record<string, string>,
   meta: Record<string, ScreeningAnswerMeta>,
   question: string,
   answer: string,
-  options: { overwrite?: boolean; source?: ScreeningAnswerMeta['source'] } = {},
+  options: {
+    overwrite?: boolean;
+    source?: ScreeningAnswerMeta['source'];
+    context?: ScreeningAnswerContext;
+  } = {},
 ): {
   bank: Record<string, string>;
   meta: Record<string, ScreeningAnswerMeta>;
@@ -759,8 +803,26 @@ export function upsertScreeningAnswer(
   const storageKey = existingKey ?? normalizeQuestionKey(question);
   const existing = String(nextBank[storageKey] ?? '').trim();
   const wasVerified = nextMeta[storageKey]?.verified === true;
+  const now = new Date().toISOString();
 
   if (existing && existing !== trimmed && wasVerified && !options.overwrite) {
+    const prevEntry = nextMeta[storageKey];
+    const prevAlts = prevEntry?.alternatives ?? [];
+    const alreadyFlagged = prevAlts.some((alt) => alt.answer === trimmed);
+    if (!alreadyFlagged) {
+      nextMeta[storageKey] = {
+        ...prevEntry,
+        alternatives: [
+          ...prevAlts,
+          {
+            answer: trimmed,
+            source: options.source ?? 'user',
+            capturedAt: options.context?.capturedAt ?? now,
+            ...(options.context ? { context: options.context } : {}),
+          },
+        ],
+      };
+    }
     return {
       bank: nextBank,
       meta: nextMeta,
@@ -773,7 +835,8 @@ export function upsertScreeningAnswer(
   nextMeta[storageKey] = {
     source: options.source ?? 'user',
     verified: true,
-    updatedAt: new Date().toISOString(),
+    updatedAt: now,
+    ...(options.context ? { context: options.context } : {}),
   };
   return { bank: nextBank, meta: nextMeta, key: storageKey };
 }

@@ -11,8 +11,10 @@ import {
   isNaukriChatbotGreeting,
   isNaukriChatbotUploader,
   isNaukriSaveEnabled,
+  isSensitiveNaukriAnswer,
   naukriChatbotSelectorFor,
   observeNaukriChatbotQuestions,
+  observeNaukriManualAnswers,
 } from "./naukri-chatbot.ts";
 
 const fixturePath = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "naukri-chatbot-drawer.html");
@@ -555,4 +557,91 @@ test("observeNaukriChatbotQuestions triggers once per new non-greeting question,
 
   stop();
   assert.equal(lifecycleObs.disconnected, true);
+});
+
+test("isSensitiveNaukriAnswer blocks passwords, OTPs, PAN, Aadhaar, and SSN while allowing normal answers", () => {
+  assert.equal(isSensitiveNaukriAnswer("Enter your password", "mySecret123"), true);
+  assert.equal(isSensitiveNaukriAnswer("Enter OTP", "482910"), true);
+  assert.equal(isSensitiveNaukriAnswer("PAN number", "ABCDE1234F"), true);
+  assert.equal(isSensitiveNaukriAnswer("ID number", "1234 5678 9012"), true);
+  assert.equal(isSensitiveNaukriAnswer("SSN", "123-45-6789"), true);
+
+  assert.equal(isSensitiveNaukriAnswer("What is your current notice period in days?", "30"), false);
+  assert.equal(isSensitiveNaukriAnswer("What is your expected CTC?", "24 LPA"), false);
+  assert.equal(isSensitiveNaukriAnswer("Are you currently staying in pune/kochi", "Yes"), false);
+});
+
+test("observeNaukriManualAnswers captures Save click and Enter passively, ignores empty and Skip this question", () => {
+  const { doc, input, sendMsg } = loadFixture();
+  const listeners = new Map<string, Array<(event: Event) => void>>();
+  const fakeDoc = {
+    addEventListener: (type: string, fn: (event: Event) => void, opts?: AddEventListenerOptions) => {
+      assert.equal(opts?.capture, true);
+      assert.equal(opts?.passive, true);
+      const list = listeners.get(type) ?? [];
+      list.push(fn);
+      listeners.set(type, list);
+    },
+    removeEventListener: (type: string, fn: (event: Event) => void) => {
+      listeners.set(
+        type,
+        (listeners.get(type) ?? []).filter((item) => item !== fn),
+      );
+    },
+  };
+
+  const captured: Array<{ question: string; answer: string }> = [];
+  const stop = observeNaukriManualAnswers({
+    doc: fakeDoc as unknown as Document,
+    onCapture: (entry) => captured.push(entry),
+  });
+
+  const fire = (type: string, event: Record<string, unknown>) => {
+    for (const fn of listeners.get(type) ?? []) {
+      fn(event as unknown as Event);
+    }
+  };
+
+  // Empty input is ignored.
+  input.textContent = "   ";
+  fire("click", { target: sendMsg });
+  assert.deepEqual(captured, []);
+
+  // "Skip this question" click is ignored even if text is present.
+  input.textContent = "30";
+  const skipBtn = new FakeElement("button", {}, doc);
+  skipBtn.appendText("Skip this question");
+  doc.querySelector(".chatbot_Drawer")!.appendChild(skipBtn);
+  fire("click", { target: skipBtn });
+  assert.deepEqual(captured, []);
+
+  // Clicking Save captures { question, answer }.
+  fire("click", { target: sendMsg });
+  assert.deepEqual(captured, [
+    {
+      question: "What is your current notice period in days?",
+      answer: "30",
+    },
+  ]);
+
+  // Pressing Enter in input with a new answer captures it.
+  input.textContent = "45";
+  fire("keydown", { key: "Enter", shiftKey: false, target: input });
+  assert.deepEqual(captured, [
+    {
+      question: "What is your current notice period in days?",
+      answer: "30",
+    },
+    {
+      question: "What is your current notice period in days?",
+      answer: "45",
+    },
+  ]);
+
+  // Sensitive answer is never captured.
+  input.textContent = "ABCDE1234F";
+  fire("keydown", { key: "Enter", shiftKey: false, target: input });
+  assert.equal(captured.length, 2);
+
+  stop();
 });

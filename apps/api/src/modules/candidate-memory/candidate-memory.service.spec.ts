@@ -239,4 +239,63 @@ BSc CS`;
     expect(Object.keys(afterRepeat.screeningAnswers)).toHaveLength(1);
     expect(afterRepeat.screeningAnswers[storedKey]).toBe('45');
   });
+
+  it('saves naukri-manual answers with context, flags alternatives instead of overwriting verified answers, and blocks sensitive values', async () => {
+    const { service } = createInMemoryService();
+
+    const saved = await service.saveScreeningAnswer({
+      question: 'Are you comfortable with night shifts?',
+      answer: 'No',
+      source: 'naukri-manual',
+      context: {
+        jobTitle: 'Senior Engineer',
+        company: 'Acme Corp',
+        jobUrl: 'https://www.naukri.com/job-listings-42',
+        capturedAt: '2026-12-16T10:00:00.000Z',
+      },
+    });
+    expect(saved.conflict).toBe(false);
+    expect(saved.screeningAnswerMeta[saved.question]?.source).toBe('naukri-manual');
+    expect(saved.screeningAnswerMeta[saved.question]?.verified).toBe(true);
+    expect(saved.screeningAnswerMeta[saved.question]?.context?.company).toBe('Acme Corp');
+
+    // Differing typed answer must NOT overwrite the verified answer; it is flagged as an alternative.
+    const conflict = await service.saveScreeningAnswer({
+      question: 'Are you comfortable with night shifts?',
+      answer: 'Only occasionally',
+      source: 'naukri-manual',
+      context: {
+        jobTitle: 'Lead Engineer',
+        company: 'Beta Inc',
+        jobUrl: 'https://www.naukri.com/job-listings-99',
+        capturedAt: '2026-12-16T11:00:00.000Z',
+      },
+    });
+    expect(conflict.conflict).toBe(true);
+    expect(conflict.screeningAnswers[saved.question]).toBe('No');
+    expect(conflict.screeningAnswerMeta[saved.question]?.alternatives).toHaveLength(1);
+    expect(conflict.screeningAnswerMeta[saved.question]?.alternatives?.[0].answer).toBe('Only occasionally');
+
+    // Sensitive entries (PAN, Aadhaar, OTP, password) must never be saved.
+    const pan = await service.saveScreeningAnswer({
+      question: 'Enter your ID',
+      answer: 'ABCDE1234F',
+      source: 'naukri-manual',
+    });
+    expect(pan.skippedSensitive).toBe(true);
+    const aadhaar = await service.saveScreeningAnswer({
+      question: 'Identification',
+      answer: '1234 5678 9012',
+      source: 'naukri-manual',
+    });
+    expect(aadhaar.skippedSensitive).toBe(true);
+    const otp = await service.saveScreeningAnswer({
+      question: 'Enter OTP sent to mobile',
+      answer: '482910',
+      source: 'naukri-manual',
+    });
+    expect(otp.skippedSensitive).toBe(true);
+    const candidate = await service.getCandidate();
+    expect(Object.keys(candidate.screeningAnswers)).toEqual([saved.question]);
+  });
 });

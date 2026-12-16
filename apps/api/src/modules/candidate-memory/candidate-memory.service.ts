@@ -17,6 +17,7 @@ import {
 } from './resume-storage.util';
 import {
   canonicalQuestion,
+  isSensitiveScreeningEntry,
   resolveQuestionBatch,
   upsertScreeningAnswer,
   type FullTextHit,
@@ -436,21 +437,39 @@ export class CandidateMemoryService {
 
   async saveScreeningAnswer(dto: SaveScreeningAnswerDto) {
     const candidate = await this.ensureCandidate();
+    if (isSensitiveScreeningEntry(dto.question, dto.answer)) {
+      return {
+        question: dto.question.trim(),
+        answer: '',
+        conflict: false,
+        skippedSensitive: true,
+        screeningAnswers: candidate.screeningAnswers ?? {},
+        screeningAnswerMeta: candidate.screeningAnswerMeta ?? {},
+      };
+    }
+
     const savedState = upsertScreeningAnswer(
       candidate.screeningAnswers ?? {},
       candidate.screeningAnswerMeta ?? {},
       dto.question,
       dto.answer,
-      { overwrite: dto.overwrite === true, source: 'user' },
+      {
+        overwrite: dto.overwrite === true,
+        source: dto.source ?? 'user',
+        context: dto.context,
+      },
     );
     if (savedState.conflict) {
+      candidate.screeningAnswerMeta = savedState.meta;
+      const savedConflict = await this.candidateMemoryRepository.save(candidate);
       return {
         question: savedState.key,
         answer: savedState.conflict.existing,
         conflict: true,
+        flaggedAlternative: true,
         existingAnswer: savedState.conflict.existing,
-        screeningAnswers: candidate.screeningAnswers ?? {},
-        screeningAnswerMeta: candidate.screeningAnswerMeta ?? {},
+        screeningAnswers: savedConflict.screeningAnswers ?? {},
+        screeningAnswerMeta: savedConflict.screeningAnswerMeta ?? {},
       };
     }
 

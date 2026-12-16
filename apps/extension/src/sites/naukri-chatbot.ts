@@ -371,3 +371,97 @@ export function observeNaukriChatbotQuestions(options: NaukriQuestionObserverOpt
 
   return stop;
 }
+
+const SENSITIVE_QUESTION_PATTERN =
+  /\b(password|passcode|otp|one[\s-]?time[\s-]?password|cvv|aadhaar|aadhar|pan\s*(?:card|number|no)|passport\s*(?:number|no)|ssn|social\s*security|driving\s*licen[cs]e|voter\s*id|pin\s*code)\b/i;
+
+export function isSensitiveNaukriAnswer(question: string, answer: string): boolean {
+  const q = normalizeText(question);
+  const a = normalizeText(answer);
+  if (!a) return false;
+  if (SENSITIVE_QUESTION_PATTERN.test(q)) return true;
+  if (/^[A-Z]{5}\d{4}[A-Z]$/i.test(a)) return true; // PAN
+  if (/^\d{4}[\s-]?\d{4}[\s-]?\d{4}$/.test(a)) return true; // Aadhaar
+  if (/^\d{3}-\d{2}-\d{4}$/.test(a)) return true; // SSN
+  if (/\b(otp|verification\s*code|security\s*code|passcode|pin)\b/i.test(q) && /^\d{4,8}$/.test(a)) {
+    return true;
+  }
+  return false;
+}
+
+export type NaukriManualAnswerCapture = {
+  question: string;
+  answer: string;
+};
+
+/**
+ * Listens passively in capture phase (never calling stopPropagation or preventDefault)
+ * for user clicks on `.send .sendMsg` or Enter in the Naukri chat input, capturing
+ * `{ question, answer }` pairs while ignoring empty text, skipped questions, and
+ * sensitive patterns (passwords, OTPs, government IDs).
+ */
+export function observeNaukriManualAnswers(options: {
+  doc?: Pick<Document, "addEventListener" | "removeEventListener">;
+  onCapture: (entry: NaukriManualAnswerCapture) => void;
+}): () => void {
+  const doc = options.doc ?? (typeof document !== "undefined" ? document : undefined);
+  if (!doc) return () => undefined;
+
+  let lastCapturedKey = "";
+  let lastCapturedAt = 0;
+
+  const tryCaptureFromDrawer = (drawer: Element) => {
+    const input = drawer.querySelector('div.textArea[contenteditable="true"]');
+    if (!input) return;
+    const answer = normalizeText(input.textContent);
+    if (!answer) return;
+    const question = extractNaukriChatbotQuestion(input);
+    if (!question) return;
+    if (isSensitiveNaukriAnswer(question, answer)) return;
+
+    const now = Date.now();
+    const key = `${question}::${answer}`;
+    if (key === lastCapturedKey && now - lastCapturedAt < 1000) return;
+    lastCapturedKey = key;
+    lastCapturedAt = now;
+
+    options.onCapture({ question, answer });
+  };
+
+  const onClick = (event: Event) => {
+    const target = event.target as Element | null;
+    if (!target || typeof target.closest !== "function") return;
+    const drawer = target.closest(NAUKRI_CHATBOT_DRAWER_SELECTOR);
+    if (!drawer) return;
+
+    // Never capture when the user clicked "Skip this question".
+    const targetText = normalizeText(target.textContent);
+    if (/skip\s+this\s+question/i.test(targetText)) return;
+
+    const sendBtn = target.closest(".send .sendMsg");
+    if (!sendBtn) return;
+
+    tryCaptureFromDrawer(drawer);
+  };
+
+  const onKeyDown = (event: Event) => {
+    const kb = event as KeyboardEvent;
+    if (kb.key !== "Enter" || kb.shiftKey) return;
+    const target = event.target as Element | null;
+    if (!target || typeof target.closest !== "function") return;
+    const input = target.closest('div.textArea[contenteditable="true"]');
+    if (!input) return;
+    const drawer = input.closest(NAUKRI_CHATBOT_DRAWER_SELECTOR);
+    if (!drawer) return;
+
+    tryCaptureFromDrawer(drawer);
+  };
+
+  doc.addEventListener("click", onClick, { capture: true, passive: true });
+  doc.addEventListener("keydown", onKeyDown, { capture: true, passive: true });
+
+  return () => {
+    doc.removeEventListener("click", onClick, { capture: true });
+    doc.removeEventListener("keydown", onKeyDown, { capture: true });
+  };
+}

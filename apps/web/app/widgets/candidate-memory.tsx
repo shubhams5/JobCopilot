@@ -551,7 +551,7 @@ export default function CandidateMemoryEditor() {
                     <div className="text-xs font-semibold text-muted-foreground">
                       {question} ·{" "}
                       <span className={isVerified ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}>
-                        {isVerified ? "Verified" : `Unverified (${meta?.source ?? "legacy"})`}
+                        {isVerified ? `Verified (${meta?.source ?? "user"})` : `Unverified (${meta?.source ?? "legacy"})`}
                       </span>
                     </div>
                     <div className="flex gap-2">
@@ -579,6 +579,38 @@ export default function CandidateMemoryEditor() {
                       }));
                     }}
                   />
+                  {meta?.context ? (
+                    <div className="mt-2 text-xs text-muted-foreground">
+                      Captured from {meta.context.jobTitle || "Job"}
+                      {meta.context.company ? ` at ${meta.context.company}` : ""}
+                      {meta.context.capturedAt ? ` · ${meta.context.capturedAt.slice(0, 10)}` : ""}
+                      {meta.context.jobUrl ? (
+                        <>
+                          {" "}
+                          ·{" "}
+                          <a href={meta.context.jobUrl} target="_blank" rel="noreferrer" className="underline">
+                            Job link
+                          </a>
+                        </>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {meta?.alternatives?.length ? (
+                    <div className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
+                      <div className="font-medium text-amber-700 dark:text-amber-300">
+                        Flagged alternative answer(s) for review (verified answer kept):
+                      </div>
+                      <ul className="mt-1 list-disc pl-4 text-muted-foreground">
+                        {meta.alternatives.map((alt, idx) => (
+                          <li key={`${alt.answer}-${idx}`}>
+                            <span className="font-medium text-foreground">{alt.answer}</span> ({alt.source}
+                            {alt.context?.company ? ` · ${alt.context.company}` : ""}
+                            {alt.capturedAt ? ` · ${alt.capturedAt.slice(0, 10)}` : ""})
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
                 </div>
               );
             })}

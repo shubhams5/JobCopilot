@@ -220,6 +220,19 @@ export function App() {
             />
             <span>Auto-fill verified answers in Naukri chat</span>
           </label>
+          <label className="choice">
+            <input
+              type="checkbox"
+              checked={settings.saveTypedNaukriAnswers !== false}
+              onChange={(event) =>
+                setSettings((current) => ({
+                  ...current,
+                  saveTypedNaukriAnswers: event.target.checked,
+                }))
+              }
+            />
+            <span>Save answers I type in Naukri</span>
+          </label>
         </fieldset>
 
         <div className="actions">

@@ -5,6 +5,7 @@ const DEFAULT_SETTINGS: ExtensionSettings = {
   extensionToken: '',
   apiSecret: '',
   autoFillVerifiedNaukri: false,
+  saveTypedNaukriAnswers: true,
 };
 
 export async function getSettings(): Promise<ExtensionSettings> {
@@ -13,6 +14,7 @@ export async function getSettings(): Promise<ExtensionSettings> {
     'extensionToken',
     'apiSecret',
     'autoFillVerifiedNaukri',
+    'saveTypedNaukriAnswers',
   ]);
   return {
     apiBaseUrl:
@@ -24,6 +26,7 @@ export async function getSettings(): Promise<ExtensionSettings> {
     apiSecret:
       typeof stored.apiSecret === 'string' ? stored.apiSecret : '',
     autoFillVerifiedNaukri: stored.autoFillVerifiedNaukri === true,
+    saveTypedNaukriAnswers: stored.saveTypedNaukriAnswers !== false,
   };
 }
 
@@ -35,5 +38,6 @@ export async function saveSettings(
     extensionToken: settings.extensionToken.trim(),
     apiSecret: (settings.apiSecret ?? '').trim(),
     autoFillVerifiedNaukri: settings.autoFillVerifiedNaukri === true,
+    saveTypedNaukriAnswers: settings.saveTypedNaukriAnswers !== false,
   });
 }

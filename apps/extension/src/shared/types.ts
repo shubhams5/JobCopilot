@@ -94,6 +94,7 @@ export type ExtensionSettings = {
   extensionToken: string;
   apiSecret?: string;
   autoFillVerifiedNaukri?: boolean;
+  saveTypedNaukriAnswers?: boolean;
 };
 
 export type WidgetLaunchMode = 'auto' | 'manual';
