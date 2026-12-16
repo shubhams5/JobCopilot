@@ -7,10 +7,12 @@ import {
   extractNaukriChatbotQuestion,
   fillNaukriChatbotInput,
   findNaukriSaveWrapper,
+  isExactVerifiedAnswer,
   isNaukriChatbotGreeting,
   isNaukriChatbotUploader,
   isNaukriSaveEnabled,
   naukriChatbotSelectorFor,
+  observeNaukriChatbotQuestions,
 } from "./naukri-chatbot.ts";
 
 const fixturePath = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "naukri-chatbot-drawer.html");
@@ -424,4 +426,133 @@ test("leaves elements outside .chatbot_Drawer untouched", () => {
   assert.equal(isNaukriChatbotUploader(uploader as unknown as Element), false);
   assert.equal(extractNaukriChatbotQuestion(div as unknown as Element), null);
   assert.equal(naukriChatbotSelectorFor(div as unknown as Element), null);
+});
+
+test("isExactVerifiedAnswer allows only exact verified_memory answers", () => {
+  assert.equal(
+    isExactVerifiedAnswer({
+      value: "30",
+      verified: true,
+      requiresReview: false,
+      resolutionSource: "verified_memory",
+      source: "memory",
+    }),
+    true,
+  );
+  assert.equal(
+    isExactVerifiedAnswer({
+      value: "Yes",
+      verified: false,
+      requiresReview: false,
+      resolutionSource: "derived-from-fact",
+      source: "memory",
+    }),
+    false,
+  );
+  assert.equal(
+    isExactVerifiedAnswer({
+      value: "30",
+      verified: true,
+      requiresReview: false,
+      resolutionSource: "ai_draft",
+      source: "ai",
+    }),
+    false,
+  );
+});
+
+test("observeNaukriChatbotQuestions triggers once per new non-greeting question, ignores greeting/duplicates, and cleans up on drawer close", () => {
+  const { doc, list } = loadFixture();
+  // Start with only the greeting in the list.
+  list.children.pop();
+
+  type FakeObserverInstance = {
+    target: unknown;
+    disconnected: boolean;
+    callback: (records: Array<{ addedNodes: unknown[] }>) => void;
+    observe: (target: unknown) => void;
+    disconnect: () => void;
+  };
+
+  const observers: FakeObserverInstance[] = [];
+  class FakeMutationObserver {
+    target: unknown = null;
+    disconnected = false;
+    callback: (records: Array<{ addedNodes: unknown[] }>) => void;
+    constructor(cb: (records: Array<{ addedNodes: unknown[] }>) => void) {
+      this.callback = cb;
+      observers.push(this);
+    }
+    observe(target: unknown) {
+      this.target = target;
+    }
+    disconnect() {
+      this.disconnected = true;
+    }
+  }
+
+  let nextTimerId = 1;
+  const timers = new Map<number, () => void>();
+  const fakeWin = {
+    location: { href: "https://www.naukri.com/job-listings-123" } as Location,
+    setTimeout: (fn: () => void) => {
+      const id = nextTimerId++;
+      timers.set(id, fn);
+      return id;
+    },
+    clearTimeout: (id: number) => {
+      timers.delete(id);
+    },
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  };
+  const flushTimers = () => {
+    for (const [id, fn] of Array.from(timers.entries())) {
+      timers.delete(id);
+      fn();
+    }
+  };
+
+  const triggered: string[] = [];
+  let closedCount = 0;
+
+  const stop = observeNaukriChatbotQuestions({
+    doc: doc as unknown as Document,
+    win: fakeWin as unknown as Window,
+    MutationObserverCtor: FakeMutationObserver as unknown as typeof MutationObserver,
+    debounceMs: 400,
+    onNewQuestion: (q) => triggered.push(q),
+    onDrawerClose: () => {
+      closedCount += 1;
+    },
+  });
+
+  // Greeting alone must not trigger.
+  flushTimers();
+  assert.deepEqual(triggered, []);
+
+  // Append a real question -> triggers once after debounce.
+  appendBotMessage(doc, list, "What is your expected CTC?");
+  const listObs = observers.find((o) => o.target === list)!;
+  assert.ok(listObs);
+  listObs.callback([{ addedNodes: [list.children[list.children.length - 1]] }]);
+  flushTimers();
+  assert.deepEqual(triggered, ["What is your expected CTC?"]);
+
+  // Repeated identical question must be ignored.
+  appendBotMessage(doc, list, "  what is your expected ctc?  ");
+  listObs.callback([{ addedNodes: [list.children[list.children.length - 1]] }]);
+  flushTimers();
+  assert.deepEqual(triggered, ["What is your expected CTC?"]);
+
+  // Closing the drawer disconnects the list observer and fires onDrawerClose.
+  const drawer = doc.querySelector(".chatbot_Drawer")!;
+  drawer.attrs.set("aria-hidden", "true");
+  const lifecycleObs = observers.find((o) => o.target !== list)!;
+  lifecycleObs.callback([{ addedNodes: [] }]);
+  assert.equal(listObs.disconnected, true);
+  assert.equal(closedCount, 1);
+
+  stop();
+  assert.equal(lifecycleObs.disconnected, true);
 });

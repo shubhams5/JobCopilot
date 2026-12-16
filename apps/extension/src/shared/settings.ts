@@ -4,6 +4,7 @@ const DEFAULT_SETTINGS: ExtensionSettings = {
   apiBaseUrl: 'http://127.0.0.1:3001',
   extensionToken: '',
   apiSecret: '',
+  autoFillVerifiedNaukri: false,
 };
 
 export async function getSettings(): Promise<ExtensionSettings> {
@@ -11,6 +12,7 @@ export async function getSettings(): Promise<ExtensionSettings> {
     'apiBaseUrl',
     'extensionToken',
     'apiSecret',
+    'autoFillVerifiedNaukri',
   ]);
   return {
     apiBaseUrl:
@@ -21,6 +23,7 @@ export async function getSettings(): Promise<ExtensionSettings> {
       typeof stored.extensionToken === 'string' ? stored.extensionToken : '',
     apiSecret:
       typeof stored.apiSecret === 'string' ? stored.apiSecret : '',
+    autoFillVerifiedNaukri: stored.autoFillVerifiedNaukri === true,
   };
 }
 
@@ -31,5 +34,6 @@ export async function saveSettings(
     apiBaseUrl: settings.apiBaseUrl.trim().replace(/\/$/, ''),
     extensionToken: settings.extensionToken.trim(),
     apiSecret: (settings.apiSecret ?? '').trim(),
+    autoFillVerifiedNaukri: settings.autoFillVerifiedNaukri === true,
   });
 }

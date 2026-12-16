@@ -205,6 +205,23 @@ export function App() {
           ))}
         </fieldset>
 
+        <fieldset className="prefs">
+          <legend>Naukri chat drawer</legend>
+          <label className="choice">
+            <input
+              type="checkbox"
+              checked={settings.autoFillVerifiedNaukri === true}
+              onChange={(event) =>
+                setSettings((current) => ({
+                  ...current,
+                  autoFillVerifiedNaukri: event.target.checked,
+                }))
+              }
+            />
+            <span>Auto-fill verified answers in Naukri chat</span>
+          </label>
+        </fieldset>
+
         <div className="actions">
           <button type="submit">Save</button>
           <button type="button" className="secondary" onClick={checkHealth}>

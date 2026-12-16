@@ -176,3 +176,198 @@ export function fillNaukriChatbotInput(el: HTMLElement, value: string, doc?: Doc
 
   return { ok: true };
 }
+
+export function isExactVerifiedAnswer(answer: {
+  value?: string;
+  verified?: boolean;
+  requiresReview?: boolean;
+  resolutionSource?: string;
+  source?: string;
+}): boolean {
+  if (!answer.value?.trim()) return false;
+  if (answer.verified !== true) return false;
+  if (answer.requiresReview === true) return false;
+  if (answer.source === "ai") return false;
+  return answer.resolutionSource === "verified_memory";
+}
+
+function normalizeQuestionForSeen(question: string): string {
+  return normalizeText(question).toLowerCase();
+}
+
+function readLatestQuestionFromList(list: Element): string | null {
+  const botItems = Array.from(list.querySelectorAll("li.botItem, li.chatbot_ListItem.botItem"));
+  let latest: string | null = null;
+  for (const item of botItems) {
+    const msgNode = item.querySelector(".botMsg.msg span") ?? item.querySelector(".botMsg.msg") ?? item;
+    const text = normalizeText(msgNode?.textContent);
+    if (!text || isNaukriChatbotGreeting(text)) continue;
+    latest = text;
+  }
+  return latest;
+}
+
+export type NaukriQuestionObserverOptions = {
+  doc?: Document;
+  win?: Pick<Window, "setTimeout" | "clearTimeout" | "addEventListener" | "removeEventListener" | "location">;
+  MutationObserverCtor?: typeof MutationObserver;
+  debounceMs?: number;
+  getJobUrl?: () => string;
+  onNewQuestion: (question: string) => void;
+  onDrawerClose?: () => void;
+};
+
+/**
+ * Observes Naukri's `.chatbot_MessageContainer ul.list` for new non-greeting bot
+ * questions, debounces before triggering detect+map, deduplicates by
+ * `jobUrl + normalizedQuestion`, and cleans up when the drawer closes or user navigates.
+ */
+export function observeNaukriChatbotQuestions(options: NaukriQuestionObserverOptions): () => void {
+  const doc = options.doc ?? (typeof document !== "undefined" ? document : undefined);
+  const win = options.win ?? (typeof window !== "undefined" ? window : undefined);
+  const ObserverCtor = options.MutationObserverCtor ?? (typeof MutationObserver !== "undefined" ? MutationObserver : undefined);
+  if (!doc || !win || !ObserverCtor) {
+    return () => undefined;
+  }
+
+  const debounceMs = options.debounceMs ?? 400;
+  const getJobUrl = options.getJobUrl ?? (() => win.location?.href ?? "");
+  const seenQuestions = new Set<string>();
+
+  let listObserver: MutationObserver | null = null;
+  let activeDrawer: Element | null = null;
+  let activeList: Element | null = null;
+  let debounceTimer: ReturnType<typeof setTimeout> | number | null = null;
+  let stopped = false;
+
+  const clearTimer = () => {
+    if (debounceTimer !== null) {
+      win.clearTimeout(debounceTimer as number);
+      debounceTimer = null;
+    }
+  };
+
+  const detachListObserver = (notifyClose: boolean) => {
+    clearTimer();
+    if (listObserver) {
+      listObserver.disconnect();
+      listObserver = null;
+    }
+    const wasActive = activeDrawer !== null || activeList !== null;
+    activeDrawer = null;
+    activeList = null;
+    seenQuestions.clear();
+    if (notifyClose && wasActive) {
+      options.onDrawerClose?.();
+    }
+  };
+
+  const scheduleQuestion = (question: string) => {
+    if (stopped) return;
+    const key = `${getJobUrl()}::${normalizeQuestionForSeen(question)}`;
+    if (seenQuestions.has(key)) return;
+
+    clearTimer();
+    debounceTimer = win.setTimeout(() => {
+      debounceTimer = null;
+      if (stopped || !activeDrawer) return;
+      if (seenQuestions.has(key)) return;
+      seenQuestions.add(key);
+      options.onNewQuestion(question);
+    }, debounceMs);
+  };
+
+  const isDrawerOpen = (drawer: Element | null): boolean => {
+    if (!drawer) return false;
+    if ("isConnected" in drawer && drawer.isConnected === false) return false;
+    if (drawer.getAttribute("aria-hidden") === "true") return false;
+    return true;
+  };
+
+  const attachToDrawerIfPresent = () => {
+    if (stopped) return;
+    const drawer = doc.querySelector(NAUKRI_CHATBOT_DRAWER_SELECTOR);
+    const list = drawer?.querySelector(".chatbot_MessageContainer ul.list") ?? null;
+
+    if (!drawer || !list || !isDrawerOpen(drawer)) {
+      if (activeDrawer || activeList) {
+        detachListObserver(true);
+      }
+      return;
+    }
+
+    if (activeList === list && listObserver) {
+      return;
+    }
+
+    detachListObserver(false);
+    activeDrawer = drawer;
+    activeList = list;
+
+    listObserver = new ObserverCtor((mutations) => {
+      if (stopped) return;
+      const hasNewBotItem = mutations.some((mutation) =>
+        Array.from(mutation.addedNodes ?? []).some((node) => {
+          if (!node || typeof node !== "object") return false;
+          const el = node as Element;
+          if (typeof el.matches === "function" && el.matches("li.botItem, li.chatbot_ListItem.botItem")) {
+            return true;
+          }
+          if (typeof el.querySelector === "function") {
+            return Boolean(el.querySelector("li.botItem, li.chatbot_ListItem.botItem"));
+          }
+          return false;
+        }),
+      );
+      if (!hasNewBotItem) return;
+      const latest = readLatestQuestionFromList(list);
+      if (latest) {
+        scheduleQuestion(latest);
+      }
+    });
+
+    listObserver.observe(list, { childList: true, subtree: true });
+
+    const initialQuestion = readLatestQuestionFromList(list);
+    if (initialQuestion) {
+      scheduleQuestion(initialQuestion);
+    }
+  };
+
+  attachToDrawerIfPresent();
+
+  const lifecycleObserver = new ObserverCtor(() => {
+    attachToDrawerIfPresent();
+  });
+  const rootTarget = (doc as unknown as { body?: Node; documentElement?: Node; root?: Node }).body
+    ?? (doc as unknown as { documentElement?: Node; root?: Node }).documentElement
+    ?? (doc as unknown as { root?: Node }).root;
+  if (rootTarget) {
+    lifecycleObserver.observe(rootTarget, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["aria-hidden", "style", "class"],
+    });
+  }
+
+  const onNavigate = () => {
+    stop();
+  };
+
+  win.addEventListener("pagehide", onNavigate);
+  win.addEventListener("beforeunload", onNavigate);
+  win.addEventListener("popstate", onNavigate);
+
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    lifecycleObserver.disconnect();
+    detachListObserver(true);
+    win.removeEventListener("pagehide", onNavigate);
+    win.removeEventListener("beforeunload", onNavigate);
+    win.removeEventListener("popstate", onNavigate);
+  };
+
+  return stop;
+}

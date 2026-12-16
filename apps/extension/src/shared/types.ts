@@ -93,6 +93,7 @@ export type ExtensionSettings = {
   apiBaseUrl: string;
   extensionToken: string;
   apiSecret?: string;
+  autoFillVerifiedNaukri?: boolean;
 };
 
 export type WidgetLaunchMode = 'auto' | 'manual';

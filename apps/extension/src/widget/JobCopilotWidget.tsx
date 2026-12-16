@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { apiRequest } from "../shared/api-client";
+import { getSettings } from "../shared/settings";
 import type { ApplyFieldAnswer, AssistSessionView, JobPageMeta, MapFieldsResult, NormalizedField, ProgressStep, WidgetDock } from "../shared/types";
 import {
   clampPosition,
@@ -11,6 +12,7 @@ import {
 } from "../shared/widget-prefs";
 import { detectFormFieldsWithRetry, fillFormFields, auditEmptyRequiredFields, filterFieldsByFillScope, inaccessibleFrameCount, isFieldEmptyOnPage, watchFormChanges, type AssistFillScope } from "../form/detect-fill";
 import { extractJobPageMeta, mapSiteToApplySource } from "../sites/detect";
+import { isExactVerifiedAnswer, observeNaukriChatbotQuestions } from "../sites/naukri-chatbot";
 import { dispatchKeyboardCommand, type CommandHandlerState } from "./command-dispatcher";
 import {
   collectAnswersToRemember,
@@ -674,6 +676,38 @@ export function JobCopilotWidget({ job: initialJob, onUserHide }: Props) {
         } satisfies StoredAssistContext,
       });
       updateStep("map", "done", `Mapped ${withConfidence.length} of ${mappable.length} fields`);
+
+      if (current.site === "naukri") {
+        const settings = await getSettings();
+        if (
+          settings.autoFillVerifiedNaukri === true &&
+          withConfidence.length > 0 &&
+          withConfidence.every((answer) => isExactVerifiedAnswer(answer))
+        ) {
+          const autoPlan = resolveFillPlan({
+            batch: withConfidence,
+            fields: scoped,
+            fillScope,
+            coverLetter: "",
+            batchOffset: 0,
+            isFieldEmpty: isFieldEmptyOnPage,
+          });
+          if (autoPlan.kind === "ready") {
+            const fillResult = await fillFormFields(autoPlan.payload, scoped);
+            setFillReport({
+              filled: fillResult.filled,
+              failed: fillResult.failed,
+              skippedFiles: fillResult.skippedFiles,
+            });
+            setReviewMode(true);
+            if (fillResult.filled.length > 0) {
+              updateStep("fill", "done", `Auto-filled ${fillResult.filled.length} verified answer(s)`);
+              return `Auto-filled ${fillResult.filled.length} verified answer(s). Click Save yourself when ready.`;
+            }
+          }
+        }
+      }
+
       updateStep("review", "waiting", "Waiting for review…");
       setReviewMode(true);
       return `Mapped ${withConfidence.length} answers. Review, then fill — nothing is submitted.`;
@@ -907,6 +941,25 @@ export function JobCopilotWidget({ job: initialJob, onUserHide }: Props) {
       browser.runtime.onMessage.removeListener(onRuntimeMessage);
     };
   }, []);
+
+  useEffect(() => {
+    if (job.site !== "naukri") {
+      return;
+    }
+    return observeNaukriChatbotQuestions({
+      debounceMs: 400,
+      onNewQuestion: () => {
+        if (commandHandlersRef.current.busy || commandHandlersRef.current.restoringAssist) {
+          return;
+        }
+        commandHandlersRef.current.openPanel();
+        commandHandlersRef.current.assistApply({
+          preventDefault: () => undefined,
+          stopPropagation: () => undefined,
+        });
+      },
+    });
+  }, [job.site]);
 
   const fillNextBatch = (event: MouseEvent) => {
     event.preventDefault();
