@@ -1,6 +1,7 @@
 export type AnswerResolutionSource =
   | 'verified_memory'
   | 'candidate_fact'
+  | 'derived-from-fact'
   | 'ai_draft'
   | 'user';
 
@@ -198,7 +199,10 @@ export function canonicalQuestion(question: string, answer?: string): {
   if (/notice\s+period|notice\s+days/i.test(text) && !/serving\s+notice/i.test(text)) {
     return { canonical: 'notice period', kind: 'notice' };
   }
-  if (/relocat|willing\s+to\s+move/i.test(text)) {
+  if (
+    /relocat|willing\s+to\s+move/i.test(text) &&
+    !/willing\s+to\s+relocate\s+to\s+[a-z]/i.test(text)
+  ) {
     return { canonical: 'relocation', kind: 'relocation' };
   }
   if (/^(summary|professional summary|short bio)\b/i.test(text)) {
@@ -545,11 +549,143 @@ export function resolveAnswer(
     if (identity) return identity;
   }
 
+  const derivedLocation = deriveLocationFactAnswer(question, facts);
+  if (derivedLocation) {
+    return derivedLocation;
+  }
+
   return missing(
     question,
     'No matching Candidate Memory fact. Nothing was invented.',
     false,
   );
+}
+
+const LOCATION_QUESTION_PATTERN =
+  /\b(?:staying\s+in|currently\s+in|based\s+in|residing\s+in|living\s+in|are\s+you\s+in|willing\s+to\s+relocate\s+to|work\s+from\s+office\s+in|wfo\s+in|comfortable\s+commuting\s+to|commuting\s+to)\s+([^?.!]+)/i;
+
+const IGNORED_REGION_TOKENS = new Set([
+  'india',
+  'maharashtra',
+  'karnataka',
+  'kerala',
+  'tamil nadu',
+  'telangana',
+  'andhra pradesh',
+  'gujarat',
+  'rajasthan',
+  'uttar pradesh',
+  'madhya pradesh',
+  'west bengal',
+  'haryana',
+  'punjab',
+  'bihar',
+  'odisha',
+  'goa',
+  'assam',
+  'jharkhand',
+  'chhattisgarh',
+  'uttarakhand',
+  'himachal pradesh',
+  'ncr',
+  'usa',
+  'us',
+  'united states',
+  'uk',
+  'united kingdom',
+  'canada',
+  'remote',
+  'hybrid',
+  'onsite',
+  'office',
+  'location',
+  'city',
+]);
+
+const CITY_SYNONYMS: Record<string, string> = {
+  bengaluru: 'bangalore',
+  bangalore: 'bangalore',
+  gurugram: 'gurgaon',
+  gurgaon: 'gurgaon',
+  bombay: 'mumbai',
+  mumbai: 'mumbai',
+  madras: 'chennai',
+  chennai: 'chennai',
+  calcutta: 'kolkata',
+  kolkata: 'kolkata',
+  cochin: 'kochi',
+  kochi: 'kochi',
+  trivandrum: 'thiruvananthapuram',
+  thiruvananthapuram: 'thiruvananthapuram',
+  poona: 'pune',
+  pune: 'pune',
+  'new delhi': 'delhi',
+  delhi: 'delhi',
+};
+
+function normalizeCityToken(raw: string): string {
+  const cleaned = raw
+    .toLowerCase()
+    .replace(/\b(currently|right now|at present|full time|for this role|to work|daily|everyday|only)\b/gi, ' ')
+    .replace(/[^a-z\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned || IGNORED_REGION_TOKENS.has(cleaned)) return '';
+  return CITY_SYNONYMS[cleaned] ?? cleaned;
+}
+
+function parseCityList(fragment: string): string[] {
+  const parts = fragment
+    .split(/\s*(?:\/|,|\bor\b|\band\b|&)\s*/i)
+    .map((part) => normalizeCityToken(part))
+    .filter(Boolean);
+  return [...new Set(parts)];
+}
+
+function deriveLocationFactAnswer(
+  question: string,
+  facts: CandidateFacts,
+): ResolvedAnswer | null {
+  const match = question.match(LOCATION_QUESTION_PATTERN);
+  if (!match?.[1]) return null;
+
+  const rawLocation = facts.location?.trim();
+  if (!rawLocation || facts.factProvenance?.profileVerified !== true) {
+    return null;
+  }
+
+  const questionCities = parseCityList(match[1]);
+  if (!questionCities.length) return null;
+
+  const currentCities = parseCityList(rawLocation);
+  if (!currentCities.length) return null;
+
+  const matched = currentCities.some((city) => questionCities.includes(city));
+  if (matched) {
+    return {
+      question,
+      answer: 'Yes',
+      source: 'derived-from-fact',
+      confidence: 0.9,
+      verified: false,
+      requiresReview: false,
+      matchedFact: 'location',
+      reason: `Derived from your current location: ${rawLocation}`,
+      eligibleForDraft: false,
+    };
+  }
+
+  return {
+    question,
+    answer: 'No',
+    source: 'derived-from-fact',
+    confidence: 0.65,
+    verified: false,
+    requiresReview: true,
+    matchedFact: 'location',
+    reason: `Derived from your current location: ${rawLocation} (requires review)`,
+    eligibleForDraft: false,
+  };
 }
 
 function matchIdentity(

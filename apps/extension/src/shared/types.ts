@@ -62,7 +62,7 @@ export type ApplyFieldAnswer = {
   requiresReview?: boolean;
   matchedFact?: string;
   reason?: string;
-  resolutionSource?: 'verified_memory' | 'candidate_fact' | 'ai_draft' | 'user';
+  resolutionSource?: 'verified_memory' | 'candidate_fact' | 'derived-from-fact' | 'ai_draft' | 'user';
 };
 
 export type ApplyAiSuggestion = {

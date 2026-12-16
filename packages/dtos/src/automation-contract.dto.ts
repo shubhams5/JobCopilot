@@ -30,6 +30,7 @@ export type NormalizedField = {
 export type AnswerResolutionSource =
   | 'verified_memory'
   | 'candidate_fact'
+  | 'derived-from-fact'
   | 'ai_draft'
   | 'user';
 

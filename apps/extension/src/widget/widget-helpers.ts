@@ -114,6 +114,9 @@ export function sourceLabel(answer: ApplyFieldAnswer): string {
   ) {
     return "Verified";
   }
+  if (answer.resolutionSource === "derived-from-fact") {
+    return "Derived";
+  }
   if (answer.source === "ai" || answer.resolutionSource === "ai_draft") {
     return "AI draft";
   }

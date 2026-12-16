@@ -205,4 +205,52 @@ describe('screening answer engine', () => {
       expect(resolved.eligibleForDraft).toBe(false);
     }
   });
+
+  it('derives location answers from verified current location and requires review on derived No', () => {
+    const facts = {
+      location: 'Pune, Maharashtra',
+      factProvenance: { profileVerified: true },
+      screeningAnswers: {
+        'Years of experience in Node.js': '6',
+        'Years of experience in NestJS': '4',
+      },
+      screeningAnswerMeta: {
+        'Years of experience in Node.js': { source: 'user' as const, verified: true },
+        'Years of experience in NestJS': { source: 'user' as const, verified: true },
+      },
+    };
+
+    const slashMatch = resolveAnswer('Are you currently staying in pune/kochi', facts);
+    expect(slashMatch.answer).toBe('Yes');
+    expect(slashMatch.source).toBe('derived-from-fact');
+    expect(slashMatch.confidence).toBeGreaterThanOrEqual(0.9);
+    expect(slashMatch.requiresReview).toBe(false);
+    expect(slashMatch.reason).toContain('Derived from your current location: Pune, Maharashtra');
+
+    const orMatch = resolveAnswer('Are you currently staying in Pune or Mumbai?', facts);
+    expect(orMatch.answer).toBe('Yes');
+    expect(orMatch.source).toBe('derived-from-fact');
+    expect(orMatch.confidence).toBeGreaterThanOrEqual(0.9);
+
+    const noMatch = resolveAnswer('Are you based in Bangalore/Hyderabad?', facts);
+    expect(noMatch.answer).toBe('No');
+    expect(noMatch.source).toBe('derived-from-fact');
+    expect(noMatch.requiresReview).toBe(true);
+    expect(noMatch.verified).toBe(false);
+
+    const nodejs = resolveAnswer('How many years of Experience do you have in nodejs', facts);
+    expect(nodejs.answer).toBe('6');
+    expect(nodejs.source).toBe('verified_memory');
+
+    const nestjs = resolveAnswer('How many years of experience do you have in Nestjs?', facts);
+    expect(nestjs.answer).toBe('4');
+    expect(nestjs.source).toBe('verified_memory');
+
+    // Unverified location must not derive an answer.
+    const unverified = resolveAnswer('Are you currently staying in pune/kochi', {
+      location: 'Pune, Maharashtra',
+      factProvenance: { profileVerified: false },
+    });
+    expect(unverified.answer).toBeNull();
+  });
 });
